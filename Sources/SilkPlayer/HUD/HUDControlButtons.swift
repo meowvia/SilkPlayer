@@ -130,27 +130,24 @@ struct HUDTransportButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size, weight: weight))
-                .foregroundColor(color)
-                .frame(width: 28, height: 28)
+            SilkGlassSystemIcon(icon, size: max(19.5, size + 6.0), tint: color)
+                .frame(width: 30, height: 30)
                 .background(
                     Circle()
-                        .fill(Color.white.opacity(isHovered ? 0.12 : 0.0))
+                        .fill(Color.white.opacity(isHovered ? 0.14 : 0.0))
                 )
                 .contentShape(Circle())
         }
         .buttonStyle(SilkFluidSpringButtonStyle(pressedScale: 0.93, pressedOpacity: 0.86))
-        .frame(width: 28, height: 28)
+        .frame(width: 30, height: 30)
         .disabled(disabled)
-        .opacity(disabled ? 0.35 : (isHovered ? 1.0 : 0.88))
+        .opacity(disabled ? 0.35 : (isHovered ? 1.0 : 0.96))
         .scaleEffect(isHovered && !disabled ? 1.08 : 1.0)
         .animation(.spring(response: 0.20, dampingFraction: 0.75), value: isHovered)
         .onHover { hovering in
             isHovered = hovering
         }
         .hudTooltip(helpText, edge: .top, horizontalAlignment: tooltipHorizontalAlignment)
-        .help(helpText)
     }
 }
 
@@ -171,28 +168,30 @@ struct HUDMenuButton<Content: View>: View {
         Menu {
             content()
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: size, weight: weight))
-                .foregroundColor(isActive ? .cyan : color)
-                .frame(width: 28, height: 28)
+            Image(nsImage: SilkGlassIconRenderer.renderedSystemNSImage(
+                icon,
+                pointSize: max(19.5, size + 6.0),
+                tint: isActive ? .cyan : color,
+                isActive: isActive
+            ))
+            .frame(width: 30, height: 30)
                 .background(
                     Circle()
-                        .fill(Color.white.opacity(isHovered ? 0.14 : (isActive ? 0.10 : 0.0)))
+                        .fill(Color.white.opacity(isHovered ? 0.16 : (isActive ? 0.12 : 0.0)))
                 )
                 .contentShape(Circle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .frame(width: 28, height: 28)
+        .frame(width: 30, height: 30)
         .fixedSize()
-        .opacity(isHovered || isActive ? 1.0 : 0.88)
+        .opacity(isHovered || isActive ? 1.0 : 0.96)
         .scaleEffect(isHovered ? 1.08 : 1.0)
         .animation(.spring(response: 0.20, dampingFraction: 0.75), value: isHovered)
         .onHover { hovering in
             isHovered = hovering
         }
         .hudTooltip(helpText, edge: .top, horizontalAlignment: tooltipHorizontalAlignment)
-        .help(helpText)
     }
 }
 
@@ -205,28 +204,29 @@ struct HUDMoreMenuButton<Content: View>: View {
         Menu {
             content()
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.white.opacity(0.90))
-                .frame(width: 28, height: 28)
+            Image(nsImage: SilkGlassIconRenderer.renderedNSImage(
+                for: .moreActions,
+                pointSize: 20,
+                tint: .white.opacity(0.96)
+            ))
+            .frame(width: 30, height: 30)
                 .background(
                     Circle()
-                        .fill(Color.white.opacity(isHovered ? 0.14 : 0.0))
+                        .fill(Color.white.opacity(isHovered ? 0.16 : 0.0))
                 )
                 .contentShape(Circle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .frame(width: 28, height: 28)
+        .frame(width: 30, height: 30)
         .fixedSize()
-        .opacity(isHovered ? 1.0 : 0.88)
+        .opacity(isHovered ? 1.0 : 0.96)
         .scaleEffect(isHovered ? 1.08 : 1.0)
         .animation(.spring(response: 0.20, dampingFraction: 0.75), value: isHovered)
         .onHover { hovering in
             isHovered = hovering
         }
         .hudTooltip(L10n.tr("More Controls", "更多控制"), edge: .top)
-        .help("更多控制")
     }
 }
 
@@ -320,9 +320,7 @@ struct HUDCircleButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(isActive ? .cyan : .white.opacity(0.92))
+            SilkGlassSystemIcon(icon, size: 17, tint: isActive ? .cyan : .white.opacity(0.96), isActive: isActive)
                 .frame(width: 30, height: 30)
                 .background(
                     ZStack {
@@ -355,7 +353,6 @@ struct HUDCircleButton: View {
             isHovered = hovering
         }
         .hudTooltip(helpText, edge: .bottom, horizontalAlignment: tooltipHorizontalAlignment)
-        .help(helpText)
     }
 }
 
@@ -368,10 +365,7 @@ struct HUDReturnCapsuleButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 12.5, weight: .bold))
-                .offset(x: -0.5)
-                .foregroundColor(.white.opacity(isHovered ? 1.0 : 0.90))
+            SilkGlassSystemIcon("arrow.uturn.backward", size: 15, tint: .white.opacity(isHovered ? 1.0 : 0.96))
                 .frame(width: 30, height: 30)
                 .background(
                     ZStack {
@@ -397,6 +391,5 @@ struct HUDReturnCapsuleButton: View {
             isHovered = hovering
         }
         .hudTooltip(helpText.isEmpty ? L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)") : helpText, edge: .bottom)
-        .help(helpText.isEmpty ? L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)") : helpText)
     }
 }

@@ -309,7 +309,7 @@ public struct SilkSettingsView: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(isProThemed ? currentTheme.secondaryText : .secondary)
             if showProBadge {
-                proSuperscriptBadge
+                proThemeBadge(isUnlocked: licenseEngine.isProActive)
             }
             Spacer()
         }
@@ -466,9 +466,7 @@ public struct SilkSettingsView: View {
             Spacer()
 
             HStack(spacing: 4) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9))
-                    .foregroundColor(.secondary)
+                SilkGlassSystemIcon("lock.fill", size: 11.5, tint: .secondary)
                 Picker("", selection: .constant(SilkLibraryTheme.shenghui.rawValue)) {
                     ForEach(SilkLibraryTheme.allCases) { th in
                         Text(th.displayName).tag(th.rawValue)
@@ -621,11 +619,27 @@ public struct SilkSettingsView: View {
                     settingsToggleRow(
                         title: L10n.tr("Ambient Letterbox Fill", "黑边环境光柔化"),
                         subtitle: L10n.tr("Fill cinema letterbox bars with a subtle blurred glow from the video", "宽银幕电影上下/左右留白时，填充柔和低亮度的画面环境光"),
-                        showProBadge: !licenseEngine.isProActive,
+                        showProBadge: true,
                         isOn: proFeatureBinding($settings.ambientLetterboxFill)
                     )
                     .disabled(!licenseEngine.isProActive)
                     .opacity(licenseEngine.isProActive ? 1.0 : 0.72)
+
+                    cardRowDivider
+
+                    settingsToggleRow(
+                        title: L10n.tr("Spatial Audio (DD+ Atmos)", "空间音频 (DD+ Atmos)"),
+                        subtitle: L10n.tr("Native E-AC-3 JOC passthrough to Apple Spatial Audio / Dolby MAT", "E-AC-3 JOC 音轨直通系统渲染器，支持 AirPods 空间音频与 Atmos 回音壁"),
+                        isOn: $settings.spatialAudioEnabled
+                    )
+
+                    cardRowDivider
+
+                    settingsToggleRow(
+                        title: L10n.tr("Exclusive Bitstream Passthrough", "独占源码直通 (AC-3 / DTS)"),
+                        subtitle: L10n.tr("Uses CoreAudio Hog Mode via optical/USB/HDMI for external AV receivers", "通过 CoreAudio 独占模式输出 IEC 61937 源码流至外接功放（不支持设备自动回退）"),
+                        isOn: $settings.bitstreamPassthroughEnabled
+                    )
 
                     cardRowDivider
 
@@ -749,9 +763,7 @@ public struct SilkSettingsView: View {
     private var proActivationPromptCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "key.horizontal")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(isProThemed ? currentTheme.accentColor : Color.accentColor)
+                SilkGlassSystemIcon("key.horizontal", size: 16.5, tint: isProThemed ? currentTheme.accentColor : Color.accentColor)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("Activate Pro Features", "激活 Pro 功能"))
@@ -833,8 +845,7 @@ public struct SilkSettingsView: View {
                         Text(licenseEngine.purchaseURL != nil
                              ? L10n.tr("Buy", "购买")
                              : L10n.tr("Website", "前往官网"))
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .semibold))
+                        SilkGlassSystemIcon("arrow.up.right", size: 12.5, tint: primaryTextColor)
                     }
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(primaryTextColor)
@@ -854,9 +865,7 @@ public struct SilkSettingsView: View {
 
             if let err = licenseEngine.lastErrorMessage, !err.isEmpty {
                 HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundColor(.orange)
+                    SilkGlassSystemIcon("exclamationmark.triangle.fill", size: 13.5, tint: .orange)
                     Text(err)
                         .font(.system(size: 10.5))
                         .foregroundColor(.orange)
@@ -878,8 +887,8 @@ public struct SilkSettingsView: View {
                     Text(L10n.tr("Media Library", "媒体库"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(isProThemed ? currentTheme.secondaryText : .secondary)
+                    proThemeBadge(isUnlocked: licenseEngine.isProActive)
                     if !licenseEngine.isProActive {
-                        proSuperscriptBadge
                         Button {
                             if let url = URL(string: "https://silkplayer.com/#pricing") {
                                 NSWorkspace.shared.open(url)
@@ -887,8 +896,7 @@ public struct SilkSettingsView: View {
                         } label: {
                             HStack(spacing: 2.5) {
                                 Text(L10n.tr("Get Pro", "获取 Pro"))
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 8.5, weight: .semibold))
+                                SilkGlassSystemIcon("arrow.up.right", size: 11, tint: Color.accentColor)
                             }
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Color.accentColor)
@@ -956,7 +964,7 @@ public struct SilkSettingsView: View {
 
             // Group 2: Index & Metadata
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Index & Metadata", "索引与元数据"), showProBadge: !licenseEngine.isProActive)
+                sectionTitle(L10n.tr("Index & Metadata", "索引与元数据"), showProBadge: true)
                 settingsFormCard {
                     // Row 1: Media Library Index
                     HStack(alignment: .center, spacing: 10) {
@@ -1097,7 +1105,7 @@ public struct SilkSettingsView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(primaryTextColor)
                     if showProBadge {
-                        proSuperscriptBadge
+                        proThemeBadge(isUnlocked: licenseEngine.isProActive)
                     }
                 }
                 Text(subtitle)
@@ -1167,40 +1175,12 @@ public struct SilkSettingsView: View {
     }
 
     private var proSuperscriptBadge: some View {
-        Text("PRO")
-            .font(.system(size: 8.5, weight: .heavy, design: .rounded))
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [
-                        Color(red: 1.0, green: 0.88, blue: 0.65),
-                        Color(red: 0.95, green: 0.65, blue: 0.25)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .padding(.horizontal, 4.5)
-            .padding(.vertical, 1.5)
-            .background(
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .fill(Color(red: 0.22, green: 0.16, blue: 0.12).opacity(0.95))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.95, green: 0.65, blue: 0.25).opacity(0.8),
-                                Color(red: 0.65, green: 0.35, blue: 0.15).opacity(0.4)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.75
-                    )
-            )
-            .shadow(color: Color(red: 0.85, green: 0.45, blue: 0.15).opacity(0.25), radius: 2.5, x: 0, y: 1)
-            .fixedSize()
+        SilkProBadgeView(
+            fontSize: 8.5,
+            horizontalPadding: 4.5,
+            verticalPadding: 1.5,
+            cornerRadius: 3.5
+        )
     }
 
     private var aboutSection: some View {
@@ -1218,7 +1198,7 @@ public struct SilkSettingsView: View {
                         .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 3)
                         .overlay(
                             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .stroke(licenseEngine.isProActive ? Color(red: 0.85, green: 0.55, blue: 0.25).opacity(0.4) : Color.white.opacity(0.12), lineWidth: 1)
+                                .stroke(licenseEngine.isProActive ? Color(red: 0.86, green: 0.20, blue: 0.24).opacity(0.38) : Color.white.opacity(0.12), lineWidth: 1)
                         )
                 }
 
@@ -1254,9 +1234,7 @@ public struct SilkSettingsView: View {
                 if licenseEngine.isProActive {
                     VStack(spacing: 5) {
                         HStack(spacing: 6) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(Color.green)
+                            SilkGlassSystemIcon("checkmark.seal.fill", size: 16, tint: Color.green)
 
                             Text(L10n.tr("Pro · Activated", "Pro · 已激活"))
                                 .font(.system(size: 13, weight: .semibold))
@@ -1286,19 +1264,19 @@ public struct SilkSettingsView: View {
                 )
                 cardRowDivider
                 aboutInfoRow(
-                    icon: "cpu",
+                    icon: "slider.horizontal.3",
                     title: L10n.tr("Decode Core", "解码核心"),
                     value: "SilkCoreKit · VideoToolbox HW · FFmpeg (LGPL)"
                 )
                 cardRowDivider
                 aboutInfoRow(
-                    icon: "checkmark.seal",
+                    icon: "checkmark.seal.fill",
                     title: L10n.tr("Application Shell", "应用框架"),
                     value: "GNU LGPL v3.0"
                 )
                 cardRowDivider
                 aboutInfoRow(
-                    icon: "lock.shield",
+                    icon: "lock.fill",
                     title: L10n.tr("Core Engine", "核心引擎"),
                     value: "SilkCoreKit Proprietary"
                 )
@@ -1318,8 +1296,7 @@ public struct SilkSettingsView: View {
                                 .controlSize(.small)
                                 .scaleEffect(0.65)
                         } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 11.5))
+                            SilkGlassSystemIcon("arrow.triangle.2.circlepath", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
                         }
                         Text(L10n.tr("Check for Updates", "检查更新"))
                             .font(.system(size: 11.5, weight: .medium))
@@ -1346,8 +1323,7 @@ public struct SilkSettingsView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "safari")
-                            .font(.system(size: 11.5))
+                        SilkGlassSystemIcon("safari", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
                         Text(L10n.tr("Project Website", "产品官网"))
                             .font(.system(size: 11.5, weight: .medium))
                     }
@@ -1371,8 +1347,7 @@ public struct SilkSettingsView: View {
                     openLicensesNotice()
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "doc.text")
-                            .font(.system(size: 11.5))
+                        SilkGlassSystemIcon("doc.text", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
                         Text(L10n.tr("Licenses & Notices", "开源与第三方许可"))
                             .font(.system(size: 11.5, weight: .medium))
                     }
@@ -1420,9 +1395,7 @@ public struct SilkSettingsView: View {
     private func aboutInfoRow(icon: String, title: String, value: String, url: URL? = nil) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary.opacity(0.8))
+                SilkGlassSystemIcon(icon, size: 14.5, tint: .secondary.opacity(0.8))
                     .frame(width: 16)
 
                 Text(title)
@@ -1502,33 +1475,13 @@ public struct SilkSettingsView: View {
     }
 
     private func proThemeBadge(isUnlocked: Bool) -> some View {
-        HStack(spacing: 3) {
-            if !isUnlocked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 7.5))
-            }
-            Text("PRO")
-                .font(.system(size: 8.5, weight: .heavy, design: .rounded))
-        }
-        .foregroundStyle(
-            LinearGradient(
-                colors: [
-                    Color(red: 1.0, green: 0.88, blue: 0.65),
-                    Color(red: 0.90, green: 0.68, blue: 0.38)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        .background(
-            Capsule()
-                .fill(Color(red: 0.35, green: 0.25, blue: 0.12).opacity(isUnlocked ? 0.35 : 0.60))
-        )
-        .overlay(
-            Capsule()
-                .stroke(Color(red: 0.90, green: 0.68, blue: 0.38).opacity(isUnlocked ? 0.45 : 0.70), lineWidth: 0.6)
+        SilkProBadgeView(
+            fontSize: 8.5,
+            horizontalPadding: 5,
+            verticalPadding: 2,
+            isCapsule: true,
+            showsLockIcon: !isUnlocked,
+            isUnlocked: isUnlocked
         )
         .help(isUnlocked
             ? L10n.tr("SilkPlayer Pro active: Slate & Warm White unlocked", "SilkPlayer Pro 已激活：深灰与暖白专属主题已解锁")
@@ -1601,12 +1554,32 @@ private struct SettingsTabButton: View {
 
     @State private var isHovered = false
 
+    private var tabGlassSymbol: SilkGlassSymbol? {
+        switch tag {
+        case 0: return .settingsGeneral
+        case 1: return .settingsPlayback
+        case 2: return .settingsLibrary
+        case 3: return .settingsAbout
+        default: return SilkGlassSymbol.fromSystemSymbol(icon)
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5.5) {
                 ZStack(alignment: .topTrailing) {
-                    Image(systemName: icon)
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    if let glass = tabGlassSymbol {
+                        SilkGlassIcon(
+                            glass,
+                            size: 13.5,
+                            tint: isSelected
+                                ? (isProThemed ? theme.accentColor : .primary)
+                                : (isProThemed ? theme.secondaryText : .secondary),
+                            isActive: isSelected
+                        )
+                    } else {
+                        SilkGlassSystemIcon(icon, size: 15, tint: isSelected ? (isProThemed ? theme.accentColor : .primary) : (isProThemed ? theme.secondaryText : .secondary))
+                    }
 
                     if showRedDot {
                         Circle()

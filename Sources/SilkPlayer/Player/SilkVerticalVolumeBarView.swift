@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import SilkCoreKit
 
 /// Sleek vertical hidden volume bar positioned at the right edge of the player canvas.
 /// Matches the visual language and interaction precision of the playback scrubber.
@@ -28,10 +29,12 @@ public struct SilkVerticalVolumeBarView: View {
                 player.toggleMute()
                 player.keepVolumeHUDAlive()
             }) {
-                Image(systemName: speakerIconName(vol: currentVol, isMuted: isMuted))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(isMuted ? Color(nsColor: .systemRed) : (isBoosted ? .orange : .white))
-                    .frame(width: 26, height: 26)
+                SilkGlassSystemIcon(
+                    speakerIconName(vol: currentVol, isMuted: isMuted),
+                    size: 16.5,
+                    tint: isMuted ? Color(nsColor: .systemRed) : (isBoosted ? .orange : .white)
+                )
+                .frame(width: 26, height: 26)
                     .background(
                         Circle().fill(Color.white.opacity(isHovered ? 0.12 : 0.0))
                     )

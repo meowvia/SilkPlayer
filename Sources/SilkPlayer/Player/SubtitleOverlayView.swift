@@ -14,10 +14,24 @@ import SilkCoreKit
 public struct SubtitleOverlayView: View {
     @ObservedObject var player: PlayerCore
     @ObservedObject var subtitleModel: SubtitleModel
+    @State private var anchoredBottomTexts: [String] = []
 
     public init(player: PlayerCore) {
         self.player = player
         self.subtitleModel = player.subtitleModel
+    }
+
+    private func stabilizedBottomParts(_ rawParts: [SubtitlePart]) -> [SubtitlePart] {
+        guard rawParts.count > 1 else { return rawParts }
+        // Keep previously anchored bottom-most lines pinned at the end of the VStack so newly arriving
+        // concurrent cues stack ABOVE rather than bouncing the primary reading line upward.
+        return rawParts.sorted { lhs, rhs in
+            let lText = lhs.text?.string ?? ""
+            let rText = rhs.text?.string ?? ""
+            let lIdx = anchoredBottomTexts.firstIndex(of: lText) ?? Int.min
+            let rIdx = anchoredBottomTexts.firstIndex(of: rText) ?? Int.min
+            return lIdx < rIdx
+        }
     }
 
     public var body: some View {
@@ -40,28 +54,34 @@ public struct SubtitleOverlayView: View {
             let originY = videoRect.minY
 
             let bitmapParts = subtitleModel.parts.filter { $0.image != nil }
+            let resolvedBitmaps = Self.resolveBitmapFrames(
+                bitmapParts: bitmapParts,
+                videoW: rawVideoW,
+                videoH: rawVideoH,
+                renderedW: renderedW,
+                renderedH: renderedH,
+                originX: originX,
+                originY: originY,
+                viewW: viewW,
+                viewH: viewH,
+                subtitleScale: player.subtitleScale,
+                isHUDVisible: player.isHUDVisible,
+                isFullscreen: player.isFullscreen
+            )
             let textParts = subtitleModel.parts.filter { $0.text != nil }
             let topTextParts = textParts.filter { $0.textPosition?.verticalAlign == .top }
             let centerTextParts = textParts.filter { $0.textPosition?.verticalAlign == .center }
             let bottomTextParts = textParts.filter { $0.textPosition?.verticalAlign != .top && $0.textPosition?.verticalAlign != .center }
 
             ZStack {
-                // 1. PGS / Bitmap subtitles (spatially positioned by origin)
-                ForEach(bitmapParts) { part in
-                    if let image = part.image {
-                        renderBitmapSubtitle(
-                            image: image,
-                            origin: part.origin,
-                            videoW: rawVideoW,
-                            videoH: rawVideoH,
-                            renderedW: renderedW,
-                            renderedH: renderedH,
-                            originX: originX,
-                            originY: originY,
-                            viewW: viewW,
-                            viewH: viewH
-                        )
-                    }
+                // 1. PGS / Bitmap subtitles (spatially positioned by origin with vertical collision avoidance)
+                ForEach(resolvedBitmaps) { item in
+                    Image(nsImage: item.image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: item.isFullFrame ? .fit : .fill)
+                        .frame(width: item.frame.width, height: item.frame.height)
+                        .position(x: item.frame.midX, y: item.frame.midY)
                 }
 
                 // 2. Cinema Text subtitles (SRT, ASS, VTT) with multi-cue vertical stacking defense
@@ -100,12 +120,13 @@ public struct SubtitleOverlayView: View {
                         }
 
                         if !bottomTextParts.isEmpty {
-                            let bottomClearance: CGFloat = player.isHUDVisible ? 126.0 : 42.0
+                            let bottomClearance: CGFloat = player.isHUDVisible ? 126.0 : 26.0
                             let videoBottomMargin = max(0.0, viewH - (originY + renderedH))
-                            let effectiveBottomPadding = max(bottomClearance, videoBottomMargin + 24.0)
+                            let effectiveBottomPadding = max(bottomClearance, videoBottomMargin + 18.0)
+                            let stableBottom = stabilizedBottomParts(bottomTextParts)
 
-                            VStack(spacing: 6) {
-                                ForEach(bottomTextParts) { part in
+                            VStack(spacing: 2) {
+                                ForEach(stableBottom) { part in
                                     if let attrText = part.text {
                                         renderTextSubtitleContent(
                                             attrText: attrText,
@@ -125,13 +146,35 @@ public struct SubtitleOverlayView: View {
         }
         .allowsHitTesting(false)
         .animation(.easeInOut(duration: 0.18), value: player.isHUDVisible)
+        .onChange(of: subtitleModel.parts.map { $0.text?.string ?? "" }) { _, newTexts in
+            let bottomKeys = subtitleModel.parts
+                .filter { $0.text != nil && $0.textPosition?.verticalAlign != .top && $0.textPosition?.verticalAlign != .center }
+                .compactMap { $0.text?.string }
+            if bottomKeys.isEmpty {
+                anchoredBottomTexts.removeAll()
+            } else {
+                var kept = anchoredBottomTexts.filter { bottomKeys.contains($0) }
+                for k in bottomKeys where !kept.contains(k) {
+                    kept.insert(k, at: 0)
+                }
+                anchoredBottomTexts = kept
+            }
+            _ = newTexts
+        }
     }
 
     // MARK: - PGS / Bitmap Subtitle Rendering (e.g. Red Sparrow, Blu-ray Remux)
-    @ViewBuilder
-    private func renderBitmapSubtitle(
-        image: NSImage,
-        origin: CGPoint,
+    public struct ResolvedBitmapFrame: Identifiable {
+        public let id: UUID
+        public let image: NSImage
+        public let frame: CGRect
+        public let isFullFrame: Bool
+    }
+
+    /// Computes view-space rects for all active bitmap subtitles and resolves vertical collisions
+    /// when multiple cues share horizontal space (e.g. bilingual multi-rect PGS or HUD-clamped lines).
+    public static func resolveBitmapFrames(
+        bitmapParts: [SubtitlePart],
         videoW: CGFloat,
         videoH: CGFloat,
         renderedW: CGFloat,
@@ -139,69 +182,119 @@ public struct SubtitleOverlayView: View {
         originX: CGFloat,
         originY: CGFloat,
         viewW: CGFloat,
-        viewH: CGFloat
-    ) -> some View {
-        let imgW = image.size.width
-        let imgH = image.size.height
+        viewH: CGFloat,
+        subtitleScale: CGFloat,
+        isHUDVisible: Bool,
+        isFullscreen: Bool
+    ) -> [ResolvedBitmapFrame] {
+        var items: [(part: SubtitlePart, image: NSImage, frame: CGRect, isFullFrame: Bool, minTopY: CGFloat)] = []
+        items.reserveCapacity(bitmapParts.count)
 
-        let scale = player.subtitleScale
+        let minTopY = max(originY + 12.0, isFullscreen ? 16.0 : 44.0)
+        let hudFloorY = viewH - (isHUDVisible ? 128.0 : 24.0)
 
-        // Case 1: Full-frame PGS composite (spans majority of Blu-ray 1080p / 2160p canvas)
-        if (imgW >= videoW * 0.75 || imgW >= 1440.0) && imgH >= 360.0 {
-            let pgsAspect = imgW / max(1.0, imgH)
-            let fitW = renderedW * scale
-            let fitH = fitW / pgsAspect
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: fitW, height: fitH)
-                .position(x: viewW / 2.0, y: originY + (renderedH / 2.0))
+        for part in bitmapParts {
+            guard let image = part.image else { continue }
+            let imgW = image.size.width
+            let imgH = image.size.height
+
+            // Case 1: Full-frame PGS composite (spans majority of Blu-ray 1080p / 2160p canvas)
+            if (imgW >= videoW * 0.75 || imgW >= 1440.0) && imgH >= 360.0 {
+                let pgsAspect = imgW / max(1.0, imgH)
+                let fitW = renderedW * subtitleScale
+                let fitH = fitW / pgsAspect
+                let videoBottomMargin = max(0.0, viewH - (originY + renderedH))
+                let hudLiftOffset: CGFloat = isHUDVisible
+                    ? min(renderedH * 0.22, max(0.0, 128.0 - videoBottomMargin))
+                    : 0.0
+                let centerY = max(originY + fitH * 0.5, originY + (renderedH / 2.0) - hudLiftOffset)
+                let rect = CGRect(
+                    x: (viewW / 2.0) - (fitW / 2.0),
+                    y: centerY - (fitH / 2.0),
+                    width: fitW,
+                    height: fitH
+                )
+                items.append((part, image, rect, true, originY))
+            }
+            // Case 2: Sub-rectangle with explicit video-relative origin
+            else if part.origin != .zero {
+                let standard169Height = videoW * 9.0 / 16.0
+                let isCropped = videoH < standard169Height * 0.90
+                let pgsCanvasW: CGFloat = 1920.0
+                let pgsCanvasH: CGFloat = isCropped ? (pgsCanvasW / (videoW / max(1.0, videoH))) : 1080.0
+                let topLetterboxOffset = isCropped ? ((1080.0 - pgsCanvasH) / 2.0) : 0.0
+                let adjustedOriginY = max(0.0, part.origin.y - topLetterboxOffset)
+
+                let normX = part.origin.x / pgsCanvasW
+                let normY = adjustedOriginY / pgsCanvasH
+                let normW = imgW / pgsCanvasW
+                let normH = imgH / pgsCanvasH
+
+                let subW = normW * renderedW * subtitleScale
+                let subH = normH * renderedH * subtitleScale
+                let subCenterX = originX + (normX * renderedW) + (subW / 2.0)
+
+                let computedCenterY = originY + (normY * renderedH) + (subH / 2.0)
+                let minTopCenterY = minTopY + (subH / 2.0)
+                let maxBottomCenterY = min(originY + renderedH - 12.0, hudFloorY) - (subH / 2.0)
+                let subCenterY = min(max(minTopCenterY, maxBottomCenterY), max(minTopCenterY, computedCenterY))
+                let rect = CGRect(
+                    x: subCenterX - (subW / 2.0),
+                    y: subCenterY - (subH / 2.0),
+                    width: subW,
+                    height: subH
+                )
+                items.append((part, image, rect, false, minTopY))
+            }
+            // Case 3: Cropped bitmap subtitle without origin (render proportionally at bottom-center of video)
+            else {
+                let fitScale = min(renderedW / max(1.0, imgW), renderedH / max(1.0, imgH))
+                let subW = min(renderedW * 0.85, imgW * fitScale)
+                let subH = max(1.0, subW * (imgH / max(1.0, imgW)))
+                let case3FloorY = viewH - (isHUDVisible ? 128.0 : 26.0)
+                let minTopCenterY = minTopY + (subH / 2.0)
+                let targetCenterY = max(minTopCenterY, min(originY + renderedH - 18.0, case3FloorY) - (subH / 2.0))
+                let rect = CGRect(
+                    x: (viewW / 2.0) - (subW / 2.0),
+                    y: targetCenterY - (subH / 2.0),
+                    width: subW,
+                    height: subH
+                )
+                items.append((part, image, rect, false, minTopY))
+            }
         }
-        // Case 2: Sub-rectangle with explicit video-relative origin
-        else if origin != .zero {
-            // Blu-ray BD-ROM HDMV PGS specification standardizes subtitle authoring
-            // on a 1920x1080 canvas (even for 4K UHD Blu-ray releases like 300).
-            let standard169Height = videoW * 9.0 / 16.0
-            let isCropped = videoH < standard169Height * 0.90
-            let pgsCanvasW: CGFloat = 1920.0
-            let pgsCanvasH: CGFloat = isCropped ? (pgsCanvasW / (videoW / max(1.0, videoH))) : 1080.0
-            let topLetterboxOffset = isCropped ? ((1080.0 - pgsCanvasH) / 2.0) : 0.0
-            let adjustedOriginY = max(0.0, origin.y - topLetterboxOffset)
 
-            let normX = origin.x / pgsCanvasW
-            let normY = adjustedOriginY / pgsCanvasH
-            let normW = imgW / pgsCanvasW
-            let normH = imgH / pgsCanvasH
-
-            let subW = normW * renderedW * scale
-            let subH = normH * renderedH * scale
-            let subCenterX = originX + (normX * renderedW) + (subW / 2.0)
-
-            let computedCenterY = originY + (normY * renderedH) + (subH / 2.0)
-            let minTopCenterY = max(originY + 12.0, player.isFullscreen ? 16.0 : 44.0) + (subH / 2.0)
-            let maxBottomCenterY = originY + renderedH - (subH / 2.0) - (player.isHUDVisible ? 90.0 : 20.0)
-            let subCenterY = min(maxBottomCenterY, max(minTopCenterY, computedCenterY))
-
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: subW, height: subH)
-                .position(x: subCenterX, y: subCenterY)
+        // Resolve vertical overlaps among non-full-frame sub-rects bottom-up so lower lines stay anchored
+        // and upper/clamped lines stack cleanly above with a 6pt gap.
+        let subRectIndices = items.indices.filter { !items[$0].isFullFrame }
+        if subRectIndices.count > 1 {
+            let bottomUpOrder = subRectIndices.sorted { lhsIdx, rhsIdx in
+                let lhsY = items[lhsIdx].frame.midY
+                let rhsY = items[rhsIdx].frame.midY
+                if abs(lhsY - rhsY) > 0.5 {
+                    return lhsY > rhsY
+                }
+                return lhsIdx > rhsIdx
+            }
+            let verticalGap: CGFloat = 6.0
+            var placedRects: [CGRect] = []
+            for idx in bottomUpOrder {
+                var candidate = items[idx].frame
+                let topLimit = items[idx].minTopY
+                for existing in placedRects.sorted(by: { $0.minY > $1.minY }) {
+                    let horizOverlap = min(candidate.maxX, existing.maxX) - max(candidate.minX, existing.minX)
+                    if horizOverlap > 4.0 && candidate.maxY + verticalGap > existing.minY && candidate.minY < existing.maxY {
+                        let shiftedY = existing.minY - verticalGap - candidate.height
+                        candidate.origin.y = max(topLimit, shiftedY)
+                    }
+                }
+                items[idx].frame = candidate
+                placedRects.append(candidate)
+            }
         }
-        // Case 3: Cropped bitmap subtitle without origin (render proportionally at bottom-center of video)
-        else {
-            let scale = min(renderedW / max(1.0, imgW), renderedH / max(1.0, imgH))
-            let subW = min(renderedW * 0.85, imgW * scale)
-            let subH = max(1.0, subW * (imgH / max(1.0, imgW)))
-            let bottomPad: CGFloat = player.isHUDVisible ? 110.0 : 38.0
-            let targetCenterY = originY + renderedH - (subH / 2.0) - bottomPad
 
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: subW, height: subH)
-                .position(x: viewW / 2.0, y: targetCenterY)
+        return items.map {
+            ResolvedBitmapFrame(id: $0.part.id, image: $0.image, frame: $0.frame, isFullFrame: $0.isFullFrame)
         }
     }
 
@@ -248,7 +341,7 @@ public struct SubtitleOverlayView: View {
         }
 
         return autoreleasepool {
-            let baseFont = NSFont.systemFont(ofSize: fontSize, weight: .bold)
+            let baseFont = SilkSubtitleParser.resolveCinemaSubtitleFont(size: fontSize, weight: .bold)
             // Dilation distance: solid outline thickness (8-way expansion)
             let d: CGFloat = max(1.5, fontSize * 0.035)
             // Generous vertical and horizontal padding for dilation, descenders (g, j, p, q, y) and ambient shadow
@@ -257,22 +350,21 @@ public struct SubtitleOverlayView: View {
             let paragraphStyle = NSMutableParagraphStyle()
             paragraphStyle.alignment = .center
             paragraphStyle.lineBreakMode = .byWordWrapping
-            paragraphStyle.lineSpacing = max(2.0, fontSize * 0.10)
+            paragraphStyle.lineSpacing = max(1.0, fontSize * 0.03)
 
             let blackAttrText = NSMutableAttributedString(attributedString: attrText)
             let whiteAttrText = NSMutableAttributedString(attributedString: attrText)
             let fullRange = NSRange(location: 0, length: attrText.length)
 
-            // Normalize font while preserving existing style traits (e.g. italics from ASS / VTT)
+            // Normalize font while preserving existing style traits (e.g. italics from ASS / VTT) and CJK fallback chain
             blackAttrText.enumerateAttribute(.font, in: fullRange, options: []) { value, range, _ in
-                var targetFont = baseFont
+                var traits: NSFontDescriptor.SymbolicTraits = [.bold]
                 if let existingFont = value as? NSFont {
-                    let traits = existingFont.fontDescriptor.symbolicTraits
-                    var newDescriptor = baseFont.fontDescriptor
-                    if traits.contains(.italic) { newDescriptor = newDescriptor.withSymbolicTraits(.italic) }
-                    if traits.contains(.bold) { newDescriptor = newDescriptor.withSymbolicTraits(.bold) }
-                    targetFont = NSFont(descriptor: newDescriptor, size: fontSize) ?? baseFont
+                    if existingFont.fontDescriptor.symbolicTraits.contains(.italic) {
+                        traits.insert(.italic)
+                    }
                 }
+                let targetFont = SilkSubtitleParser.resolveCinemaSubtitleFont(size: fontSize, weight: .bold, traits: traits)
                 blackAttrText.removeAttribute(.font, range: range)
                 blackAttrText.addAttribute(.font, value: targetFont, range: range)
 

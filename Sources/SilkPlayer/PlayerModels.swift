@@ -46,61 +46,7 @@ public struct MediaFileClassifier: Sendable {
 
     /// Automatically locates companion subtitle files matching the media basename in the parent directory and Subs/ subfolders
     public static func findCompanionSubtitles(for url: URL) -> [URL] {
-        guard url.isFileURL else { return [] }
-        let fm = FileManager.default
-        let parentDir = url.deletingLastPathComponent()
-        let baseName = url.deletingPathExtension().lastPathComponent.lowercased()
-        let subExtensions: Set<String> = ["ass", "ssa", "srt", "vtt", "sub"]
-
-        var candidates: [URL] = []
-        var searchedDirs: [URL] = [parentDir]
-
-        // PROPOSAL-008: Check for companion subtitle folders in parent directory: Subs, subtitles, Sub
-        let potentialSubDirNames = ["subs", "subtitles", "sub"]
-        if let parentContents = try? fm.contentsOfDirectory(at: parentDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
-            for item in parentContents {
-                var isDir: ObjCBool = false
-                if fm.fileExists(atPath: item.path, isDirectory: &isDir), isDir.boolValue {
-                    let folderName = item.lastPathComponent.lowercased()
-                    if potentialSubDirNames.contains(folderName) {
-                        searchedDirs.append(item)
-                    }
-                }
-            }
-        }
-
-        var seenPaths = Set<String>()
-        for dir in searchedDirs {
-            let isSubsFolder = dir != parentDir
-            if isSubsFolder {
-                if let enumerator = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
-                    for case let fileURL as URL in enumerator {
-                        let ext = fileURL.pathExtension.lowercased()
-                        guard subExtensions.contains(ext) else { continue }
-                        let name = fileURL.deletingPathExtension().lastPathComponent.lowercased()
-                        if name.hasPrefix(baseName) || name == baseName || name.contains(baseName) || baseName.contains(name) {
-                            if seenPaths.insert(fileURL.path).inserted {
-                                candidates.append(fileURL)
-                            }
-                        }
-                    }
-                }
-            } else {
-                if let contents = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-                    for fileURL in contents {
-                        let ext = fileURL.pathExtension.lowercased()
-                        guard subExtensions.contains(ext) else { continue }
-                        let name = fileURL.deletingPathExtension().lastPathComponent.lowercased()
-                        if name.hasPrefix(baseName) || name == baseName {
-                            if seenPaths.insert(fileURL.path).inserted {
-                                candidates.append(fileURL)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return candidates
+        SilkSubtitleModel.findCompanionSubtitles(for: url)
     }
 
     /// Scans a directory or external volume for playable video files (respects autoScanSubfolders setting)
@@ -250,6 +196,13 @@ public enum PlaybackPresentationMode: Equatable, Sendable {
     case proMusic
 }
 
+/// Horizontal segmented sections inside the Media Inspector drawer.
+public enum MediaInspectorSection: String, CaseIterable, Sendable {
+    case overview
+    case streams
+    case stats
+}
+
 /// Abstract playback interface decoupling window manager & commands from the playback engine
 @MainActor
 public protocol PlayerControllable: AnyObject {
@@ -290,7 +243,11 @@ public protocol PlayerControllable: AnyObject {
     var currentFilePath: String? { get }
     var selectedAudioTrackId: Int { get }
     var selectedSubtitleTrackId: Int { get }
+    var hasActiveSoftSubtitleTrack: Bool { get }
+    var isActiveSubtitleBitmapBased: Bool { get }
     var isInspectorVisible: Bool { get }
+    var inspectorSection: MediaInspectorSection { get set }
+    var mediaTelemetry: SilkMediaTelemetrySnapshot { get }
     var isPlaylistDrawerVisible: Bool { get }
     var onNextTrackRequested: (@MainActor () -> Void)? { get set }
     var onPreviousTrackRequested: (@MainActor () -> Void)? { get set }
@@ -315,12 +272,15 @@ public protocol PlayerControllable: AnyObject {
     func setAudioTrack(id: Int, notifyOSD: Bool)
     func cycleSubtitleTrack()
     func setSubtitleTrack(id: Int, notifyOSD: Bool)
+    func enableSubtitles(notifyOSD: Bool)
     func openSubtitleDialog()
     func toggleFullscreen()
     func toggleDeband()
     func toggleHDR()
     func setHDREnabled(_ enabled: Bool)
     func setAmbientLetterboxEnabled(_ enabled: Bool)
+    func setSpatialAudioEnabled(_ enabled: Bool)
+    func setBitstreamPassthroughEnabled(_ enabled: Bool)
     func adjustSharpen(by delta: Double)
     func adjustContrast(by delta: Double)
     func adjustBrightness(by delta: Double)
@@ -341,6 +301,8 @@ public protocol PlayerControllable: AnyObject {
     func fitWindow(scale: Double)
     func resetWindowSize()
     func toggleInspector()
+    func toggleInspectorToStreams()
+    func refreshMediaTelemetry()
     func togglePlaylistDrawer()
     func toggleMusicQueueCollapsed()
     func applyContentAspectRatioLock()
@@ -371,6 +333,16 @@ public extension PlayerControllable {
     var videoFps: Double { 0.0 }
     var selectedAudioTrackId: Int { -1 }
     var selectedSubtitleTrackId: Int { -1 }
+    var hasActiveSoftSubtitleTrack: Bool { selectedSubtitleTrackId > 0 && !subtitleTracks.isEmpty }
+    var isActiveSubtitleBitmapBased: Bool { false }
+    func enableSubtitles(notifyOSD: Bool) {}
+    var mediaTelemetry: SilkMediaTelemetrySnapshot { SilkMediaTelemetrySnapshot() }
+    var inspectorSection: MediaInspectorSection {
+        get { .overview }
+        set {}
+    }
+    func toggleInspectorToStreams() { toggleInspector() }
+    func refreshMediaTelemetry() {}
 
     var transform: VideoTransform { VideoTransform() }
     var isFullscreenTransitioning: Bool {
@@ -385,6 +357,8 @@ public extension PlayerControllable {
     func setFullscreenState(_ fullscreen: Bool) {}
     func setExactRotation(_ angle: Int) {}
     func setAmbientLetterboxEnabled(_ enabled: Bool) {}
+    func setSpatialAudioEnabled(_ enabled: Bool) {}
+    func setBitstreamPassthroughEnabled(_ enabled: Bool) {}
     func resetVideoRotation() {}
     func updateRememberedWindowSize(_ contentSize: NSSize) {}
     func closePlaybackOrReturnToEmpty() {

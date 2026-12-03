@@ -105,9 +105,7 @@ public struct PlayerContainerView: View {
                 // Playback Failure Recovery Overlay (prevents silent black screen on dead paths / decode failure)
                 if !player.isAudioOnly && player.playbackState == .error {
                     VStack(spacing: 14) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 28, weight: .semibold))
-                            .foregroundColor(.orange)
+                        SilkGlassIcon(.warningAlert, size: 30, tint: .orange)
                         Text(L10n.tr("Playback Failed", "无法播放当前媒体"))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(.white)
@@ -250,8 +248,9 @@ public struct PlayerContainerView: View {
 
                 // Interactive Backdrop for Drawer Dismissal:
                 // Tapping anywhere outside the drawer closes the drawer without pausing playback.
-                // Avoids top 60pt region so top bar quick action buttons (Close, Pin, Inspector) are never obstructed.
+                // Clears the full top bar (84pt windowed / 56pt fullscreen) so top-right Pin, Inspector, Close never get blocked.
                 if (!isMusicModeActive && !shouldHidePlaylistDrawer && player.isPlaylistDrawerVisible) || player.isInspectorVisible {
+                    let backdropTopPad: CGFloat = player.isFullscreen ? 56 : (player.isEffectiveVertical ? 60 : 84)
                     Color.black.opacity(0.001)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
@@ -261,7 +260,7 @@ public struct PlayerContainerView: View {
                                 player.isInspectorVisible = false
                             }
                         }
-                        .padding(.top, 60)
+                        .padding(.top, backdropTopPad)
                         .padding(player.isFullscreen ? 0 : 8)
                         .zIndex(35)
                 }
@@ -308,22 +307,35 @@ public struct PlayerContainerView: View {
                 }
 
             // Right-Side Slide-In Media Inspector Drawer (Triggered by 'I')
-            // Strictly framed within playback area with vertical avoidance (+64pt top, -96pt bottom)
+            // Strictly clears top quick-action bar (84pt windowed / 56pt fullscreen) and bottom HUD controls.
             if player.isInspectorVisible {
-                HStack(spacing: 0) {
-                    Spacer()
-                    SilkMediaInspectorView(
-                        player: player,
-                        onClose: {
-                            player.isInspectorVisible = false
-                        }
-                    )
-                    .environment(\.colorScheme, .dark)
-                    .transition(SilkAnimation.transition(reduceMotion: reduceMotion, standard: .move(edge: .trailing)))
+                let inspectorTopPad: CGFloat = player.isFullscreen ? 56 : (player.isEffectiveVertical ? 60 : 84)
+                let inspectorBottomPad: CGFloat = player.isHUDVisible
+                    ? (geometry.size.height < 420 ? 94 : 108)
+                    : 20
+                let inspectorTrailingPad: CGFloat = player.isFullscreen ? 16 : 12
+                let inspectorAvailableSize = CGSize(
+                    width: max(220, geometry.size.width - inspectorTrailingPad - 12),
+                    height: max(120, geometry.size.height - inspectorTopPad - inspectorBottomPad)
+                )
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        SilkMediaInspectorView(
+                            player: player,
+                            availableSize: inspectorAvailableSize,
+                            onClose: {
+                                player.isInspectorVisible = false
+                            }
+                        )
+                        .environment(\.colorScheme, .dark)
+                        .transition(SilkAnimation.transition(reduceMotion: reduceMotion, standard: .move(edge: .trailing)))
+                    }
+                    Spacer(minLength: 0)
                 }
-                .padding(.top, 64)
-                .padding(.bottom, (player.isAudioOnly ? false : geometry.size.height < 450) ? 64 : 96)
-                .padding(.trailing, 8)
+                .padding(.top, inspectorTopPad)
+                .padding(.bottom, inspectorBottomPad)
+                .padding(.trailing, inspectorTrailingPad)
                 .zIndex(45)
             }
 
@@ -335,9 +347,7 @@ public struct PlayerContainerView: View {
                         .strokeBorder(Color.cyan, style: StrokeStyle(lineWidth: 3, dash: [8]))
                         .padding(20)
                     VStack(spacing: 12) {
-                        Image(systemName: "arrow.down.doc.fill")
-                            .font(.system(size: 48))
-                            .foregroundColor(.cyan)
+                        SilkGlassIcon(.dropDownload, size: 50, tint: .cyan, isActive: true)
                         Text(L10n.dropToPlay)
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(.white)

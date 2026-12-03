@@ -5,6 +5,29 @@ All notable changes to **SilkPlayer** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-03
+
+### Added
+- **三段式媒体检查器与全流信息导出**：重构侧边检查器为「概览 | 流信息 | 状态」，新增 `Cmd + I` 直达流信息页面，暴露视频解码方式、色彩空间/动态范围、音频布局/采样率与实时 Seek/AV 同步指标，支持一键复制完整规格文本。
+- **独立音乐模式会话记忆持久化 (提案 043)**：关闭音乐播放器或切换曲目自动记忆当前音频队列、曲目与播放进度；同列表恢复断点续播，新列表按当前循环/随机模式起播，并修复加载期间恢复抢占问题。
+- **状态栏官方图标与双击切回前台**：音乐模式最小化到状态栏时展示 SilkPlayer 官方 Logo，支持单击控制菜单与双击图标切回播放器窗口。
+- **Liquid Glass 原创定制矢量图标与品牌升级 (提案 041 / 044)**：更新 Glacier Blue / Obsidian-Crimson 品牌图标、统一全端矢量图标与视频/音乐同款返回按钮（`arrow.uturn.backward`），并新增 `stability.log` 稳定性诊断埋点（ISSUE-026）。
+
+### Changed
+- **起播响应、SMB 播放让路、远程 4K/8K 缓冲与退播内存回收优化**：将打开/切轨/清屏及目录检查迁移至后台队列并启用预编译 Metal 着色器缓存与按设备管线复用；播片与起播期暂停后台 SMB 扫盘刮削并延后远程字幕探测；为远程起播/定位/重缓冲扩充缓冲垫片并将远程 4K/8K 缓冲上限放宽至 128 MB，消除快速拖动播放态误判欠载；停播返回媒体库时加速释放解码内存、SQLite 页缓存与 `URLCache`，并将海报缓存上限收紧至 96 项 / 32 MB。
+- **4K / 高码率 Seek 流畅度与退播内存回收重构**：取消关键帧追赶期间的音频预缓冲同步阻塞，对 4K/AV1 拖动缩略图限制仅解关键帧；退播时按排空工作队列 -> 关闭解码/解复用器 -> 冲刷 `CVPixelBufferPool` -> 卸载 Metal/CI 缓存 -> 全区内存压力归还顺序清理，并收紧海报缓存与详情页悬停重绘开销。
+- **Pro 标识与画质增强保护调整**：设置内 4 项 Pro 功能统一常显 `PRO` 徽章并区分锁态（空间音频与源码直通保持免费）；Pro SDR->HDR 逆色调映射加强肤色与纯白硬字幕保护。
+- **多季多层嵌套目录解析与同剧集 TMDB ID 自动聚合**：升级 `parseVideo` 对「剧集/季/嵌套子目录」与「通用目录/季/不同剧集子目录」的穿透识别与隔离能力，新增 `SilkSeriesGroupingHelper` 两遍聚类及 `tmdbId` 跨命名变体合并（联动详情页分集队列、连播队列、重命名与移除），消除同剧分裂成多张卡片的问题。
+
+### Fixed
+- **媒体库重挂载与刮削期间菜单崩溃修复**：排查崩溃栈确认 `ScrollViewCommitMutation.commit` 期间 `AppKitPopUpAdaptor` 触发 `NSPopUpButtonCell` KVO 约束异常致 `SIGABRT`，在 `SilkProLibraryView` 中以 `SilkNativeMenuButton`（原生 `NSMenu.popUp`）全面替换 7 处内联 `Menu`。
+- **启动/多窗口打开视频闪退修复 (ISSUE-028)**：移除 `PlayerWindowRootView.init()` 中的视图创建期状态变更，解决特定系统环境下打开视频瞬间崩溃的问题。
+- **重叠字幕行跳动与默认排版微调 (ISSUE-027)**：新增多行底部字幕锚定与 ASS 位置解析，收紧默认字幕行距与底边距。
+- **SMB / 媒体库扫盘掉线防误删库保护**：为 `fm.enumerator` 增加 I/O 错误捕获、扫盘结束后复核源路径可达性，并在数据库同步阶段增加记录骤降拦截机制，防止网络挂载中途掉线误清历史片单。
+- **双窗口调度、外挂字幕与自适应布局修复 (ISSUE-029–032)**：解除双窗口空闲态 `Cmd+N` 拉起拦截并前置校验上限；补齐 `Subs/<片名>/` 目录与 WebDAV 外挂字幕探测、日韩编码回退及 HUD 延迟/字号菜单；优化 `SilkMediaDetailView` 宽屏断点（980pt / 1280pt）与 `SilkMediaInspectorView` 三档响应式内容自适应布局。
+- **连续 Seek 与 SMB 卡顿音画不同步修复**：`performSeek` 期间过滤早于目标 PTS 的 pre-roll 音频包；`startDemuxLoop` 增加 3.0s PTS 跨度背压上限使视频包队列与 `AudioQueue` 水位对齐；`videoLoop` 在 `|diff| > 0.450s` 时以带 3s 冷却的队列重同步替代软件时钟偏移，避免假对齐导致持久不同步。
+- **Open-GOP 非 IDR 片源拖动卡死修复**：`SilkVideoDecoder` 在 VideoToolbox 硬解连续报错时先重建 1 次硬解会话，若仍连续失败则立即绕过冷却降级至多线程软件解码并在当前片源期间保持，解决老旧重编码 H.264 片源 Seek 后无限重建硬解死循环卡顿。
+
 ## [2.2.0] - 2026-11-27
 
 ### Added

@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import SilkCoreKit
 
 /// Centralized Update Service for SilkPlayer (Proposal 020).
 /// Prioritizes official Cloudflare Edge endpoints (`silkplayer.com`) for reliable
@@ -29,6 +30,32 @@ public final class UpdateService {
     private let userDefaultsLatestReleaseNotesKey = "SilkPlayer.Update.LatestReleaseNotes"
     private let userDefaultsHasPendingUpdateKey = "SilkPlayer.Update.HasPendingUpdate"
     private let userDefaultsLastColdStartReminderKey = "SilkPlayer.Update.LastColdStartReminderDate"
+    private let userDefaultsPromo230ShownKey = "SilkPlayer.Promo.2_3_0.NoticeShown"
+
+    private nonisolated static var promo230DeadlineDate: Date {
+        DateComponents(
+            calendar: Calendar(identifier: .gregorian),
+            timeZone: TimeZone(secondsFromGMT: 0),
+            year: 2026, month: 12, day: 7, hour: 0, minute: 0, second: 0
+        ).date ?? Date(timeIntervalSince1970: 0)
+    }
+
+    private nonisolated static func promo230LocalizedMessage() -> String {
+        L10n.tr(
+            """
+            New Icons & UI, 15% Off Pro
+            1 Device Code: SILK15X1
+            3 Devices Code: SILK15X3
+            Visit silkplayer.com for details.
+            """,
+            """
+            全新图标与界面上线，Pro 解锁 85 折
+            1 设备优惠码：SILK15X1
+            3 设备优惠码：SILK15X3
+            活动详情请访问官网 silkplayer.com
+            """
+        )
+    }
 
     public var hasPendingUpdate: Bool {
         get {
@@ -83,12 +110,19 @@ public final class UpdateService {
 
         // If user clicked "No" within the past 7 days, enforce strict quiet period
         if lastReminderTime > 0 && (now - lastReminderTime) < sevenDays {
-            checkForUpdates(silent: true) { _, _ in }
+            checkForUpdates(silent: true) { [weak self] hasUpdate, _ in
+                guard let self = self, !hasUpdate else { return }
+                self.present230PromoNoticeIfNeeded()
+            }
             return
         }
 
         checkForUpdates(silent: true) { [weak self] hasUpdate, version in
-            guard let self = self, hasUpdate, let version = version else { return }
+            guard let self = self else { return }
+            guard hasUpdate, let version = version else {
+                self.present230PromoNoticeIfNeeded()
+                return
+            }
             self.latestVersion = version
 
             // 规则：播放中绝不弹窗打扰，仅在冷启动、静态待机时弹出
@@ -98,6 +132,111 @@ public final class UpdateService {
             self.isShowingUpdateAlert = true
             self.presentColdStartAlertModalIfNeeded(version: version)
         }
+    }
+
+    private func present230PromoNoticeIfNeeded() {
+        guard !PlayerWindowManager.isRunningTests else { return }
+        guard Self.compareVersions(currentAppVersion, "2.3.0") == .orderedSame else { return }
+        guard Date() < Self.promo230DeadlineDate else { return }
+        guard !SilkProLicenseEngine.shared.isProActive else { return }
+        guard !UserDefaults.standard.bool(forKey: userDefaultsPromo230ShownKey) else { return }
+        guard !isShowingUpdateAlert else { return }
+
+        let hasActiveMedia = PlayerWindowManager.shared.sessions.contains {
+            ($0.player?.isPlaying == true) || ($0.player?.currentFilePath != nil)
+        }
+        guard !hasActiveMedia else { return }
+
+        UserDefaults.standard.set(true, forKey: userDefaultsPromo230ShownKey)
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = ""
+        alert.informativeText = ""
+        alert.accessoryView = Self.makePromoAccessoryTextView(
+            title: L10n.tr("SilkPlayer Limited Offer", "SilkPlayer 限时优惠"),
+            message: Self.promo230LocalizedMessage()
+        )
+        alert.addButton(withTitle: L10n.tr("OK", "知道了"))
+
+        let targetWindow = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })
+        if let targetWindow = targetWindow {
+            alert.beginSheetModal(for: targetWindow, completionHandler: nil)
+        } else {
+            _ = alert.runModal()
+        }
+    }
+
+    private static func makePromoAccessoryTextView(title: String, message: String) -> NSView {
+        let width: CGFloat = 350
+        let titleParagraph = NSMutableParagraphStyle()
+        titleParagraph.alignment = .center
+        titleParagraph.paragraphSpacing = 10
+
+        let bodyParagraph = NSMutableParagraphStyle()
+        bodyParagraph.alignment = .center
+        bodyParagraph.lineSpacing = 5
+
+        let fullText = "\(title)\n\(message)"
+        let attr = NSMutableAttributedString(
+            string: fullText,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13.5, weight: .regular),
+                .foregroundColor: NSColor.labelColor,
+                .paragraphStyle: bodyParagraph
+            ]
+        )
+
+        let titleLen = (title as NSString).length
+        attr.addAttributes([
+            .font: NSFont.systemFont(ofSize: 18, weight: .bold),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: titleParagraph
+        ], range: NSRange(location: 0, length: titleLen))
+
+        let bodyStart = titleLen + 1
+        if let firstBodyNewline = message.firstIndex(of: "\n") {
+            let firstBodyLen = (String(message[..<firstBodyNewline]) as NSString).length
+            attr.addAttribute(
+                .font,
+                value: NSFont.systemFont(ofSize: 13.5, weight: .semibold),
+                range: NSRange(location: bodyStart, length: firstBodyLen)
+            )
+        }
+
+        let nsFull = fullText as NSString
+        let linkRange = nsFull.range(of: "silkplayer.com")
+        if linkRange.location != NSNotFound, let url = URL(string: "https://silkplayer.com/#pricing") {
+            attr.addAttributes([
+                .link: url,
+                .foregroundColor: NSColor.linkColor,
+                .underlineStyle: NSUnderlineStyle.single.rawValue
+            ], range: linkRange)
+        }
+
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 140))
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.linkTextAttributes = [
+            .foregroundColor: NSColor.linkColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .cursor: NSCursor.pointingHand
+        ]
+        textView.textStorage?.setAttributedString(attr)
+
+        if let lm = textView.layoutManager, let tc = textView.textContainer {
+            lm.ensureLayout(for: tc)
+            let used = lm.usedRect(for: tc)
+            textView.frame = NSRect(x: 0, y: 0, width: width, height: ceil(used.height) + 4)
+        }
+        return textView
     }
 
     /// Presents a native modal/sheet alert on the active playback window during cold start
@@ -207,6 +346,27 @@ public final class UpdateService {
             return raw
         }
         let cleanVer = version.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+        if cleanVer == "2.3.0" {
+            if Date() < Self.promo230DeadlineDate {
+                return Self.promo230LocalizedMessage()
+            }
+            return L10n.tr(
+                """
+                What's New in 2.3.0:
+                • Faster startup, seeking, and smoother remote SMB 4K/8K playback
+                • 3-tab Media Inspector and persistent Music Mode queue/progress
+                • Multi-season nested series grouping and refined subtitle controls
+                • Faster post-playback memory reclaim and multi-window stability
+                """,
+                """
+                2.3.0 更新亮点：
+                • 优化高规格与远程 SMB 4K/8K 播放、拖拽及起播响应
+                • 升级三段式媒体检查器，新增音乐模式队列与进度记忆
+                • 多季嵌套剧集自动聚合，优化字幕选轨与 PGS 显示
+                • 加速退播后内存回收，提升多窗口与网络媒体库稳定性
+                """
+            )
+        }
         if cleanVer == "2.2.0" {
             return L10n.tr(
                 """
@@ -304,6 +464,9 @@ public final class UpdateService {
         request.timeoutInterval = 6.0
         request.setValue("SilkPlayer/\(appVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let installID = await SilkUsageAnalytics.shared.installationIDIfEnabled() {
+            request.setValue(installID, forHTTPHeaderField: "X-Silk-Install-ID")
+        }
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -316,10 +479,19 @@ public final class UpdateService {
             let cleanVer = rawVer.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
             guard !cleanVer.isEmpty else { return nil }
             let notes = selectLocalizedNotes(from: json)
-            return (cleanVer, officialDownloadEndpoint, notes)
+            return (cleanVer, updaterDownloadURLString(), notes)
         } catch {
             return nil
         }
+    }
+
+    public nonisolated static func updaterDownloadURLString(base: String = officialDownloadEndpoint) -> String {
+        guard var components = URLComponents(string: base) else { return base }
+        var items = components.queryItems ?? []
+        items.removeAll { $0.name == "source" }
+        items.append(URLQueryItem(name: "source", value: "updater"))
+        components.queryItems = items
+        return components.url?.absoluteString ?? base
     }
 
     private nonisolated static func fetchFromGitHubFallback(
@@ -345,7 +517,7 @@ public final class UpdateService {
             // Prefer official Cloudflare Edge download mirror so Mainland China users don't stall on GitHub CDN
             _ = ghURL
             let notes = compactGitHubReleaseNotes(json["body"] as? String)
-            return (cleanVer, officialDownloadEndpoint, notes)
+            return (cleanVer, updaterDownloadURLString(), notes)
         } catch {
             return nil
         }
@@ -411,9 +583,11 @@ public final class UpdateService {
         if let cachedURL = latestDownloadURL,
            !cachedURL.isEmpty,
            latestVersion == version {
-            primaryURLString = cachedURL
+            primaryURLString = cachedURL.contains("silkplayer.com/api/download")
+                ? Self.updaterDownloadURLString(base: cachedURL)
+                : cachedURL
         } else {
-            primaryURLString = Self.officialDownloadEndpoint
+            primaryURLString = Self.updaterDownloadURLString()
         }
         let fallbackGitHubURLString = Self.resolveDownloadURLString(version: version)
 

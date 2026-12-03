@@ -2027,6 +2027,10 @@ final class PlaylistRegressionTests: XCTestCase {
     @MainActor
     func test65_SubtitleDisablementRetentionAndMultiCueASSPositionInvariants() throws {
         print("\n--- Test 65: Subtitle Disablement Retention & Multi-Cue ASS Position Alignment Invariants ---")
+        let savedPrefLang = AppSettings.shared.preferredSubtitleLang
+        AppSettings.shared.preferredSubtitleLang = "zh,chi,zho,zh-Hans,zh-Hant,chs,cht"
+        defer { AppSettings.shared.preferredSubtitleLang = savedPrefLang }
+
         let player = PlayerCore()
 
         // Setup dummy subtitles
@@ -2073,5 +2077,505 @@ final class PlaylistRegressionTests: XCTestCase {
         XCTAssertEqual(bottomPos?.verticalAlign, .bottom)
 
         player.destroy()
+    }
+
+    @MainActor
+    func test66_MediaInspectorSegmentedTabsAndTelemetryFormattingInvariants() throws {
+        let player = PlayerCore()
+        XCTAssertFalse(player.isInspectorVisible)
+        XCTAssertEqual(player.inspectorSection, .overview)
+
+        // Cmd+I routing: opens inspector directly to .streams
+        player.toggleInspectorToStreams()
+        XCTAssertTrue(player.isInspectorVisible)
+        XCTAssertEqual(player.inspectorSection, .streams)
+
+        // Switching to .stats and invoking Cmd+I again switches back to .streams rather than closing
+        player.inspectorSection = .stats
+        player.toggleInspectorToStreams()
+        XCTAssertTrue(player.isInspectorVisible)
+        XCTAssertEqual(player.inspectorSection, .streams)
+
+        // Invoking Cmd+I while already on .streams closes the inspector
+        player.toggleInspectorToStreams()
+        XCTAssertFalse(player.isInspectorVisible)
+
+        // Verify full stream telemetry export via formattedMediaInfo
+        let tel = SilkMediaTelemetrySnapshot(
+            videoCodecDescription: "HEVC · Main 10",
+            videoDecoderMode: "VideoToolbox (Hardware)",
+            isHardwareDecoding: true,
+            videoPixelFormat: "p010 (HW)",
+            colorPrimaries: "BT.2020",
+            colorTransfer: "PQ (SMPTE ST 2084) · DV P8",
+            colorSpaceName: "BT.2020 NCL · Limited",
+            colorDynamicRange: "Dolby Vision Profile 8.1 (HDR10)",
+            videoBitrateBps: 42_500_000,
+            videoExactFps: 23.976,
+            audioCodecDescription: "EAC3 (ATSC A/52B)",
+            audioOutputDriver: "Spatial Audio (E-AC-3 JOC)",
+            audioChannelLayout: "5.1(side)",
+            audioSampleFormat: "fltp (32-bit)",
+            audioSampleRateHz: 48_000,
+            audioBitrateBps: 768_000,
+            renderedFps: 23.98,
+            droppedFrames: 0,
+            bufferedVideoPackets: 120,
+            bufferedVideoBytes: 18 * 1024 * 1024,
+            avSyncDiffMs: 1.5,
+            lastSeekDurationMs: 42.0
+        )
+        let exported = SilkMediaFormatHelper.formattedMediaInfo(
+            title: "Sample4K",
+            videoWidth: 3840,
+            videoHeight: 2160,
+            videoFps: 23.976,
+            videoCodec: "HEVC",
+            isHDRContent: true,
+            isDolbyVision: true,
+            hdrFormatString: "Dolby Vision Profile 8.1 (HDR10)",
+            telemetry: tel
+        )
+        XCTAssertTrue(exported.contains("HEVC · Main 10"))
+        XCTAssertTrue(exported.contains("VideoToolbox (Hardware)"))
+        XCTAssertTrue(exported.contains("p010 (HW)"))
+        XCTAssertTrue(exported.contains("42.50 Mbps"))
+        XCTAssertTrue(exported.contains("BT.2020"))
+        XCTAssertTrue(exported.contains("Spatial Audio (E-AC-3 JOC)"))
+        XCTAssertTrue(exported.contains("5.1(side)"))
+        XCTAssertTrue(exported.contains("768 kbps"))
+        XCTAssertEqual(SilkMediaFormatHelper.formatSampleRate(48_000), "48 kHz (48000 Hz)")
+        XCTAssertEqual(SilkMediaFormatHelper.formatByteCount(18 * 1024 * 1024), "18.0 MB")
+
+        player.destroy()
+    }
+
+    @MainActor
+    func test67_MusicModeSessionPersistenceAndBatchResumeInvariants() throws {
+        let settings = AppSettings.shared
+        let previousSnapshot = settings.loadMusicModeSnapshot()
+        defer {
+            if let previousSnapshot {
+                settings.saveMusicModeSnapshot(previousSnapshot)
+            } else {
+                settings.clearMusicModeSnapshot()
+            }
+        }
+
+        func makeAudioRecord(path: String, duration: Double = 240.0) -> SilkMediaLibraryRecord {
+            let name = URL(fileURLWithPath: path).lastPathComponent
+            return SilkMediaLibraryRecord(
+                sourceId: "src-audio",
+                path: path,
+                fileName: name,
+                title: name,
+                kind: .audio,
+                durationSeconds: duration
+            )
+        }
+
+        let track1 = makeAudioRecord(path: "/music/albumA/01.flac")
+        let track2 = makeAudioRecord(path: "/music/albumA/02.flac")
+        let track3 = makeAudioRecord(path: "/music/albumA/03.flac")
+        let albumA = [track1, track2, track3]
+
+        let savedSnapshot = MusicModeSessionSnapshot(
+            queuePaths: albumA.map(\.path),
+            activeTrackPath: track2.path,
+            positionSeconds: 83.5,
+            playbackModeRaw: PlaybackMode.listLoop.rawValue,
+            isQueueCollapsed: false
+        )
+
+        // 1. Exact matching queue resumes remembered active track and position
+        let exactResume = SilkMusicPlayerHost.resolveAudioBatchTarget(
+            defaultTarget: track1,
+            queue: albumA,
+            forceFromBeginning: false,
+            playbackMode: .listLoop,
+            snapshot: savedSnapshot
+        )
+        XCTAssertEqual(exactResume.target.path, track2.path)
+        XCTAssertEqual(exactResume.startTime, 83.5, accuracy: 0.01)
+
+        // 2. Same queue with near-EOF position resets position cleanly to 0.0
+        let nearEOFSnapshot = MusicModeSessionSnapshot(
+            queuePaths: albumA.map(\.path),
+            activeTrackPath: track2.path,
+            positionSeconds: 239.0,
+            playbackModeRaw: PlaybackMode.listLoop.rawValue,
+            isQueueCollapsed: false
+        )
+        let eofResume = SilkMusicPlayerHost.resolveAudioBatchTarget(
+            defaultTarget: track1,
+            queue: albumA,
+            forceFromBeginning: false,
+            playbackMode: .listLoop,
+            snapshot: nearEOFSnapshot
+        )
+        XCTAssertEqual(eofResume.target.path, track2.path)
+        XCTAssertEqual(eofResume.startTime, 0.0, accuracy: 0.01)
+
+        // 3. Explicit forceFromBeginning ignores saved snapshot
+        let forced = SilkMusicPlayerHost.resolveAudioBatchTarget(
+            defaultTarget: track1,
+            queue: albumA,
+            forceFromBeginning: true,
+            playbackMode: .listLoop,
+            snapshot: savedSnapshot
+        )
+        XCTAssertEqual(forced.target.path, track1.path)
+        XCTAssertEqual(forced.startTime, 0.0, accuracy: 0.01)
+
+        // 4. Different playlist follows playbackMode (sequential starts at defaultTarget; shuffle picks from new queue)
+        let otherTrack1 = makeAudioRecord(path: "/music/albumB/a.flac")
+        let otherTrack2 = makeAudioRecord(path: "/music/albumB/b.flac")
+        let albumB = [otherTrack1, otherTrack2]
+
+        let newSeq = SilkMusicPlayerHost.resolveAudioBatchTarget(
+            defaultTarget: otherTrack1,
+            queue: albumB,
+            forceFromBeginning: false,
+            playbackMode: .sequential,
+            snapshot: savedSnapshot
+        )
+        XCTAssertEqual(newSeq.target.path, otherTrack1.path)
+        XCTAssertEqual(newSeq.startTime, 0.0, accuracy: 0.01)
+
+        let newShuffle = SilkMusicPlayerHost.resolveAudioBatchTarget(
+            defaultTarget: otherTrack1,
+            queue: albumB,
+            forceFromBeginning: false,
+            playbackMode: .shuffle,
+            snapshot: savedSnapshot
+        )
+        XCTAssertTrue(albumB.map(\.path).contains(newShuffle.target.path))
+        XCTAssertEqual(newShuffle.startTime, 0.0, accuracy: 0.01)
+
+        // 5. persistSnapshot + anti-hijack guard when player is .loading
+        let player = PlayerCore()
+        let playlist = PlaylistManager()
+        playlist.applyDualPlaylistMode(true)
+        playlist.setPlaylist(
+            playlistItems: albumB.map { PlaylistItem(path: $0.path, title: $0.title, duration: $0.durationSeconds) },
+            startingIndex: 1
+        )
+        playlist.applyPlaybackCategory(.audio)
+
+        settings.saveMusicModeSnapshot(savedSnapshot)
+        player.playbackState = .loading
+        let host = SilkMusicPlayerHost(
+            player: player,
+            playlist: playlist,
+            onSelectPlaylistItem: { _ in },
+            onClosePlayback: {}
+        )
+        host.restoreSavedMusicSessionIfNeeded()
+        XCTAssertEqual(playlist.audioItems.map(\.path), albumB.map(\.path), "Restore guard must not overwrite active queue while player is loading")
+        let overwritten = settings.loadMusicModeSnapshot()
+        XCTAssertEqual(overwritten?.queuePaths, albumB.map(\.path))
+        XCTAssertEqual(overwritten?.activeTrackPath, otherTrack2.path)
+
+        player.destroy()
+    }
+
+    @MainActor
+    func test68_StatusBarBrandIconAndDoubleClickRestoreInvariants() throws {
+        let mgr = SilkStatusBarManager.shared
+        let icon = mgr.makeStatusBarBrandImage()
+        XCTAssertGreaterThan(icon.size.width, 0)
+        XCTAssertGreaterThan(icon.size.height, 0)
+
+        let dummyWindow = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 420, height: 320),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        mgr.enterBackgroundMode(window: dummyWindow)
+        XCTAssertTrue(mgr.isBackgroundPlaybackActive)
+
+        // Left double-click restores from background mode to foreground cleanly
+        mgr.handleStatusBarClick(isRightClick: false, clickCount: 2)
+        XCTAssertFalse(mgr.isBackgroundPlaybackActive)
+
+        // Two rapid left clicks even with clickCount == 1 (NSStatusBarWindow accessory quirk) also restore cleanly
+        mgr.enterBackgroundMode(window: dummyWindow)
+        XCTAssertTrue(mgr.isBackgroundPlaybackActive)
+        mgr.handleStatusBarClick(isRightClick: false, clickCount: 1)
+        mgr.handleStatusBarClick(isRightClick: false, clickCount: 1)
+        XCTAssertFalse(mgr.isBackgroundPlaybackActive)
+    }
+
+    @MainActor
+    func test69_AudioOutputRouteChangePreservesNativeRouteAndResyncPolicy() throws {
+        // 1. Bluetooth headphones (2ch) -> Desktop speakers (2ch) on 5.1/2.0 LPCM: must route natively without tearing down AudioQueue
+        XCTAssertFalse(
+            SilkPlayerEngine.evaluateAudioRouteChangeNeedsReconfigure(
+                mode: "lpcmAudioQueue",
+                currentChannels: 2,
+                rawStreamChannels: 6,
+                preferredChannels: nil,
+                newDevicePhysicalChannels: 2,
+                isBitstreamPassthroughEnabled: false,
+                isBitStreamCompatibleCodec: false,
+                newDeviceSupportsBitstreamPassthrough: false
+            )
+        )
+
+        // 2. Spatial E-AC-3 JOC route change (e.g. AirPods -> speakers): AVSampleBufferAudioRenderer routes natively
+        XCTAssertFalse(
+            SilkPlayerEngine.evaluateAudioRouteChangeNeedsReconfigure(
+                mode: "spatialEac3Joc",
+                currentChannels: 6,
+                rawStreamChannels: 6,
+                preferredChannels: nil,
+                newDevicePhysicalChannels: 2,
+                isBitstreamPassthroughEnabled: false,
+                isBitStreamCompatibleCodec: true,
+                newDeviceSupportsBitstreamPassthrough: false
+            )
+        )
+
+        // 3. Multi-channel LPCM (6ch AVR) -> 2ch desktop speakers: channel count drops 6 -> 2, must reconfigure & resync
+        XCTAssertTrue(
+            SilkPlayerEngine.evaluateAudioRouteChangeNeedsReconfigure(
+                mode: "lpcmAudioQueue",
+                currentChannels: 6,
+                rawStreamChannels: 6,
+                preferredChannels: nil,
+                newDevicePhysicalChannels: 2,
+                isBitstreamPassthroughEnabled: false,
+                isBitStreamCompatibleCodec: false,
+                newDeviceSupportsBitstreamPassthrough: false
+            )
+        )
+
+        // 4. Hog Passthrough active when output device changes: must release hog & reconfigure/resync
+        XCTAssertTrue(
+            SilkPlayerEngine.evaluateAudioRouteChangeNeedsReconfigure(
+                mode: "hogPassthrough",
+                currentChannels: 6,
+                rawStreamChannels: 6,
+                preferredChannels: nil,
+                newDevicePhysicalChannels: 2,
+                isBitstreamPassthroughEnabled: true,
+                isBitStreamCompatibleCodec: true,
+                newDeviceSupportsBitstreamPassthrough: false
+            )
+        )
+
+        // 5. Switching from 2ch LPCM onto a passthrough-capable HDMI AVR with passthrough enabled: must reconfigure & resync
+        XCTAssertTrue(
+            SilkPlayerEngine.evaluateAudioRouteChangeNeedsReconfigure(
+                mode: "lpcmAudioQueue",
+                currentChannels: 2,
+                rawStreamChannels: 6,
+                preferredChannels: nil,
+                newDevicePhysicalChannels: 6,
+                isBitstreamPassthroughEnabled: true,
+                isBitStreamCompatibleCodec: true,
+                newDeviceSupportsBitstreamPassthrough: true
+            )
+        )
+    }
+
+    @MainActor
+    func test68_SubtitleSmartFallbackEmptyStateAndPGSCollisionInvariants() throws {
+        // 1. Auto-mode smart language fallback chain:
+        //    System Language (Simplified vs Traditional Chinese) -> English (en/eng) -> First non-commentary / non-forced feature track
+        let trkFrench = SubtitleInfo(subtitleID: "1", name: "French", languageCode: "fre", isEnabled: true)
+        let trkHant = SubtitleInfo(subtitleID: "2", name: "Traditional Chinese (CHT)", languageCode: "zh-Hant", isEnabled: false)
+        let trkHans = SubtitleInfo(subtitleID: "3", name: "Simplified Chinese (CHS)", languageCode: "zh-Hans", isEnabled: false)
+        let trkEng = SubtitleInfo(subtitleID: "4", name: "English", languageCode: "eng", isEnabled: false)
+        let trkCommentary = SubtitleInfo(subtitleID: "5", name: "Director Commentary", languageCode: "en", isEnabled: false)
+        let trkForced = SubtitleInfo(subtitleID: "6", name: "Japanese Forced", languageCode: "jpn", isEnabled: false, isForced: true)
+        let trkKor = SubtitleInfo(subtitleID: "7", name: "Korean", languageCode: "kor", isEnabled: false)
+
+        // Simplified Chinese system prefers zh-Hans over zh-Hant and container-default French
+        let pickedHans = PlayerCore.selectPreferredSubtitleTrack(
+            from: [trkFrench, trkHant, trkHans, trkEng],
+            preferredSetting: "auto",
+            systemLanguages: ["zh-Hans-CN", "en-US"]
+        )
+        XCTAssertTrue(pickedHans === trkHans)
+
+        // Traditional Chinese system prefers zh-Hant over zh-Hans
+        let pickedHant = PlayerCore.selectPreferredSubtitleTrack(
+            from: [trkFrench, trkHans, trkHant, trkEng],
+            preferredSetting: "auto",
+            systemLanguages: ["zh-Hant-TW", "en-US"]
+        )
+        XCTAssertTrue(pickedHant === trkHant)
+
+        // Non-Chinese, non-matching system language falls back to English (en/eng) and ignores "French" containing "en"
+        let pickedFallbackEng = PlayerCore.selectPreferredSubtitleTrack(
+            from: [trkFrench, trkCommentary, trkForced, trkEng],
+            preferredSetting: "auto",
+            systemLanguages: ["de-DE"]
+        )
+        XCTAssertTrue(pickedFallbackEng === trkEng)
+
+        // When neither system language nor English exists, skips Commentary & Forced and selects first feature track
+        let pickedFeature = PlayerCore.selectPreferredSubtitleTrack(
+            from: [trkCommentary, trkForced, trkKor, trkFrench],
+            preferredSetting: "auto",
+            systemLanguages: ["es-ES"]
+        )
+        XCTAssertTrue(pickedFeature === trkKor)
+
+        // Token-boundary check: English fallback must NOT match "French"
+        let pickedNotFrench = PlayerCore.selectPreferredSubtitleTrack(
+            from: [trkFrench, trkKor],
+            preferredSetting: "auto",
+            systemLanguages: ["ja-JP"]
+        )
+        XCTAssertTrue(pickedNotFrench === trkFrench) // neither ja nor en exists, picks first feature track (French)
+
+        let pickedSkipFrenchForEng = PlayerCore.selectPreferredSubtitleTrack(
+            from: [trkFrench, trkEng],
+            preferredSetting: "auto",
+            systemLanguages: ["ja-JP"]
+        )
+        XCTAssertTrue(pickedSkipFrenchForEng === trkEng)
+
+        // Explicit "off" preference disables auto-selection
+        XCTAssertNil(
+            PlayerCore.selectPreferredSubtitleTrack(
+                from: [trkHans, trkEng],
+                preferredSetting: "off",
+                systemLanguages: ["zh-Hans-CN"]
+            )
+        )
+
+        // Short [简]/[繁] token matching & text subtitle priority over bitmap subtitle
+        let trkShortHant = SubtitleInfo(subtitleID: "8", name: "日影 [繁]", languageCode: "", isEnabled: false)
+        let trkShortHans = SubtitleInfo(subtitleID: "9", name: "日影 [简]", languageCode: "", isEnabled: false)
+        XCTAssertTrue(
+            PlayerCore.selectPreferredSubtitleTrack(
+                from: [trkShortHant, trkShortHans],
+                preferredSetting: "auto",
+                systemLanguages: ["zh-Hans-CN"]
+            ) === trkShortHans
+        )
+        let trkBitmapZh = SubtitleInfo(subtitleID: "10", name: "简体中文 PGS", languageCode: "zh-Hans", isEnabled: false)
+        let trkAssZh = SubtitleInfo(subtitleID: "11", name: "简体中文 ASS", languageCode: "zh-Hans", isEnabled: false)
+        XCTAssertTrue(
+            PlayerCore.selectPreferredSubtitleTrack(
+                from: [trkBitmapZh, trkAssZh],
+                preferredSetting: "auto",
+                systemLanguages: ["zh-Hans-CN"]
+            ) === trkAssZh,
+            "Text subtitle should outrank bitmap subtitle of the same language tier"
+        )
+
+        // 2. Empty soft subtitle tracks & one-step re-enable / per-file disabled memory
+        let player = PlayerCore()
+        player.refreshTracks()
+        XCTAssertTrue(player.subtitleTracks.isEmpty)
+        XCTAssertFalse(player.hasActiveSoftSubtitleTrack)
+        player.enableSubtitles(notifyOSD: false)
+        XCTAssertEqual(player.selectedSubtitleTrackId, 0)
+
+        let testPath = "/tmp/silk_sub_memory_test_\(UUID().uuidString).mkv"
+        defer { AppSettings.shared.setSubtitleDisabled(false, forPath: testPath) }
+        AppSettings.shared.setSubtitleDisabled(true, forPath: testPath)
+        XCTAssertTrue(AppSettings.shared.isSubtitleDisabled(forPath: testPath))
+        AppSettings.shared.setSubtitleDisabled(false, forPath: testPath)
+        XCTAssertFalse(AppSettings.shared.isSubtitleDisabled(forPath: testPath))
+
+        player.subtitleModel.subtitleInfos = [trkEng, trkHans]
+        player.refreshTracks()
+        // Companion external subtitle arriving asynchronously upgrades auto-selection when user hasn't manually picked
+        let companionSrt = URLSubtitleInfo(url: URL(fileURLWithPath: "/tmp/movie.chs.srt"))
+        player.subtitleModel.subtitleInfos.append(companionSrt)
+        player.refreshTracks()
+        XCTAssertTrue(player.subtitleModel.selectedSubtitleInfo === companionSrt, "Late-arriving companion external subtitle upgrades auto-selection")
+        // Once user manually selects a track, subsequent refreshTracks preserves user's manual choice
+        player.setSubtitleTrack(id: 1, notifyOSD: false)
+        XCTAssertTrue(player.subtitleModel.selectedSubtitleInfo === trkEng)
+        player.refreshTracks()
+        XCTAssertTrue(player.subtitleModel.selectedSubtitleInfo === trkEng, "Manual subtitle selection must not be overridden on refresh")
+        player.setSubtitleTrack(id: 0, notifyOSD: false)
+        XCTAssertFalse(player.hasActiveSoftSubtitleTrack)
+        // Direct language click re-opens in one step
+        player.setSubtitleTrack(id: 2, notifyOSD: false)
+        XCTAssertTrue(player.hasActiveSoftSubtitleTrack)
+        XCTAssertEqual(player.selectedSubtitleTrackId, 2)
+        // Toggle off and enableSubtitles restores last track
+        player.setSubtitleTrack(id: 0, notifyOSD: false)
+        XCTAssertFalse(player.hasActiveSoftSubtitleTrack)
+        player.enableSubtitles(notifyOSD: false)
+        XCTAssertTrue(player.hasActiveSoftSubtitleTrack)
+        XCTAssertEqual(player.selectedSubtitleTrackId, 2)
+        player.destroy()
+
+        // 3. PGS bitmap refresh (isDifferent checks image & origin), concurrent bilingual rects, & clearLiveBitmapCues
+        let img1 = NSImage(size: NSSize(width: 400, height: 60))
+        let img2 = NSImage(size: NSSize(width: 420, height: 60))
+        let img3 = NSImage(size: NSSize(width: 380, height: 55))
+
+        let pgsTrack = SubtitleInfo(subtitleID: "1", name: "Blu-ray PGS", languageCode: "zh", isEnabled: true)
+        let model = SilkSubtitleModel()
+        model.subtitleInfos = [pgsTrack]
+        model.selectedSubtitleInfo = pgsTrack
+
+        // Append two bilingual PGS rects at the same startTime with distinct origins -> both preserved
+        let cue1Top = SubtitleCue(startTime: 10.0, endTime: 14.0, text: "", image: img1, origin: CGPoint(x: 400, y: 860))
+        let cue1Bot = SubtitleCue(startTime: 10.0, endTime: 14.0, text: "", image: img2, origin: CGPoint(x: 400, y: 950))
+        model.appendLiveCue(cue1Top)
+        model.appendLiveCue(cue1Bot)
+        // Exact duplicate rect should be ignored
+        model.appendLiveCue(SubtitleCue(startTime: 10.0, endTime: 14.0, text: "", image: img1, origin: CGPoint(x: 400, y: 860)))
+        XCTAssertEqual(pgsTrack.cues.count, 2, "Bilingual multi-rect PGS cues at same timestamp must both be kept")
+
+        // Append two concurrent ASS text lines at same startTime with distinct text -> both preserved
+        let assTrack = SubtitleInfo(subtitleID: "2", name: "ASS", languageCode: "zh", isEnabled: false)
+        model.subtitleInfos.append(assTrack)
+        model.selectedSubtitleInfo = assTrack
+        model.appendLiveCue(SubtitleCue(startTime: 5.0, endTime: 8.0, text: "Top Sign", position: TextPosition(verticalAlign: .top)))
+        model.appendLiveCue(SubtitleCue(startTime: 5.0, endTime: 8.0, text: "Bottom Dialogue", position: TextPosition(verticalAlign: .bottom)))
+        XCTAssertEqual(assTrack.cues.count, 2, "Concurrent text cues at same timestamp must both be kept")
+
+        // Switch back to PGS and verify switching between 1-part bitmap cues updates parts (isDifferent)
+        let pgsSingle = SubtitleInfo(subtitleID: "3", name: "PGS Single", languageCode: "en", isEnabled: false)
+        model.subtitleInfos.append(pgsSingle)
+        model.selectedSubtitleInfo = pgsSingle
+        model.appendLiveCue(SubtitleCue(startTime: 1.0, endTime: 5.0, text: "", image: img1, origin: CGPoint(x: 500, y: 900)))
+        let p1 = model.subtitle(currentTime: 2.0)
+        XCTAssertEqual(p1.count, 1)
+        XCTAssertTrue(model.parts.first?.image === img1)
+
+        // Newer PGS cue arriving at t=3.0 clamps earlier overlapping cue and refreshes parts even though count stays 1 & text == ""
+        model.appendLiveCue(SubtitleCue(startTime: 3.0, endTime: 7.0, text: "", image: img3, origin: CGPoint(x: 500, y: 900)))
+        let p2 = model.subtitle(currentTime: 3.5)
+        XCTAssertEqual(p2.count, 1)
+        XCTAssertTrue(model.parts.first?.image === img3, "isDifferent must detect image change when text is empty")
+
+        // Explicit clear packet terminates active bitmap cue
+        model.clearLiveBitmapCues(at: 4.5)
+        let p3 = model.subtitle(currentTime: 4.6)
+        XCTAssertTrue(p3.isEmpty, "clearLiveBitmapCues must prevent bitmap ghosting after clear timestamp")
+
+        // 4. SubtitleOverlayView bitmap vertical collision avoidance
+        let partA = SubtitlePart(image: img1, origin: CGPoint(x: 500, y: 940))
+        let partB = SubtitlePart(image: img2, origin: CGPoint(x: 500, y: 960))
+        let resolved = SubtitleOverlayView.resolveBitmapFrames(
+            bitmapParts: [partA, partB],
+            videoW: 1920,
+            videoH: 1080,
+            renderedW: 1280,
+            renderedH: 720,
+            originX: 0,
+            originY: 0,
+            viewW: 1280,
+            viewH: 720,
+            subtitleScale: 1.0,
+            isHUDVisible: true,
+            isFullscreen: false
+        )
+        XCTAssertEqual(resolved.count, 2)
+        XCTAssertFalse(resolved[0].frame.intersects(resolved[1].frame), "Clamped/co-located PGS bitmap parts must not overlap")
+        XCTAssertLessThanOrEqual(resolved[0].frame.maxY, resolved[1].frame.minY)
     }
 }

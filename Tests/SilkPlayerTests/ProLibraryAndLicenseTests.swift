@@ -672,6 +672,89 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         XCTAssertEqual(seasons, [1, 2, 3, 4, 5])
     }
 
+    func testNestedSeasonSubfoldersAndTMDBSeriesGrouping() async throws {
+        guard !isCIMockEnvironment else { return }
+
+        let tempDir = try makeTempDir()
+        let dbURL = tempDir.appendingPathComponent("nested_series.sqlite")
+        let rootDir = tempDir.appendingPathComponent("MediaRoot", isDirectory: true)
+
+        // 1) Show root -> Season folder -> nested release/ad subfolders (no episode marker in subfolder name)
+        let hpSeason1 = rootDir.appendingPathComponent("电视剧/潜能探案组/第一季", isDirectory: true)
+        let hpSeason2Nested = rootDir.appendingPathComponent("电视剧/潜能探案组/第二季/High Potential 1080p 6v电影", isDirectory: true)
+        let hpSeason2EpDir = rootDir.appendingPathComponent("电视剧/潜能探案组/第二季/潜能探案组.S02E03-04.6v电影", isDirectory: true)
+        // 2) Season folder directly under generic root -> distinct series subfolders must NOT collapse together
+        let distinctShowA = rootDir.appendingPathComponent("电视剧/第一季/流人", isDirectory: true)
+        let distinctShowB = rootDir.appendingPathComponent("电视剧/第一季/人生切割术", isDirectory: true)
+
+        for d in [hpSeason1, hpSeason2Nested, hpSeason2EpDir, distinctShowA, distinctShowB] {
+            try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        }
+
+        let files = [
+            hpSeason1.appendingPathComponent("High.Potential.S01E01.mkv"),
+            hpSeason2Nested.appendingPathComponent("01.mkv"),
+            hpSeason2EpDir.appendingPathComponent("潜能探案组.S02E03.mkv"),
+            distinctShowA.appendingPathComponent("Slow.Horses.S01E01.mkv"),
+            distinctShowB.appendingPathComponent("Severance.S01E01.mkv")
+        ]
+        for f in files {
+            try Data("mock video".utf8).write(to: f)
+        }
+
+        let engine = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
+        _ = await engine.addLocalSource(url: rootDir, displayName: "LAN")
+        XCTAssertEqual(engine.items.count, 5)
+
+        let hpItems = engine.items.filter { $0.seriesName == "潜能探案组" }
+        XCTAssertEqual(hpItems.count, 3)
+        XCTAssertEqual(Set(hpItems.compactMap(\.seasonNumber)), [1, 2])
+        XCTAssertEqual(Set(hpItems.compactMap(\.episodeNumber)), [1, 3])
+
+        XCTAssertEqual(engine.items.filter { $0.seriesName == "流人" }.count, 1)
+        XCTAssertEqual(engine.items.filter { $0.seriesName == "人生切割术" }.count, 1)
+
+        // 3) Verify TMDB ID unification merges bilingual/variant seriesName cards & two-pass unscraped siblings
+        let variantA = SilkMediaLibraryRecord(
+            sourceId: "src1",
+            path: "/tmp/hp_s1e1.mkv",
+            fileName: "S01E01.mkv",
+            title: "S01E01 · 潜能探案组",
+            kind: .seriesEpisode,
+            seriesName: "潜能探案组",
+            seasonNumber: 1,
+            episodeNumber: 1,
+            tmdbId: 237480
+        )
+        let variantAUnscraped = SilkMediaLibraryRecord(
+            sourceId: "src1",
+            path: "/tmp/hp_s1e2.mkv",
+            fileName: "S01E02.mkv",
+            title: "S01E02 · 潜能探案组",
+            kind: .seriesEpisode,
+            seriesName: "潜能探案组",
+            seasonNumber: 1,
+            episodeNumber: 2,
+            tmdbId: nil
+        )
+        let variantB = SilkMediaLibraryRecord(
+            sourceId: "src1",
+            path: "/tmp/hp_s2e1.mkv",
+            fileName: "S02E01.mkv",
+            title: "S02E01 · 潜能探案组 High Potential",
+            kind: .seriesEpisode,
+            seriesName: "潜能探案组 High Potential",
+            seasonNumber: 2,
+            episodeNumber: 1,
+            tmdbId: 237480
+        )
+        let buckets = SilkSeriesGroupingHelper.groupEpisodes([variantA, variantAUnscraped, variantB])
+        XCTAssertEqual(buckets.count, 1)
+        XCTAssertEqual(buckets[0].tmdbId, 237480)
+        XCTAssertEqual(buckets[0].displayName, "潜能探案组")
+        XCTAssertEqual(buckets[0].episodes.count, 3)
+    }
+
     // MARK: - 6. Mount-Index-Playback Stability Tests
 
     func testLargeScale4000FileIndexingAndImmediateResolve() async throws {
@@ -998,6 +1081,160 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         XCTAssertNil(library.activeDetailPath)
     }
 
+    func testSessionDrivenWindowSpawningAndPureRootViewInit() {
+        let winMgr = PlayerWindowManager.shared
+        let settings = AppSettings.shared
+        let originalSingleWindow = settings.singleWindowMode
+        defer {
+            settings.singleWindowMode = originalSingleWindow
+            winMgr.resetForTesting()
+        }
+
+        winMgr.resetForTesting()
+
+        // 1. Pure PlayerWindowRootView.init() must NOT mutate pendingQueue or prepared launches.
+        winMgr.enqueuePendingFiles(["/tmp/pure_init_guard.mp4"])
+        let probeId = UUID()
+        _ = PlayerWindowRootView(requestedSessionId: probeId)
+        XCTAssertTrue(winMgr.hasPendingFiles, "PlayerWindowRootView.init() must not consume pending files during layout/init.")
+        _ = winMgr.dequeuePendingFiles()
+
+        // 2. Dual-window mode: primary idle window still allows user-initiated openNewWindow() to spawn secondary session.
+        settings.dualWindowPlaybackEnabled = true
+        let primarySession = PlayerWindowSession(id: UUID(), isLoadedProvider: { false })
+        winMgr.registerSession(primarySession)
+
+        var openedSessionIds: [UUID] = []
+        winMgr.openSessionWindowAction = { id in openedSessionIds.append(id) }
+
+        winMgr.openNewWindow()
+        XCTAssertEqual(openedSessionIds.count, 1)
+        let secondId = openedSessionIds[0]
+        let preparedSecond = winMgr.peekPreparedWindowLaunch(for: secondId)
+        XCTAssertNotNil(preparedSecond)
+        XCTAssertEqual(preparedSecond?.isSecondaryWindow, true)
+        XCTAssertEqual(preparedSecond?.initialFiles, [])
+
+        // 3. Pre-gate cap at maxConcurrentWindows = 2 prevents spawning a 3rd window before or after session registration.
+        winMgr.openNewWindow()
+        XCTAssertEqual(openedSessionIds.count, 1, "Pending prepared launch + primary session already hit cap of 2.")
+
+        _ = winMgr.consumePreparedWindowLaunch(for: secondId)
+        let secondarySession = PlayerWindowSession(id: secondId, isLoadedProvider: { false })
+        secondarySession.isSecondaryWindow = true
+        winMgr.registerSession(secondarySession)
+
+        winMgr.openNewWindow()
+        XCTAssertEqual(openedSessionIds.count, 1, "Active 2 sessions must block 3rd window upfront.")
+
+        // 4. Single-window mode blocks openNewWindow() upfront when a session already exists.
+        winMgr.unregisterSession(id: secondarySession.id)
+        settings.dualWindowPlaybackEnabled = false
+        XCTAssertTrue(settings.singleWindowMode)
+        winMgr.openNewWindow()
+        XCTAssertEqual(openedSessionIds.count, 1)
+    }
+
+    func testSubtitleParserMultiFormatEncodingsAndTopPositioning() throws {
+        try XCTSkipIf(isCIMockEnvironment, "Real SilkSubtitleParser requires SilkCoreKit binary framework.")
+
+        // 1. SRT {\an8} top positioning + stripped tag
+        let srt = """
+        1
+        00:00:01,000 --> 00:00:04,000
+        {\\an8}Top Title Note
+
+        2
+        00:00:02,000 --> 00:00:05,000
+        Bottom Dialogue
+        """
+        let srtCues = SilkSubtitleParser.parseSRT(srt)
+        XCTAssertEqual(srtCues.count, 2)
+        XCTAssertEqual(srtCues[0].position?.verticalAlign, .top)
+        XCTAssertEqual(srtCues[0].text, "Top Title Note")
+        XCTAssertNil(srtCues[1].position)
+
+        // 2. VTT line:0 top positioning
+        let vtt = """
+        WEBVTT
+
+        00:00:01.000 --> 00:00:03.000 line:0
+        Top VTT Cue
+        """
+        let vttCues = SilkSubtitleParser.parseVTT(vtt)
+        XCTAssertEqual(vttCues.count, 1)
+        XCTAssertEqual(vttCues[0].position?.verticalAlign, .top)
+
+        // 3. \pos(x,y) heuristic
+        XCTAssertEqual(SilkSubtitleParser.parseASSPosition(from: "{\\pos(640,90)}Top Sign")?.verticalAlign, .top)
+
+        // 4. Language suffixes with modifiers and bilingual tags
+        let zhForced = SilkSubtitleModel.parseLanguageAndName(from: "Inception.2010.zh-cn.forced")
+        XCTAssertEqual(zhForced.languageCode, "zh-Hans")
+        XCTAssertTrue(zhForced.displayName.contains("简体中文"))
+        XCTAssertTrue(zhForced.displayName.contains("Forced"))
+
+        let bilingual = SilkSubtitleModel.parseLanguageAndName(from: "Dune.chs&eng")
+        XCTAssertEqual(bilingual.languageCode, "zh-Hans")
+        XCTAssertTrue(bilingual.displayName.contains("简英双语"))
+
+        // 5. Shift-JIS & EUC-KR decoding
+        let jpString = "こんにちは字幕テスト"
+        if let sjisData = jpString.data(using: .shiftJIS) {
+            XCTAssertEqual(SilkSubtitleParser.decodeString(from: sjisData), jpString)
+        }
+        let eucKREnc = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.EUC_KR.rawValue)))
+        let krString = "안녕하세요 자막 테스트"
+        if let krData = krString.data(using: eucKREnc) {
+            XCTAssertEqual(SilkSubtitleParser.decodeString(from: krData), krString)
+        }
+
+        // 6. Subs/<MovieName>/2_English.srt nested directory matching
+        let tempDir = try makeTempDir()
+        let movieURL = tempDir.appendingPathComponent("Arrival.2016.2160p.mkv")
+        FileManager.default.createFile(atPath: movieURL.path, contents: Data())
+        let nestedSubsDir = tempDir.appendingPathComponent("Subs/Arrival.2016.2160p", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedSubsDir, withIntermediateDirectories: true)
+        let engSub = nestedSubsDir.appendingPathComponent("2_English.srt")
+        FileManager.default.createFile(atPath: engSub.path, contents: Data("1\n00:00:01,000 --> 00:00:02,000\nHi\n".utf8))
+        let found = SilkSubtitleModel.findCompanionSubtitles(for: movieURL)
+        XCTAssertTrue(found.contains(where: { $0.lastPathComponent == "2_English.srt" }))
+    }
+
+    func testPlaylistProgressAndMusicModeSnapshotPersistence() {
+        let settings = AppSettings.shared
+        let testMovie = "/tmp/silk_progress_test_movie.mkv"
+        let originalSnapshot = settings.loadMusicModeSnapshot()
+        defer {
+            settings.clearAllHistory()
+            if let orig = originalSnapshot {
+                settings.saveMusicModeSnapshot(orig)
+            } else {
+                settings.clearMusicModeSnapshot()
+            }
+        }
+
+        // 1. Mid-playback progress fraction & completion state
+        settings.savePosition(for: testMovie, position: 120.0, duration: 480.0)
+        XCTAssertEqual(settings.getSavedProgressFraction(for: testMovie, duration: 480.0), 0.25, accuracy: 0.001)
+        XCTAssertFalse(settings.isPlaybackCompleted(for: testMovie))
+
+        settings.savePosition(for: testMovie, position: 478.0, duration: 480.0)
+        XCTAssertTrue(settings.isPlaybackCompleted(for: testMovie))
+        XCTAssertEqual(settings.getSavedProgressFraction(for: testMovie, duration: 480.0), 1.0, accuracy: 0.001)
+
+        // 2. MusicModeSessionSnapshot round-trip
+        let snap = MusicModeSessionSnapshot(
+            queuePaths: ["/tmp/track1.flac", "/tmp/track2.flac"],
+            activeTrackPath: "/tmp/track2.flac",
+            positionSeconds: 83.5,
+            playbackModeRaw: PlaybackMode.shuffle.rawValue,
+            isQueueCollapsed: true
+        )
+        settings.saveMusicModeSnapshot(snap)
+        XCTAssertEqual(settings.loadMusicModeSnapshot(), snap)
+    }
+
     func testMinimumVideoFileSizeFilterSkipsSmallVideoSamplesButKeepsAudio() async throws {
         guard !isCIMockEnvironment else { return }
 
@@ -1119,5 +1356,194 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         let healedSidecar = try XCTUnwrap(upgradedEngine.items.first(where: { $0.path == sidecarMovie.path }))
         XCTAssertEqual(healedSidecar.posterPath, sidecarPoster.path)
         XCTAssertTrue(healedSidecar.hasValidLocalPoster)
+    }
+
+    func testProposal044LiquidGlassIconSystemSymbolMapping() {
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("play.fill"), .play)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("pause.fill"), .pause)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("goforward.10"), .seekForward10)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("gobackward.10"), .seekBackward10)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("speaker.slash.fill"), .volumeMuted)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("speaker.wave.3.fill"), .volumeHigh)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("captions.bubble"), .subtitlesAndSync)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("film.stack"), .cinema)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("music.note"), .vinylAudio)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("sparkles"), .smartScrape)
+        XCTAssertEqual(SilkGlassSymbol.fromSystemSymbol("externaldrive.connected.to.line.below"), .nasSmb)
+        XCTAssertNil(SilkGlassSymbol.fromSystemSymbol("nonexistent.symbol.key"))
+    }
+
+    func testProposal040TelemetryWhitelistSanitizationAndUpdaterURL() throws {
+        // 1. Updater download endpoint marks source=updater without duplicating parameters
+        let updaterURL = UpdateService.updaterDownloadURLString()
+        XCTAssertTrue(updaterURL.contains("arch=universal"))
+        XCTAssertTrue(updaterURL.contains("source=updater"))
+        let deduplicated = UpdateService.updaterDownloadURLString(base: "https://silkplayer.com/api/download?arch=universal&source=web")
+        XCTAssertTrue(deduplicated.contains("source=updater"))
+        XCTAssertFalse(deduplicated.contains("source=web"))
+
+        // 2. Sanitizer redacts paths, URLs, and email-like strings
+        XCTAssertEqual(SilkTelemetrySanitizer.sanitizeCode("/Volumes/Movies/Secret.mkv"), "REDACTED")
+        XCTAssertEqual(SilkTelemetrySanitizer.sanitizeCode("smb://nas.local/share"), "REDACTED")
+        XCTAssertEqual(SilkTelemetrySanitizer.sanitizeCode("user@example.com"), "REDACTED")
+        XCTAssertEqual(SilkTelemetrySanitizer.sanitizeCode("SIG_11"), "SIG_11")
+
+        // 3. Whitelist Codable encoding emits strictly permitted fields
+        let summary = SilkRedactedMetricSummary(
+            crashCount: 1,
+            hangCount: 2,
+            diskWriteExceptionCount: 0,
+            cpuExceptionCount: 0,
+            peakMemoryMB: 412,
+            terminationCodes: ["EXC_BAD_ACCESS", "/Users/foo/private.mp4"]
+        )
+        XCTAssertEqual(summary.terminationCodes, ["EXC_BAD_ACCESS", "REDACTED"])
+
+        let payload = SilkUsageAnalytics.makePayload(
+            installID: "11111111-2222-3333-4444-555555555555",
+            appVersion: "2.3.0",
+            osMajor: "macOS 15",
+            arch: "arm64",
+            edr: true,
+            event: .fault,
+            fault: .demuxTimeout8s,
+            metrickitSummary: summary
+        )
+        let data = try JSONEncoder().encode(payload)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(obj["os_major"] as? String, "macOS 15")
+        XCTAssertEqual(obj["arch"] as? String, "arm64")
+        XCTAssertEqual(obj["edr"] as? Bool, true)
+        XCTAssertEqual(obj["app_version"] as? String, "2.3.0")
+        XCTAssertEqual(obj["fault"] as? String, "demux_timeout_8s")
+        XCTAssertNil(obj["file_path"])
+        XCTAssertNil(obj["media_title"])
+    }
+
+    func testSubtitleSmartGatingAndMenuIconRendering() {
+        // 1. Subtitle Sync naming reflects bidirectional timing
+        XCTAssertFalse(L10n.subtitleDelay.contains("延迟"))
+
+        // 2. Smart gating detects inactive / bitmap / soft text tracks
+        let core = PlayerCore.shared
+        core.subtitleTracks = []
+        core.selectedSubtitleTrackId = 0
+        XCTAssertFalse(core.hasActiveSoftSubtitleTrack)
+        XCTAssertFalse(core.isActiveSubtitleBitmapBased)
+
+        core.subtitleTracks = [
+            TrackItem(id: 1, type: "sub", title: "CHS/ENG", lang: "chi", codec: "subrip", isExternal: false, isSelected: true),
+            TrackItem(id: 2, type: "sub", title: "Blu-ray PGS", lang: "eng", codec: "hdmv_pgs_subtitle", isExternal: false, isSelected: false)
+        ]
+        core.selectedSubtitleTrackId = 1
+        XCTAssertTrue(core.hasActiveSoftSubtitleTrack)
+        XCTAssertFalse(core.isActiveSubtitleBitmapBased)
+
+        core.selectedSubtitleTrackId = 2
+        XCTAssertTrue(core.hasActiveSoftSubtitleTrack)
+        XCTAssertTrue(core.isActiveSubtitleBitmapBased)
+
+        // Restore clean state
+        core.subtitleTracks = []
+        core.selectedSubtitleTrackId = 0
+
+        // 3. Menu NSImage renderer returns non-empty image
+        let menuIcon = SilkGlassIconRenderer.renderedSystemNSImage("captions.bubble", pointSize: 20, tint: .white)
+        XCTAssertGreaterThan(menuIcon.size.width, 0)
+    }
+
+    func testSMBDisconnectProtectionAndSuddenDropGuard() async throws {
+        // 1. Verify fatal I/O vs non-fatal permission error classification
+        XCTAssertTrue(SilkMediaLibraryEngine.isFatalScanIOError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN))))
+        XCTAssertTrue(SilkMediaLibraryEngine.isFatalScanIOError(NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))))
+        XCTAssertTrue(SilkMediaLibraryEngine.isFatalScanIOError(NSError(domain: NSPOSIXErrorDomain, code: Int(ETIMEDOUT))))
+        XCTAssertTrue(
+            SilkMediaLibraryEngine.isFatalScanIOError(
+                NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: NSFileReadUnknownError,
+                    userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EHOSTDOWN))]
+                )
+            )
+        )
+        XCTAssertFalse(SilkMediaLibraryEngine.isFatalScanIOError(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))))
+
+        // 2. Verify sudden-drop guard thresholds (protects >=10 -> 0 or >=20 -> >80% drop, allows normal edits)
+        XCTAssertTrue(SilkMediaLibraryEngine.shouldAbortSyncForSuddenDrop(existingCount: 10, scannedCount: 0))
+        XCTAssertTrue(SilkMediaLibraryEngine.shouldAbortSyncForSuddenDrop(existingCount: 25, scannedCount: 4))
+        XCTAssertFalse(SilkMediaLibraryEngine.shouldAbortSyncForSuddenDrop(existingCount: 25, scannedCount: 5))
+        XCTAssertFalse(SilkMediaLibraryEngine.shouldAbortSyncForSuddenDrop(existingCount: 5, scannedCount: 0))
+
+        guard !isCIMockEnvironment else { return }
+
+        // 3. End-to-end rescan protection: unreachable root or >80% sudden drop preserves cached SQLite rows
+        let root = try makeTempDir()
+        let dbURL = root.appendingPathComponent("smb_guard_library.sqlite")
+        let mediaRoot = root.appendingPathComponent("ShareRoot", isDirectory: true)
+        try FileManager.default.createDirectory(at: mediaRoot, withIntermediateDirectories: true)
+
+        var createdFiles: [URL] = []
+        for idx in 1...25 {
+            let f = mediaRoot.appendingPathComponent(String(format: "Movie.%02d.2026.mkv", idx))
+            try Data("fixture".utf8).write(to: f)
+            createdFiles.append(f)
+        }
+
+        let engine = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
+        let addedSource = await engine.addLocalSource(url: mediaRoot, displayName: "SMBGuardShare")
+        let source = try XCTUnwrap(addedSource)
+        XCTAssertEqual(engine.items.count, 25)
+        XCTAssertNil(engine.lastScanError)
+
+        // Case A: Remove 24/25 files (>95% sudden drop) -> sudden-drop guard must abort and preserve all 25 rows
+        for f in createdFiles.dropFirst() {
+            try FileManager.default.removeItem(at: f)
+        }
+        await engine.rescanSource(id: source.id)
+        XCTAssertNotNil(engine.lastScanError)
+        XCTAssertEqual(engine.items.count, 25)
+
+        // Case B: Unreachable root directory -> pre/post reachability check must abort and preserve all 25 rows
+        try FileManager.default.removeItem(at: mediaRoot)
+        await engine.rescanSource(id: source.id)
+        XCTAssertNotNil(engine.lastScanError)
+        XCTAssertEqual(engine.items.count, 25)
+    }
+
+    func testPlaybackSuppressionSuspendsAndResumesBackgroundScan() async throws {
+        guard !isCIMockEnvironment else { return }
+
+        let root = try makeTempDir()
+        let dbURL = root.appendingPathComponent("suppression_library.sqlite")
+        let mediaRoot = root.appendingPathComponent("MediaRoot", isDirectory: true)
+        try FileManager.default.createDirectory(at: mediaRoot, withIntermediateDirectories: true)
+
+        let movie1 = mediaRoot.appendingPathComponent("Sample.Movie.2026.mkv")
+        try Data("video1".utf8).write(to: movie1)
+
+        let engine = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
+        let added = await engine.addLocalSource(url: mediaRoot, displayName: "SuppressionShare", scanImmediately: false)
+        let source = try XCTUnwrap(added)
+        XCTAssertEqual(engine.items.count, 0)
+
+        let suppressionKey = "test-playback-\(UUID().uuidString)"
+        engine.setBackgroundScanSuppressed(true, key: suppressionKey)
+        XCTAssertTrue(engine.isBackgroundScanSuppressed)
+
+        // Enqueue scan while suppressed: must not scan or write SQLite rows until suppression is released
+        engine.enqueueBackgroundRescan(sourceIds: [source.id])
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(engine.items.count, 0)
+        XCTAssertFalse(engine.isScanning)
+
+        // Release suppression: pending scan resumes and populates library item
+        engine.setBackgroundScanSuppressed(false, key: suppressionKey)
+        XCTAssertFalse(engine.isBackgroundScanSuppressed)
+
+        let deadline = Date().addingTimeInterval(3.0)
+        while engine.items.isEmpty && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(engine.items.count, 1)
     }
 }

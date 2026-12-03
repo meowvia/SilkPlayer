@@ -33,6 +33,13 @@
 | ISSUE-023 | 多声道（DTS-ES 6.1 等）无损 LPCM 输出在立体声物理设备下引起 DAC 削顶爆音 | 纯音频与多声道播放 / SilkCoreKit (SilkAudioEngine) | High | 已修复 (1.7.0/2.0.0) | 2.0.0-pro |
 | ISSUE-024 | AV1 10-bit 编码格式视频播放黑屏有声音且时间轴停滞缺陷 | 解码与主时钟同步 / SilkCoreKit (SilkVideoDecoder & SilkPlayerEngine) | Critical | 已修复 (2.0.1) | 2.0.0 |
 | ISSUE-025 | 冷启动版本更新提示在播放视频时弹窗打扰观影缺陷 | 版本更新与窗口交互 / SilkPlayer (UpdateService & AppShellView) | Medium | 已修复 (2.0.1) | 2.0.0 |
+| ISSUE-026 | SMB 影片隔夜长暂停并多次进出 Dock 后恢复播放黑屏有声与卡顿缺陷 | 解复用、硬解会话与渲染遮挡 / SilkCoreKit (SilkDemuxer, SilkVideoDecoder, SilkMetalRenderView) | Medium | 2.3.0 已合入 `SilkStabilityDiagnostics` (`stability.log`) 与自动重连修复，2026-12-01 隔夜睡眠唤醒实测通过定稿 | 2.2.0 |
+| ISSUE-027 | 特定重叠时间轴字幕与未识别顶部标签导致底部字幕两行交替跳动 | 字幕解析与堆叠布局 / SilkCoreKit (SilkSubtitleModel) & SilkPlayer (SubtitleOverlayView) | Low | 2.3.0 已合入 `stabilizedBottomParts` 底部锚定与 ASS 位置解析（待特定双语样本实测） | 2.2.0 |
+| ISSUE-028 | 用户反馈 2.1.1 打开视频崩溃 (已回传 Crash Report) 及文本字幕默认行距偏大、底部位置偏高 | 解码启动与字幕排版 / SilkCoreKit & SilkPlayer (PlayerWindowRootView, SubtitleOverlayView) | Medium | 2.3.0 已异步化 `PlayerWindowRootView` 状态初始化并收紧字幕默认行距/底边距，双窗口与启动打开用户实测通过 | 2.1.1 / 2.2.0 |
+| ISSUE-029 | 双窗口模式空闲态无法拉起第二窗口与快速关窗竞态隐患 | 窗口生命周期 / SilkPlayer (AppShellView, PlayerWindowManager) | Medium | 已修复 (2.3.0)：改为按 `maxConcurrentWindows` (2) 前置与挂载守卫，允许空闲态 `Cmd+N` 拉起第二窗口 | 2.2.0 |
+| ISSUE-030 | 外挂字幕自动发现、匹配规则、日韩编码与 HUD 交互优化 | 字幕系统 / SilkCoreKit (SilkSubtitleModel) & SilkPlayer (PlayerHUDView) | Low | 2.3.0 已完成核心项（`Subs/<片名>/`、WebDAV 探测、日韩编码、后台解析及 HUD 菜单）；`smb://` 直连外挂字幕探测与 HUD 连续微调交互留入 2.4.0 | 2.2.0 |
+| ISSUE-031 | 媒体库影片详情页 (`SilkMediaDetailView`) 拉伸缩放窗口不自适应 | 媒体库详情页 / SilkCoreKit (SilkMediaDetailView) | Low | 已修复 (2.3.0)：单双列断点调至 980pt、无推荐最大宽放宽至 1280pt 并动态传入列宽 | 2.2.0 |
+| ISSUE-032 | 窗口播放时「媒体属性」浮窗 (`SilkMediaInspectorView`) 未自适应内容与窗口尺寸 | 媒体属性浮窗 / SilkPlayer (SilkUnifiedDrawerView) | Low | 已修复 (2.3.0)：重构为三档响应式宽度与 `ViewThatFits` 自适应内容高度 | 2.2.0 |
 
 ---
 
@@ -927,9 +934,123 @@ public enum WindowPresentationState: Equatable {
 - **环境复合诱因定性**：在连续快速敲击全屏的情况下仍会发生死锁，其根因在于用户所处 `macOS 14.6 (23G80)` 系统内核中的 AGX GPU 驱动与 Dock Space 动画在高频冲击下崩溃，且受到常驻的第三方全局截获插件影响。
 - **降维根治方案（规划 2.1.0）**：系统 Space 原生全屏存在跨桌面动画重、驱动偶发死锁的先天架构缺陷。已正式在 `提案 031` 中规划引入“原生无边框桌面全屏（Borderless Fullscreen）”，不走系统 Space 和 Dock 转场，从根本上免疫 macOS 系统级全屏死锁。
 
+---
+
+## ISSUE-026: SMB 影片隔夜长暂停并多次进出 Dock 后恢复播放黑屏有声与卡顿缺陷
+
+### 1. 缺陷现象（2026-11-28 实测复现）
+- **复现场景**：从媒体库打开 SMB 挂载的影片，长时间暂停（隔夜放置不关闭），期间偶发拉起窗口播放 3–5 秒后再次暂停并最小化回 Dock；次日拉起继续测试时出现画面黑屏、起初有声音随后无法继续推进（进度条不自动前进）。
+- **关键补充特征**：App 主界面与 UI 交互**完全流畅、无卡死或无响应**，进度条本身仍可拖动，也可直接返回媒体库再点击同一影片**秒开正常播放**；本质表现为**长暂停后的单实例续播中断问题**（具体诱因待下版本埋点实测后定性）。
+- **排查缺口**：当前版本仅 `FullscreenDiag.swift` 将全屏状态落盘至 `~/Library/Logs/SilkPlayer/fullscreen.log`，`SilkCoreKit` 解复用、解码、音频与 Metal 渲染管线均未埋设持久化事件日志，无法直接提取事发时刻的精确错误码。
+
+### 2. 源码级疑似诱因分析
+1. **SMB 文件句柄隔夜失效与断流未自愈**：`SilkDemuxer.readPacket()` 在 `av_read_frame` 返回负值错误（`ret < 0`）时，未区分“正常到达片尾（`AVERROR_EOF`）”与“SMB 句柄过期/网络超时（`EIO` / `ETIMEDOUT` / `EBADF`）”，直接 `return nil` 停止读取；缓冲残余的 1–2 秒音频先播完后即卡死。
+2. **VideoToolbox 硬解会话休眠失效**：隔夜系统睡眠/唤醒后，`AV_HWDEVICE_TYPE_VIDEOTOOLBOX` 会话可能被系统回收；`SilkVideoDecoder.decode(packet:)` 遇 `avcodec_send_packet` 失败直接静默 `return []`，无自动重建解码会话兜底。
+3. **Dock 最小化遮挡标记（`isWindowOccluded`）状态残留**：`SilkMetalRenderView.render(pixelBuffer:)` 在 `isWindowOccluded == true` 时直接跳过渲染且不更新 `currentPixelBuffer`，若多次进出 Dock 导致遮挡回调漏发或时序错乱，将保持黑屏。
+
+### 3. 下一步行动计划（先埋点取证，后彻底根治）
+- **第一步（下个版本优先实装稳定性监控埋点）**：新增轻量级滚动诊断日志（上限 1MB，仅记录关键事件，不刷屏、零性能负担），覆盖：
+  - 系统睡眠/唤醒通知（`NSWorkspace.willSleepNotification` / `didWakeNotification`）；
+  - 播放/暂停/Seek/Dock 最小化与还原/`isWindowOccluded` 状态切换；
+  - `SilkDemuxer.readPacket()` 错误码与发生时的 `currentPTS` / `duration`；
+  - `SilkVideoDecoder` 硬解报错码与缓冲区水位快照。
+- **第二步（根据埋点实锤根治）**：针对性落地 SMB 句柄失效自动重连与 Seek 续接、VideoToolbox 失效自动重建及 Dock 还原强制复位重绘。
+
+---
+
+## ISSUE-027: 特定重叠时间轴字幕与未识别顶部标签导致底部字幕两行交替跳动
+
+### 1. 缺陷现象（小概率边缘场景）
+- 常规单条换行或合并双语字幕表现稳定（仅在 HUD 进度条唤出/隐藏时正常上下避让）。
+- 当片源（如部分 Netflix WEB-DL 封装）将顶部注释与底部对白或双人对话拆分为**两条独立且时间轴微错开的 Cue** 时，`SubtitleOverlayView` 底部 `VStack` 在 1 条与 2 条之间切换会导致先入场的字幕被顶起后又落回，表现为上下两行跳动。
+- 此外，`SilkSubtitleModel` 中 `parseSRT` / `parseVTT` 未解析 `{\an8}` 位置标签，`parseASSPosition` 未处理 `\pos(x,y)`，导致本应在顶部的注释被归入底部堆叠。
+
+### 2. 计划优化方向（下版本顺手处理）
+- 在 `parseSRT` / `parseVTT` 补齐 `{\an8}` 等顶部定位识别；
+- 对并发多条底部 Cue 增加槽位固定策略，避免先后出入场时顶起或回落；
+- **产品边界确认**：保持系统默认粗体（SF Pro / PingFang SC），**不上自定义字幕字体选择**；后续仅考虑将已有的字幕字号缩放（`subtitleScale`）从顶部菜单栏透出到播放栏 HUD/设置页。
+
+---
+
+## ISSUE-028: 用户反馈打开视频崩溃 (已回传 Crash Report) 及文本字幕排版过宽/偏高
+
+### 1. 反馈来源与内容（2026-11-28 邮件 · Cristian `criml@icloud.com`）
+- **崩溃线索**：已回传 `SilkPlayer 2.1.1 (macOS 27.2.1)` 打开视频崩溃的 Crash Report 附件（待从 Gmail 拉取解析定位）。
+- **字幕排版反馈**：
+  1. 文本字幕默认底部留白偏高（`SubtitleOverlayView.swift` HUD 隐藏时 `bottomClearance = 42.0`），相比 QuickTime 更靠近画面中心；
+  2. 多行文本字幕行间距偏大（`lineSpacing = max(2.0, fontSize * 0.10)` 且 `VStack(spacing: 6)`）。
+
+### 2. 崩溃堆栈核查与计划动作（下版本处理）
+- **崩溃堆栈实锤（2026-11-29 核查 `CrashReport.rtf`）**：
+  - 崩溃触发线程为主线程，调用链为：`NSHostingView.layout()` -> `PlayerWindowRootView.init()` -> `PlayerWindowManager.dequeuePendingFiles()` -> `ObservationRegistrar.willSet` -> `NSHostingView.setNeedsUpdate()` -> `-[NSWindow(NSDisplayCycle) _postWindowNeedsUpdateConstraints]` 抛出 `NSException`（`SIGABRT`）。
+  - **版本影响**：`2.1.1` 与 `2.2.0` 的 `PlayerWindowRootView.init()` 第 33 行均存在该同步修改 `@Observable` 状态的路径，免费版与 Pro 版在 `macOS 27.x` 布局周期均会触发相同闪退。下版本（`2.3.0`）将待播队列出队与窗口状态变更移出视图 `init()`，延后至异步生命周期安全执行。
+- **默认静默优化（零风险、无需新增设置）**：收紧 `SubtitleOverlayView.swift` 多行行距（如 `lineSpacing` 降至 `0.03 * fontSize` 左右、`VStack` 间距降至 `2`），并适度下调默认 `bottomClearance`（如 `24~28pt`）；是否开放手动上下微调滑块视后续 HUD 字幕菜单空间决定。
+
+---
+
+## ISSUE-029: 双窗口模式空闲态无法拉起第二窗口与快速关窗竞态隐患
+
+### 1. 缺陷现象与排查结论（2026-11-29）
+- **空闲态拉起受阻**：在 `PlayerWindowRootView.swift` 与 `AppShellView.swift` 中存在拦截条件 `(hasExisting && !hasPendingTask && !isPrimaryPlaying)`。当主窗口处于空闲或媒体库界面（未播放视频）时，用户通过菜单栏「新建窗口」（`Cmd+N`）拉起第二个窗口会因无待播放文件且主窗口未在播放而被立即关闭，无法手动开出第二个空窗口。
+- **快速关窗竞态风险**：被判定丢弃的窗口在 `WindowAccessor` 挂载回调中执行 `window.orderOut(nil)` 并异步 `window.close()`，在 SwiftUI `WindowGroup` 首帧挂载/布局周期强行关窗存在窗口控制器生命周期竞态隐患（尤其与 `ISSUE-028` 叠加）。
+
+### 2. 修复落地方案（2.3.0 已修复）
+- [AppShellView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/AppShellView.swift#L1023-L1052) 已移除主窗口空闲拦截条件，双窗口模式仅按 `maxConcurrentWindows`（2）上限控制，允许空闲态 `Cmd+N` 正常拉起第二个窗口；
+- [PlayerWindowManager.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/PlayerWindowManager.swift#L916-L951) `openNewWindow()` 已在调用侧前置校验单/双窗口数量上限并直接聚焦已有窗口。
+
+---
+
+## ISSUE-030: 外挂字幕自动发现、匹配规则与编码解析优化空间
+
+### 1. 排查现状（2026-11-29）
+1. **远程协议缺失自动发现**：`SilkSubtitleModel.findCompanionSubtitles` 仅处理本地 `isFileURL`，SMB / WebDAV 播放无法自动扫描同目录外挂字幕。
+2. **文件名与子目录匹配偏窄**：同目录仅匹配 `hasPrefix(baseName)`，压制组/分辨率后缀不一致时漏匹配；`Subs`/`Subtitles`/`Sub` 子目录未兼容 `Subs/<片名>/2_English.srt` 等按语言命名的结构。
+3. **格式与编码覆盖不全**：`openSubtitleDialog()` 的 `allowedContentTypes` 遗漏解析器已支持的 `.ssa`；`SilkSubtitleParser.decodeString` 缺少日文（Shift-JIS / EUC-JP）与韩文（EUC-KR）编码回退，且 `windowsCP1252` 兜底易将非拉丁编码误解为乱码。
+4. **语言标签识别偏窄**：`parseLanguageAndName` 仅识别末尾单个点分段，未覆盖 `.zh-cn`、`.chi`、`.zho`、`.gb`、`.big5`、`.chs&eng`、`.chs-eng`、`.forced`、`.sdh` 等常见后缀。
+5. **主线程同步解析阻塞风险**：`SilkSubtitleModel.url` 设值后在 `@MainActor` 同步解析目录下全部匹配到的字幕文件，大体积 `.ass` 特效字幕可能阻塞起播。
+6. **进度条 HUD 字幕按钮交互与时间轴调整缺失**：`PlayerHUDView.swift` 的 `subtitleTracksMenuContent` 目前仅包含「载入外挂字幕」「关闭字幕」和轨道列表；`PlayerCore` 底层已有的 `subtitleDelay`（字幕时间轴偏移）与 `subtitleScale`（字号缩放）均未接入该按钮下，且缺少便捷的连续微调交互（如 Popover 或快捷步进/重置），对各类常见外挂格式（如 `.ssa`、`.sub`/idx、`.smi`、`.lrc` 等）的覆盖也需完善。
+
+### 2. 修复落地方案（2.3.0 已落核心项，剩余项安排至 2.4.0）
+- **2.3.0 已完成**：
+  - [SilkSubtitleModel.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkSubtitleModel.swift#L615-L647) 已改为 `Task.detached` 后台异步解析，支持 `Subs/<片名>/` 嵌套目录匹配、WebDAV `PROPFIND` 远程目录字幕探测，并补齐 `shiftJISRaw`、`eucJPRaw`、`iso2022JPRaw`、`eucKRRaw` 日韩编码回退；
+  - [PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L931-L933) `openSubtitleDialog()` 已覆盖 `srt / ass / ssa / vtt / sub / smi / lrc`；
+  - [PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift#L776-L805) 已将字幕时间轴延迟（`subtitleDelay`）与字号缩放（`subtitleScale`）接入 HUD 字幕菜单。
+- **2.4.0 待补齐**：
+  - 为不经系统挂载的纯 `smb://` 直连 URL 补齐同目录外挂字幕探测；
+  - 评估将 HUD 字幕延迟与字号菜单升级为支持连续微调的独立交互（Popover / 步进滑块）。
+
+---
+
+## ISSUE-031: 媒体库影片详情页 (`SilkMediaDetailView`) 拉伸缩放窗口不自适应
+
+### 1. 缺陷现象与源码定位（2026-11-29 实查）
+- 窗口本身允许自由缩放（`PlayerWindowManager.windowWillResize` 最小宽 `640`），但 [SilkMediaDetailView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift) 内部存在硬编码尺寸导致缩窄或拉宽时均无法平滑自适应：
+  1. **拉宽不铺开**：第 157 行在 `isCompact || recommendations.isEmpty` 分支中写了 `.frame(maxWidth: 960, alignment: .leading)`，当无推荐影片时拉大窗口仍被锁死在 960pt 宽度；
+  2. **缩窄硬撑挤压**：第 337 行 `mainMetadataHeroSection` 固定为横向 `HStack(spacing: 32)` 且左侧海报及按钮写死 `width: 210`（第 345、386 行），缺少窄窗口自动切换纵向堆叠（或等比缩放海报）逻辑；
+  3. **临界宽度两列失衡**：第 136 行 `width < 880` 才切单列，而在 `880pt` 附近右列推荐栏固定占走 `270~330pt`（第 173 行），叠加 padding 与间距后左列信息区被严重挤压。
+
+### 2. 修复落地方案（2.3.0 已修复）
+- [SilkMediaDetailView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L133-L140) 已将双列切换断点由 `880pt` 上调至 `980pt`，无推荐影片时的 `singleColumnMaxWidth` 放宽至 `1280pt`，并向 `leftDetailsColumn(availableWidth: leftColumnWidth)` 传入动态列宽。
 
 
 
 
 
 
+
+
+
+
+
+
+
+---
+
+## ISSUE-032: 窗口播放时「媒体属性」浮窗 (`SilkMediaInspectorView`) 未自适应内容与窗口尺寸
+
+### 1. 缺陷现象与源码定位（2026-11-30 实测截图）
+- **高度贪婪撑满、底部大片留白**：[SilkUnifiedDrawerView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkUnifiedDrawerView.swift#L782-L783) 中 `SilkMediaInspectorView` 直接使用 `ScrollView(.vertical)` 搭配 `.frame(maxHeight: .infinity)`，强行占满父容器整个纵向避让区间（`windowHeight - 64 - 96`），导致大窗口下卡片下方出现大片无效空白区。
+- **宽度硬编码不随窄/小窗口收敛**：宽度写死 `.frame(width: 340)`，在 `640×360` 小窗或竖屏窄窗口播放时面板宽度占比过大，遮挡画面甚至超宽。
+
+### 2. 修复落地方案（2.3.0 已修复）
+- [SilkUnifiedDrawerView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkUnifiedDrawerView.swift#L520-L661) 已重构为基于 `availableSize` 的三档响应式布局（`full` / `focused` / `minimal`），宽度由 `inspectorWidth` 动态收敛，高度改用 `ViewThatFits(in: .vertical)` 紧凑贴合内容，仅在超出 `maxScrollableContentHeight` 时开启纵向滚动。

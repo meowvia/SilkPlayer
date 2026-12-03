@@ -110,11 +110,15 @@ public enum L10n {
     public static var subtitleTrack: String { tr("Subtitles", "字幕") }
     public static var subtitleTrackSelection: String { tr("Subtitle Track Selection", "字幕选择") }
     public static var noSubtitles: String { tr("No Subtitles Available", "无可用字幕") }
+    public static var subtitleStateOff: String { tr("Off", "关闭") }
+    public static var subtitleStateNone: String { tr("No Subtitles", "无字幕") }
     public static var cycleSubtitleTrack: String { tr("Cycle Subtitle Track (S)", "切换下一个字幕轨 (S)") }
     public static var loadExternalSubtitle: String { tr("Load External Subtitle...", "载入外挂字幕...") }
     public static var disableSubtitles: String { tr("Disable Subtitles", "关闭字幕") }
+    public static var turnOffSubtitles: String { tr("Turn Off Subtitles", "关闭字幕") }
+    public static var turnOnSubtitles: String { tr("Turn On Subtitles", "开启字幕") }
 
-    public static var subtitleDelay: String { tr("Subtitle Delay", "字幕延迟") }
+    public static var subtitleDelay: String { tr("Subtitle Sync", "字幕时间轴") }
     public static var increaseSubtitleDelay: String { tr("Increase Subtitle Delay (+0.1s)", "增加字幕延迟 (+0.1s)") }
     public static var decreaseSubtitleDelay: String { tr("Decrease Subtitle Delay (-0.1s)", "减小字幕延迟 (-0.1s)") }
     public static var resetSubtitleDelay: String { tr("Reset Subtitle Delay (0.0s)", "重置字幕延迟 (0.0s)") }

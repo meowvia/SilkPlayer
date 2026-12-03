@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 public enum SilkProIconManager {
-    /// Cached Pro Icon Image (Amber/Black Gold Style from Website)
+    /// Cached Pro Icon Image (Obsidian & Crimson Style)
     private static let proIconImage: NSImage? = {
         if let proIconURL = Bundle.main.url(forResource: "AppIcon_Pro", withExtension: "icns") ??
                             Bundle.main.url(forResource: "AppIcon_Pro_1024", withExtension: "png") {

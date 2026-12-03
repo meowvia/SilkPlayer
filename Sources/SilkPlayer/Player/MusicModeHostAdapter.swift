@@ -13,6 +13,7 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
 
     private var settings = AppSettings.shared
     private var cancellables: Set<AnyCancellable> = []
+    private var hasAttemptedSessionRestore = false
 
     public init(
         player: PlayerCore,
@@ -30,6 +31,153 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
+    }
+
+    public static func persistSnapshot(
+        player: PlayerCore,
+        playlist: PlaylistManager,
+        settings: AppSettings = .shared,
+        activePathOverride: String? = nil,
+        positionOverride: Double? = nil
+    ) {
+        let paths = playlist.audioItems.map(\.path)
+        guard !paths.isEmpty else { return }
+        let activePath: String? = {
+            if let override = activePathOverride, paths.contains(override) {
+                return override
+            }
+            if player.isAudioOnly, let current = player.currentFilePath, paths.contains(current) {
+                return current
+            }
+            if playlist.playbackCategory == .audio, let itemPath = playlist.currentItem?.path, paths.contains(itemPath) {
+                return itemPath
+            }
+            if playlist.audioCurrentIndex >= 0 && playlist.audioCurrentIndex < paths.count {
+                return paths[playlist.audioCurrentIndex]
+            }
+            return paths.first
+        }()
+        let pos: Double = {
+            if let positionOverride {
+                return max(0.0, positionOverride)
+            }
+            if let ap = activePath, ap == player.currentFilePath, player.currentTime > 0 {
+                return player.currentTime
+            } else if let ap = activePath {
+                return settings.getSavedPosition(for: ap)
+            }
+            return 0.0
+        }()
+        let snapshot = MusicModeSessionSnapshot(
+            queuePaths: paths,
+            activeTrackPath: activePath,
+            positionSeconds: pos,
+            playbackModeRaw: playlist.playbackMode.rawValue,
+            isQueueCollapsed: settings.isMusicQueueCollapsed
+        )
+        settings.saveMusicModeSnapshot(snapshot)
+    }
+
+    /// Resolves initial track & resume position for audio batches: resumes remembered track on matching queue, or follows playbackMode on a new queue.
+    public static func resolveAudioBatchTarget(
+        defaultTarget: SilkMediaLibraryRecord,
+        queue: [SilkMediaLibraryRecord],
+        forceFromBeginning: Bool,
+        playbackMode: PlaybackMode,
+        snapshot: MusicModeSessionSnapshot?
+    ) -> (target: SilkMediaLibraryRecord, startTime: Double) {
+        guard defaultTarget.kind == .audio, !forceFromBeginning, queue.count > 1 else {
+            return (defaultTarget, 0.0)
+        }
+
+        if let snapshot, !snapshot.queuePaths.isEmpty {
+            let queuePaths = queue.map(\.path)
+            let isExactSameQueue = queuePaths.count == snapshot.queuePaths.count
+                && Set(queuePaths) == Set(snapshot.queuePaths)
+            let queueFilenames = queuePaths.map { URL(fileURLWithPath: $0).lastPathComponent }
+            let snapshotFilenames = snapshot.queuePaths.map { URL(fileURLWithPath: $0).lastPathComponent }
+            let isRemappedSameQueue = !isExactSameQueue
+                && queueFilenames.count == snapshotFilenames.count
+                && Set(queueFilenames) == Set(snapshotFilenames)
+
+            if (isExactSameQueue || isRemappedSameQueue), let savedActivePath = snapshot.activeTrackPath {
+                let matchedRecord: SilkMediaLibraryRecord? = {
+                    if let exact = queue.first(where: { $0.path == savedActivePath }) {
+                        return exact
+                    }
+                    if isRemappedSameQueue {
+                        let savedFilename = URL(fileURLWithPath: savedActivePath).lastPathComponent
+                        return queue.first(where: {
+                            URL(fileURLWithPath: $0.path).lastPathComponent == savedFilename
+                        })
+                    }
+                    return nil
+                }()
+
+                if let matchedRecord {
+                    let nearEOF = matchedRecord.durationSeconds > 5.0
+                        && snapshot.positionSeconds >= matchedRecord.durationSeconds - 2.0
+                    let startTime = nearEOF ? 0.0 : max(0.0, snapshot.positionSeconds)
+                    return (matchedRecord, startTime)
+                }
+            }
+        }
+
+        if playbackMode == .shuffle {
+            let randomIndex = Int.random(in: 0..<queue.count)
+            return (queue[randomIndex], 0.0)
+        }
+        return (defaultTarget, 0.0)
+    }
+
+    public func persistMusicSnapshot() {
+        Self.persistSnapshot(player: player, playlist: playlist, settings: settings)
+    }
+
+    public func restoreSavedMusicSessionIfNeeded() {
+        guard !hasAttemptedSessionRestore else { return }
+        hasAttemptedSessionRestore = true
+        guard !player.isLoaded && player.playbackState != .loading && player.currentFilePath == nil else {
+            persistMusicSnapshot()
+            return
+        }
+        guard let snapshot = settings.loadMusicModeSnapshot(),
+              !snapshot.queuePaths.isEmpty else { return }
+
+        let validPaths = snapshot.queuePaths.filter { FileManager.default.fileExists(atPath: $0) }
+        guard !validPaths.isEmpty else {
+            player.showOSD(.track(type: L10n.tr("Music Queue", "音乐队列"), title: L10n.tr("Previous music files are unavailable", "上次音乐队列文件已失效")))
+            return
+        }
+
+        if validPaths.count < snapshot.queuePaths.count {
+            player.showOSD(.track(type: L10n.tr("Music Queue", "音乐队列"), title: L10n.tr("Skipped unavailable tracks from previous session", "已跳过部分失效音乐曲目")))
+        }
+
+        if let mode = PlaybackMode(rawValue: snapshot.playbackModeRaw) {
+            playlist.setPlaybackMode(mode)
+        }
+        settings.isMusicQueueCollapsed = snapshot.isQueueCollapsed
+
+        let items = validPaths.map { path in
+            let url = URL(fileURLWithPath: path)
+            let title = url.deletingPathExtension().lastPathComponent
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
+            return PlaylistItem(from: MediaItem(path: path, title: title, fileSize: size))
+        }
+        let targetIdx: Int
+        if let active = snapshot.activeTrackPath,
+           let idx = validPaths.firstIndex(of: active) {
+            targetIdx = idx
+        } else {
+            targetIdx = 0
+        }
+        playlist.setPlaylist(playlistItems: items, startingIndex: targetIdx)
+
+        let targetPath = validPaths[targetIdx]
+        let resumePos = max(0.0, snapshot.positionSeconds)
+        player.loadMediaWithCrossfade(path: targetPath, startTime: resumePos, autoPlay: false)
+        objectWillChange.send()
     }
 
     public var isPlaying: Bool { player.isPlaying }
@@ -100,10 +248,12 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
 
     public func togglePlayPause() {
         player.togglePlayPause()
+        persistMusicSnapshot()
     }
 
     public func seek(to time: Double) {
         player.seek(to: time)
+        persistMusicSnapshot()
     }
 
     public func toggleMute() {
@@ -116,16 +266,19 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
 
     public func cyclePlaybackModeAndShowOSD() {
         playlist.togglePlaybackMode()
+        persistMusicSnapshot()
         objectWillChange.send()
     }
 
     public func toggleMusicQueueCollapsed() {
         player.toggleMusicQueueCollapsed()
+        persistMusicSnapshot()
         objectWillChange.send()
     }
 
     public func setMusicQueueCollapsed(_ collapsed: Bool, animated: Bool) {
         player.setMusicQueueCollapsed(collapsed, animated: animated)
+        persistMusicSnapshot()
         objectWillChange.send()
     }
 
@@ -180,6 +333,7 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
                     let category = PlaylistManager.category(for: target.url)
                     self.selectQueueItem(id: target.id, in: Self.mapCategory(category))
                 }
+                self.persistMusicSnapshot()
             }
         }
     }
@@ -190,6 +344,11 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
         } else {
             playlist.clear()
         }
+        if playlist.audioItems.isEmpty {
+            settings.clearMusicModeSnapshot()
+        } else {
+            persistMusicSnapshot()
+        }
         objectWillChange.send()
     }
 
@@ -199,6 +358,7 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
         } else {
             playlist.removeItem(id: id)
         }
+        persistMusicSnapshot()
         objectWillChange.send()
     }
 
@@ -212,6 +372,7 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
             ?? playlist.unifiedItems.first(where: { $0.id == id }) {
             onSelectPlaylistItem(item)
         }
+        persistMusicSnapshot()
         objectWillChange.send()
     }
 
@@ -320,6 +481,12 @@ public struct MusicModeView: View {
             onPlayPrevious: onPlayPrevious,
             onClosePlayback: onClosePlayback
         )
+        .onAppear {
+            host.restoreSavedMusicSessionIfNeeded()
+        }
+        .onDisappear {
+            host.persistMusicSnapshot()
+        }
     }
 
     public static func shouldSuppressAutoScroll(

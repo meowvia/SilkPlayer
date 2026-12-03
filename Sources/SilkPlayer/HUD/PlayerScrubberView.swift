@@ -16,15 +16,17 @@ public struct PlaybackModeButton: View {
         Button(action: {
             playlist.togglePlaybackMode()
         }) {
-            Image(systemName: playlist.playbackMode.iconName)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(playlist.playbackMode == .sequential ? .white.opacity(0.48) : .cyan.opacity(0.95))
-                .frame(width: 24, height: 24)
-                .background(
-                    Circle()
-                        .fill(Color.white.opacity(isHovered ? 0.12 : (playlist.playbackMode == .sequential ? 0.0 : 0.08)))
-                )
-                .contentShape(Circle())
+            SilkGlassSystemIcon(
+                playlist.playbackMode.iconName,
+                size: 19,
+                tint: playlist.playbackMode == .sequential ? .white.opacity(0.90) : .cyan.opacity(0.98)
+            )
+            .frame(width: 30, height: 30)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity(isHovered ? 0.14 : (playlist.playbackMode == .sequential ? 0.0 : 0.10)))
+            )
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .scaleEffect(isHovered ? 1.08 : 1.0)
@@ -35,7 +37,6 @@ public struct PlaybackModeButton: View {
             edge: .top,
             horizontalAlignment: .leading
         )
-        .help(playlist.playbackMode.title)
     }
 }
 
@@ -80,8 +81,8 @@ public struct PlayerProgressSection: View {
             Text(formatPlaybackTime(player.isScrubbing ? player.scrubTime : clock.currentTime))
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .monospacedDigit()
-                .foregroundColor(isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.88))
-                .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.60), radius: 2, x: 0, y: 1)
+                .foregroundColor(isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.95))
+                .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.65), radius: 2, x: 0, y: 1)
                 .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .trailing)
 
             // Progress Bar Scrubber
@@ -99,8 +100,8 @@ public struct PlayerProgressSection: View {
                     .monospacedDigit()
                     .foregroundColor(
                         showRemainingTime
-                            ? (isLightMusicMode ? activeTheme.accentColor : .cyan.opacity(0.95))
-                            : (isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.85))
+                            ? (isLightMusicMode ? activeTheme.accentColor : .cyan.opacity(0.98))
+                            : (isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.92))
                     )
                     .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.60), radius: 2, x: 0, y: 1)
                     .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .leading)
@@ -214,7 +215,7 @@ public struct PlayerScrubberView: View {
                         graphics.fill(basePath, with: .color(lightTrackColor))
                     } else {
                         graphics.fill(basePath, with: .color(Color.black.opacity(0.35)))
-                        graphics.fill(basePath, with: .color(Color.white.opacity(0.12)))
+                        graphics.fill(basePath, with: .color(Color.white.opacity(0.24)))
                     }
 
                     if bufferWidth > 0 {
@@ -319,7 +320,7 @@ public struct PlayerScrubberView: View {
 
                     ScrubberHoverCardView(
                         thumbnail: thumbnailEngine.activeThumbnail,
-                        isLoading: thumbnailEngine.isLoading,
+                        isLoading: (player.isScrubbing && (max(player.videoWidth, player.displayVideoWidth) >= 3600 || player.videoCodec.localizedCaseInsensitiveContains("av1"))) ? false : thumbnailEngine.isLoading,
                         time: rawTime,
                         chapterTitle: chapterTitle,
                         transform: player.transform,
@@ -522,9 +523,7 @@ public struct ScrubberHoverCardView: View {
                                 .controlSize(.small)
                                 .tint(.white.opacity(0.85))
                         } else {
-                            Image(systemName: "film")
-                                .font(.system(size: 22))
-                                .foregroundColor(.white.opacity(0.30))
+                            SilkGlassSystemIcon("film", size: 24, tint: .white.opacity(0.45))
                         }
                     }
                     .frame(width: cardW, height: cardH)

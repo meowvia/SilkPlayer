@@ -104,9 +104,7 @@ public struct ShortcutsCheatsheetView: View {
         VStack(spacing: 0) {
             // Header Bar
             HStack(spacing: 12) {
-                Image(systemName: "command")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(activeTheme.accentColor)
+                SilkGlassIcon(.keyboardCommand, size: 18, tint: activeTheme.accentColor)
                     .frame(width: 28, height: 28)
                     .background(activeTheme.accentColor.opacity(0.15))
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -124,9 +122,7 @@ public struct ShortcutsCheatsheetView: View {
 
                 // Compact Search Input
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-                        .font(.system(size: 10))
+                    SilkGlassIcon(.searchGlass, size: 12.5, tint: .secondary)
                     TextField(L10n.tr("Search shortcuts...", "搜索快捷键..."), text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))

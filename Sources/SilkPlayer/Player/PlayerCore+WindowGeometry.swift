@@ -365,11 +365,19 @@ extension PlayerCore {
         let newY = max(screenFrame.minY, min(screenFrame.maxY - frameH, round(currentCenter.y - frameH / 2.0)))
         let newFrame = NSRect(x: newX, y: newY, width: frameW, height: frameH)
 
-        window.minSize = NSSize(width: 100, height: 100)
-        window.contentMinSize = window.minSize
+        let currentFrame = window.frame
+        let frameChanged = abs(currentFrame.width - newFrame.width) > 0.5 ||
+            abs(currentFrame.height - newFrame.height) > 0.5 ||
+            abs(currentFrame.origin.x - newFrame.origin.x) > 0.5 ||
+            abs(currentFrame.origin.y - newFrame.origin.y) > 0.5
 
-        let shouldAnimate = animated && !PlayerWindowManager.isRunningTests
-        window.setFrame(newFrame, display: true, animate: shouldAnimate)
+        if frameChanged {
+            window.minSize = NSSize(width: 100, height: 100)
+            window.contentMinSize = window.minSize
+
+            let shouldAnimate = animated && !PlayerWindowManager.isRunningTests
+            window.setFrame(newFrame, display: true, animate: shouldAnimate)
+        }
 
         window.minSize = minContentSize
         window.contentMinSize = minContentSize

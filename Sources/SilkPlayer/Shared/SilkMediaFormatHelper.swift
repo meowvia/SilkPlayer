@@ -1,4 +1,5 @@
 import Foundation
+import SilkCoreKit
 
 /// Centralized helper for media format classification, resolution tier detection,
 /// and clipboard-ready media specification formatting.
@@ -59,7 +60,8 @@ public enum SilkMediaFormatHelper {
         audioTracks: [TrackItem] = [],
         selectedAudioTrackId: Int = -1,
         subtitleTracks: [TrackItem] = [],
-        selectedSubtitleTrackId: Int = -1
+        selectedSubtitleTrackId: Int = -1,
+        telemetry: SilkMediaTelemetrySnapshot? = nil
     ) -> String {
         var lines: [String] = []
         lines.append("【SilkPlayer \(L10n.tr("Media Info", "影片媒体信息"))】")
@@ -133,7 +135,82 @@ public enum SilkMediaFormatHelper {
             : L10n.tr("Disabled / None", "已关闭 / 无")
         lines.append("• \(L10n.tr("Current Subtitle", "当前字幕")): \(sub)")
 
+        if let tel = telemetry {
+            if !tel.videoCodecDescription.isEmpty || !tel.videoPixelFormat.isEmpty || !tel.colorPrimaries.isEmpty {
+                lines.append("")
+                lines.append("[\(L10n.tr("Video Stream", "视频流明细"))]")
+                if !tel.videoCodecDescription.isEmpty {
+                    lines.append("• \(L10n.tr("Codec", "编码描述")): \(tel.videoCodecDescription)")
+                }
+                if !tel.videoDecoderMode.isEmpty {
+                    lines.append("• \(L10n.tr("Decoder", "解码器")): \(tel.videoDecoderMode)")
+                }
+                if !tel.videoPixelFormat.isEmpty {
+                    lines.append("• \(L10n.tr("Pixel Format", "像素格式")): \(tel.videoPixelFormat)")
+                }
+                if tel.videoExactFps > 0 {
+                    lines.append("• \(L10n.tr("Exact Frame Rate", "精确帧率")): \(String(format: "%.3f fps", tel.videoExactFps))")
+                }
+                if tel.videoBitrateBps > 0 {
+                    lines.append("• \(L10n.tr("Video Bitrate", "视频码率")): \(formatBitrate(tel.videoBitrateBps))")
+                }
+                if !tel.colorPrimaries.isEmpty || !tel.colorTransfer.isEmpty {
+                    let colorSummary = [tel.colorPrimaries, tel.colorTransfer, tel.colorSpaceName]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " / ")
+                    lines.append("• \(L10n.tr("Colorimetry", "色彩与传输")): \(colorSummary)")
+                }
+            }
+
+            if !tel.audioCodecDescription.isEmpty || !tel.audioChannelLayout.isEmpty || tel.audioSampleRateHz > 0 {
+                lines.append("")
+                lines.append("[\(L10n.tr("Audio Stream", "音频流明细"))]")
+                if !tel.audioCodecDescription.isEmpty {
+                    lines.append("• \(L10n.tr("Codec", "编码描述")): \(tel.audioCodecDescription)")
+                }
+                if !tel.audioOutputDriver.isEmpty {
+                    lines.append("• \(L10n.tr("Output Driver", "输出驱动")): \(tel.audioOutputDriver)")
+                }
+                if !tel.audioChannelLayout.isEmpty {
+                    lines.append("• \(L10n.tr("Channel Layout", "声道布局")): \(tel.audioChannelLayout)")
+                }
+                if !tel.audioSampleFormat.isEmpty {
+                    lines.append("• \(L10n.tr("Sample Format", "采样格式")): \(tel.audioSampleFormat)")
+                }
+                if tel.audioSampleRateHz > 0 {
+                    lines.append("• \(L10n.tr("Sample Rate", "采样率")): \(formatSampleRate(tel.audioSampleRateHz))")
+                }
+                if tel.audioBitrateBps > 0 {
+                    lines.append("• \(L10n.tr("Audio Bitrate", "音频码率")): \(formatBitrate(tel.audioBitrateBps))")
+                }
+            }
+        }
+
         return lines.joined(separator: "\n")
+    }
+
+    public static func formatBitrate(_ bps: Int64) -> String {
+        guard bps > 0 else { return "—" }
+        if bps >= 1_000_000 {
+            return String(format: "%.2f Mbps", Double(bps) / 1_000_000.0)
+        } else if bps >= 1_000 {
+            return String(format: "%.0f kbps", Double(bps) / 1_000.0)
+        }
+        return "\(bps) bps"
+    }
+
+    public static func formatSampleRate(_ hz: Int) -> String {
+        guard hz > 0 else { return "—" }
+        if hz % 1000 == 0 {
+            return "\(hz / 1000) kHz (\(hz) Hz)"
+        }
+        return String(format: "%.1f kHz (%d Hz)", Double(hz) / 1000.0, hz)
+    }
+
+    public static func formatByteCount(_ bytes: Int) -> String {
+        guard bytes > 0 else { return "0 MB" }
+        let mb = Double(bytes) / (1024.0 * 1024.0)
+        return String(format: "%.1f MB", mb)
     }
 
     /// Convenience overload accepting a PlayerControllable instance
@@ -166,7 +243,8 @@ public enum SilkMediaFormatHelper {
             audioTracks: player.audioTracks,
             selectedAudioTrackId: effAudioId,
             subtitleTracks: player.subtitleTracks,
-            selectedSubtitleTrackId: effSubId
+            selectedSubtitleTrackId: effSubId,
+            telemetry: player.mediaTelemetry
         )
     }
 }

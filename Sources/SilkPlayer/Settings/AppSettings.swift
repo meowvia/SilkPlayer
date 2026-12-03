@@ -4,6 +4,28 @@ import Combine
 import AppKit
 import SilkCoreKit
 
+public struct MusicModeSessionSnapshot: Codable, Sendable, Equatable {
+    public var queuePaths: [String]
+    public var activeTrackPath: String?
+    public var positionSeconds: Double
+    public var playbackModeRaw: String
+    public var isQueueCollapsed: Bool
+
+    public init(
+        queuePaths: [String],
+        activeTrackPath: String?,
+        positionSeconds: Double,
+        playbackModeRaw: String,
+        isQueueCollapsed: Bool
+    ) {
+        self.queuePaths = queuePaths
+        self.activeTrackPath = activeTrackPath
+        self.positionSeconds = positionSeconds
+        self.playbackModeRaw = playbackModeRaw
+        self.isQueueCollapsed = isQueueCollapsed
+    }
+}
+
 public enum AppearanceMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case system = "System"
     case light = "Light"
@@ -346,6 +368,18 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
             PlayerWindowManager.shared.applyNightMode(nightModeDialogueBoost)
         }
     }
+    public var spatialAudioEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(spatialAudioEnabled, forKey: "spatialAudioEnabled")
+            PlayerWindowManager.shared.applySpatialAudio(spatialAudioEnabled)
+        }
+    }
+    public var bitstreamPassthroughEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(bitstreamPassthroughEnabled, forKey: "bitstreamPassthroughEnabled")
+            PlayerWindowManager.shared.applyBitstreamPassthrough(bitstreamPassthroughEnabled)
+        }
+    }
     public var subtitleSizePreset: SubtitleSizePreset {
         didSet {
             UserDefaults.standard.set(subtitleSizePreset.rawValue, forKey: "subtitleSizePreset")
@@ -432,6 +466,8 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
 
     // MARK: - Playback History Dictionary
     private var progressHistory: [String: Double] = [:]
+    private var completedPaths: Set<String> = []
+    private var subtitleDisabledPaths: Set<String> = []
 
     private init() {
         // 1. General
@@ -481,11 +517,13 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         self.savedVolume = UserDefaults.standard.object(forKey: "savedVolume") as? Double ?? 100.0
         self.subAutoMode = UserDefaults.standard.string(forKey: "subAutoMode") ?? "fuzzy"
         self.nightModeDialogueBoost = UserDefaults.standard.bool(forKey: "nightModeDialogueBoost")
+        self.spatialAudioEnabled = UserDefaults.standard.object(forKey: "spatialAudioEnabled") as? Bool ?? true
+        self.bitstreamPassthroughEnabled = UserDefaults.standard.bool(forKey: "bitstreamPassthroughEnabled")
         let rawSubPreset = UserDefaults.standard.double(forKey: "subtitleSizePreset")
         let subPreset = SubtitleSizePreset(rawValue: rawSubPreset) ?? .standard
         self.subtitleSizePreset = subPreset
         self.defaultSubtitleScale = subPreset.rawValue
-        self.preferredSubtitleLang = UserDefaults.standard.string(forKey: "preferredSubtitleLang") ?? "zh,chi,zho,zh-Hans,zh-Hant,chs,cht"
+        self.preferredSubtitleLang = UserDefaults.standard.string(forKey: "preferredSubtitleLang") ?? "auto"
 
         // 4. Shortcuts & Gestures
         let rawScroll = UserDefaults.standard.string(forKey: "scrollWheelAction") ?? ScrollWheelAction.volume.rawValue
@@ -505,6 +543,12 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         // Load progress history dictionary
         if let dict = UserDefaults.standard.dictionary(forKey: "playbackProgressHistory") as? [String: Double] {
             self.progressHistory = dict
+        }
+        if let completedArr = UserDefaults.standard.stringArray(forKey: "playbackCompletedPaths") {
+            self.completedPaths = Set(completedArr)
+        }
+        if let disabledSubArr = UserDefaults.standard.stringArray(forKey: "playbackSubtitleDisabledPaths") {
+            self.subtitleDisabledPaths = Set(disabledSubArr)
         }
 
         try? FileManager.default.createDirectory(atPath: self.screenshotDirectory, withIntermediateDirectories: true)
@@ -540,15 +584,58 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         return progressHistory[norm] ?? progressHistory[path] ?? 0.0
     }
 
+    public func isPlaybackCompleted(for path: String) -> Bool {
+        let norm = normalizePath(path)
+        return completedPaths.contains(norm) || completedPaths.contains(path)
+    }
+
+    public func isSubtitleDisabled(forPath path: String) -> Bool {
+        guard !path.isEmpty else { return false }
+        let norm = normalizePath(path)
+        return subtitleDisabledPaths.contains(norm) || subtitleDisabledPaths.contains(path)
+    }
+
+    public func setSubtitleDisabled(_ disabled: Bool, forPath path: String) {
+        let norm = normalizePath(path)
+        guard !norm.isEmpty else { return }
+        if disabled {
+            if subtitleDisabledPaths.insert(norm).inserted {
+                UserDefaults.standard.set(Array(subtitleDisabledPaths), forKey: "playbackSubtitleDisabledPaths")
+            }
+        } else {
+            let removedNorm = subtitleDisabledPaths.remove(norm) != nil
+            let removedRaw = subtitleDisabledPaths.remove(path) != nil
+            if removedNorm || removedRaw {
+                UserDefaults.standard.set(Array(subtitleDisabledPaths), forKey: "playbackSubtitleDisabledPaths")
+            }
+        }
+    }
+
+    public func getSavedProgressFraction(for path: String, duration: Double) -> Double {
+        guard duration > 0 else { return 0.0 }
+        if isPlaybackCompleted(for: path) { return 1.0 }
+        let pos = getSavedPosition(for: path)
+        guard pos > 1.0 else { return 0.0 }
+        return min(1.0, max(0.0, pos / duration))
+    }
+
     public func savePosition(for path: String, position: Double, duration: Double) {
         guard keepRecentHistory else { return }
         let norm = normalizePath(path)
         // If file is within 5 seconds of end or less than 1 second in, clear progress
-        if position < 1.0 || (duration > 0 && position >= duration - 5.0) {
+        if position < 1.0 {
             progressHistory.removeValue(forKey: norm)
             progressHistory.removeValue(forKey: path)
+        } else if duration > 5.0 && position >= duration - 5.0 {
+            progressHistory.removeValue(forKey: norm)
+            progressHistory.removeValue(forKey: path)
+            completedPaths.insert(norm)
+            UserDefaults.standard.set(Array(completedPaths), forKey: "playbackCompletedPaths")
         } else {
             progressHistory[norm] = position
+            if completedPaths.remove(norm) != nil || completedPaths.remove(path) != nil {
+                UserDefaults.standard.set(Array(completedPaths), forKey: "playbackCompletedPaths")
+            }
         }
         UserDefaults.standard.set(progressHistory, forKey: "playbackProgressHistory")
         lastPersistedProgressTime = CFAbsoluteTimeGetCurrent()
@@ -595,11 +682,15 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
 
     public func clearAllHistory() {
         progressHistory.removeAll()
+        completedPaths.removeAll()
+        subtitleDisabledPaths.removeAll()
         lastPersistedProgressTime = 0
         lastPersistedProgressPath = ""
         lastPersistedProgressPosition = -1
         lastPersistedProgressPlaying = false
         UserDefaults.standard.removeObject(forKey: "playbackProgressHistory")
+        UserDefaults.standard.removeObject(forKey: "playbackCompletedPaths")
+        UserDefaults.standard.removeObject(forKey: "playbackSubtitleDisabledPaths")
         UserDefaults.standard.removeObject(forKey: "lastPlayedFilePath")
         UserDefaults.standard.removeObject(forKey: "lastPlayedPosition")
         UserDefaults.standard.removeObject(forKey: "lastPlayedDuration")
@@ -608,5 +699,23 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
                 await SilkMediaLibraryEngine.shared.clearAllWatchMemory()
             }
         }
+    }
+
+    // MARK: - Standalone Music Mode Persistence (Proposal 043)
+    private nonisolated static let musicModeSnapshotKey = "com.silkplayer.musicMode.snapshot"
+
+    public func saveMusicModeSnapshot(_ snapshot: MusicModeSessionSnapshot) {
+        if let data = try? JSONEncoder().encode(snapshot) {
+            UserDefaults.standard.set(data, forKey: Self.musicModeSnapshotKey)
+        }
+    }
+
+    public func loadMusicModeSnapshot() -> MusicModeSessionSnapshot? {
+        guard let data = UserDefaults.standard.data(forKey: Self.musicModeSnapshotKey) else { return nil }
+        return try? JSONDecoder().decode(MusicModeSessionSnapshot.self, from: data)
+    }
+
+    public func clearMusicModeSnapshot() {
+        UserDefaults.standard.removeObject(forKey: Self.musicModeSnapshotKey)
     }
 }

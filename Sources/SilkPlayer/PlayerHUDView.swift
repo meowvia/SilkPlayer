@@ -177,6 +177,25 @@ public struct PlayerHUDView: View {
                 .opacity(isHUDActive ? 1.0 : 0.0)
                 .allowsHitTesting(false)
 
+                // Bottom Soft Scrim Vignette (adaptive contrast on bright scenes without solid box)
+                VStack(spacing: 0) {
+                    Spacer()
+                    LinearGradient(
+                        colors: [
+                            Color.clear,
+                            Color.black.opacity(0.24),
+                            Color.black.opacity(0.58)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: tier == .minimal ? 112 : 136)
+                }
+                .edgesIgnoringSafeArea(.all)
+                .opacity(isHUDActive ? 1.0 : 0.0)
+                .allowsHitTesting(false)
+
                 VStack(spacing: 0) {
                     topBar(tier: tier, isHUDActive: isHUDActive)
                         .padding(.horizontal, 16)
@@ -333,9 +352,7 @@ public struct PlayerHUDView: View {
             // 1. Dynamic HDR / Dolby Vision Spec Badge (Read-only media specification indicator)
             if player.isHDRContent || player.isDolbyVision {
                 HStack(spacing: 4.5) {
-                    Image(systemName: player.isDolbyVision ? "sparkles.tv" : "sun.max.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.orange)
+                    SilkGlassSystemIcon(player.isDolbyVision ? "sparkles.tv" : "sun.max.fill", size: 13.5, tint: .orange)
 
                     Text(player.hdrFormatString.isEmpty ? (player.isDolbyVision ? "Dolby Vision" : "HDR") : player.hdrFormatString)
                         .font(.system(size: 10.5, weight: .bold, design: .rounded))
@@ -467,7 +484,7 @@ public struct PlayerHUDView: View {
         .padding(.top, 24)
         .padding(.bottom, 14)
         .background(Color.clear)
-        .shadow(color: .black.opacity(0.60), radius: 2.0, x: 0, y: 1.0)
+        .shadow(color: .black.opacity(0.75), radius: 3.5, x: 0, y: 1.0)
     }
 
     // MARK: - Center Transport Group (Symmetrical & Physically Centered)
@@ -536,9 +553,7 @@ public struct PlayerHUDView: View {
                         )
                         .shadow(color: Color.black.opacity(0.28), radius: 5, x: 0, y: 2)
 
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 15.5, weight: .bold))
-                        .foregroundColor(.white)
+                    SilkGlassIcon(player.isPlaying ? .pause : .play, size: 20, tint: .white)
                         .offset(x: player.isPlaying ? 0 : 1.0)
                 }
                 .contentShape(Circle())
@@ -546,7 +561,6 @@ public struct PlayerHUDView: View {
             .buttonStyle(HUDInteractiveButtonStyle(hoverScale: 1.08))
             .accessibilityLabel(player.isPlaying ? L10n.pause : L10n.play)
             .hudTooltip("\(player.isPlaying ? L10n.pause : L10n.play) (Space)", edge: .top)
-            .help("\(player.isPlaying ? L10n.pause : L10n.play) (Space)")
 
             // 5. 下一帧 (仅 expanded 模式直显，音频模式下隐藏)
             if !player.isAudioOnly && tier == .expanded {
@@ -618,17 +632,21 @@ public struct PlayerHUDView: View {
                 }
                 .accessibilityLabel(L10n.tr("Capture Screenshot", "截取画面"))
 
-                // 2.5 画质增强 (SDR-to-EDR / HDR 动态重塑，位于截屏旁边，优化控制栏视觉平衡)
+                // 2.5 画质增强 / 画质增强 Pro（Pro 版原地替换，不增并列按钮）
+                let isProEnhance = SilkProLicenseEngine.shared.isProActive
+                let enhanceLabel = isProEnhance
+                    ? L10n.tr("Quality Enhance Pro", "画质增强 Pro")
+                    : L10n.tr("Quality Enhancement", "画质增强")
                 HUDTransportButton(
                     icon: player.isHDREnabled ? "sparkles.tv.fill" : "sparkles.tv",
                     size: 14,
                     weight: .medium,
                     color: player.isHDREnabled ? .cyan : .white.opacity(0.90),
-                    helpText: L10n.tr("Quality Enhancement (H)", "画质增强 (H)")
+                    helpText: "\(enhanceLabel) (H)"
                 ) {
                     player.toggleHDR()
                 }
-                .accessibilityLabel(L10n.tr("Quality Enhancement", "画质增强"))
+                .accessibilityLabel(enhanceLabel)
             }
         }
     }
@@ -661,11 +679,14 @@ public struct PlayerHUDView: View {
 
             // 3. 字幕选择原生菜单 (仅视频模式 non-minimal 直显)
             if tier.showsSubtitleTrackButton(isAudioOnly: isAudio) {
+                let hasSubtitles = !player.subtitleTracks.isEmpty
+                let isSubtitleActive = player.hasActiveSoftSubtitleTrack
                 HUDMenuButton(
                     icon: "captions.bubble",
                     size: 14,
                     weight: .medium,
-                    isActive: player.selectedSubtitleTrackId > 0,
+                    color: hasSubtitles ? .white.opacity(0.55) : .white.opacity(0.35),
+                    isActive: isSubtitleActive,
                     helpText: L10n.tr("Subtitle Track Selection (S)", "字幕选择 (S)")
                 ) {
                     subtitleTracksMenuContent
@@ -726,22 +747,71 @@ public struct PlayerHUDView: View {
 
     @ViewBuilder
     private var subtitleTracksMenuContent: some View {
-        if !player.subtitleTracks.isEmpty {
-            Text("\(L10n.subtitles) (\(player.subtitleTracks.count))")
-                .font(.system(size: 11, weight: .semibold))
+        let hasSubtitles = !player.subtitleTracks.isEmpty
+        let isSubtitleActive = player.hasActiveSoftSubtitleTrack
+
+        if !hasSubtitles {
+            Button("＋ " + L10n.loadExternalSubtitle) {
+                player.openSubtitleDialog()
+            }
             Divider()
-        }
-        Button("＋ " + L10n.loadExternalSubtitle) {
-            player.openSubtitleDialog()
-        }
-        Divider()
-        Button(player.selectedSubtitleTrackId <= 0 ? "✓ " + L10n.disableSubtitles : L10n.disableSubtitles) {
-            player.setSubtitleTrack(id: 0, notifyOSD: true)
-        }
-        Divider()
-        if player.subtitleTracks.isEmpty {
-            Text(L10n.noSubtitles)
+            Text(L10n.tr("No Embedded Subtitles", "无内封字幕"))
+                .foregroundStyle(.secondary)
         } else {
+            if isSubtitleActive {
+                Button(L10n.turnOffSubtitles) {
+                    player.setSubtitleTrack(id: 0, notifyOSD: true)
+                }
+            } else {
+                Button(L10n.turnOnSubtitles) {
+                    player.enableSubtitles(notifyOSD: true)
+                }
+            }
+
+            let canAdjustSync = isSubtitleActive
+            let canAdjustScale = isSubtitleActive && !player.isActiveSubtitleBitmapBased
+            let delayValStr = abs(player.subtitleDelay) < 0.05 ? "0.0s" : String(format: "%+.1fs", player.subtitleDelay)
+            Menu(L10n.subtitleDelay + " (\(delayValStr))") {
+                Button(L10n.tr("Earlier -1.0s", "提前 1.0 秒")) { player.adjustSubtitleDelay(by: -1.0) }
+                Button(L10n.tr("Earlier -0.5s", "提前 0.5 秒")) { player.adjustSubtitleDelay(by: -0.5) }
+                Button(L10n.tr("Earlier -0.1s", "提前 0.1 秒")) { player.adjustSubtitleDelay(by: -0.1) }
+                Divider()
+                Button(L10n.tr("Later +0.1s", "延后 0.1 秒")) { player.adjustSubtitleDelay(by: 0.1) }
+                Button(L10n.tr("Later +0.5s", "延后 0.5 秒")) { player.adjustSubtitleDelay(by: 0.5) }
+                Button(L10n.tr("Later +1.0s", "延后 1.0 秒")) { player.adjustSubtitleDelay(by: 1.0) }
+                Divider()
+                Button(L10n.tr("Reset Sync (0.0s)", "重置时间轴 (0.0s)")) { player.resetSubtitleDelay() }
+                    .disabled(abs(player.subtitleDelay) < 0.05)
+            }
+            .disabled(!canAdjustSync)
+
+            let scalePct = Int(round(player.subtitleScale * 100))
+            let scaleTitle = (isSubtitleActive && player.isActiveSubtitleBitmapBased)
+                ? "\(L10n.subtitleScale) (\(L10n.tr("Bitmap", "图形字幕")))"
+                : "\(L10n.subtitleScale) (\(scalePct)%)"
+            Menu(scaleTitle) {
+                ForEach([0.75, 0.85, 1.0, 1.15, 1.30, 1.50], id: \.self) { scaleOption in
+                    let pct = Int(round(scaleOption * 100))
+                    let isCurrent = abs(player.subtitleScale - scaleOption) < 0.04
+                    let title = scaleOption == 1.0
+                        ? "\(pct)% (\(L10n.speedNormal))"
+                        : "\(pct)%"
+                    Button(isCurrent ? "✓ \(title)" : title) {
+                        let delta = scaleOption - player.subtitleScale
+                        player.adjustSubtitleScale(by: delta)
+                    }
+                }
+                Divider()
+                Button(L10n.tr("Reset Scale (100%)", "恢复默认大小 (100%)")) { player.resetSubtitleScale() }
+                    .disabled(abs(player.subtitleScale - 1.0) < 0.04)
+            }
+            .disabled(!canAdjustScale)
+
+            Divider()
+            Button("＋ " + L10n.loadExternalSubtitle) {
+                player.openSubtitleDialog()
+            }
+            Divider()
             ForEach(player.subtitleTracks) { track in
                 Button(track.id == player.selectedSubtitleTrackId ? "✓ \(track.displayName)" : track.displayName) {
                     player.setSubtitleTrack(id: track.id, notifyOSD: true)
@@ -824,8 +894,12 @@ public struct PlayerHUDView: View {
                 }
             }
 
-            // 7.5 画质增强
-            Button(L10n.tr("HDR Remastering (H)", "画质增强 (H)") + (player.isHDREnabled ? " ✓" : "")) {
+            // 7.5 画质增强 / 画质增强 Pro（Pro 版原地替换）
+            let isProEnhanceMenu = SilkProLicenseEngine.shared.isProActive
+            let enhanceMenuTitle = isProEnhanceMenu
+                ? L10n.tr("Quality Enhance Pro (H)", "画质增强 Pro (H)")
+                : L10n.tr("HDR Remastering (H)", "画质增强 (H)")
+            Button(enhanceMenuTitle + (player.isHDREnabled ? " ✓" : "")) {
                 player.toggleHDR()
             }
         }
@@ -921,6 +995,7 @@ public struct PlayerHUDView: View {
             mouseMonitor = nil
         }
         idleTask?.cancel()
+        NSCursor.setHiddenUntilMouseMoves(false)
         showCursor()
         player.setTrafficLightsHidden(false)
     }

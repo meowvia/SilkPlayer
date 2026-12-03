@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import SilkCoreKit
 
 /// On-Screen Display (OSD) overlay for volume, seek, and playback status.
 @MainActor
@@ -38,9 +39,7 @@ public struct PlayerOSDView: View {
 
     private func screenshotHUD(filename: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(.green)
+            SilkGlassSystemIcon("camera.viewfinder", size: 18, tint: .green)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("✓ 截图已保存")
@@ -75,9 +74,7 @@ public struct PlayerOSDView: View {
     // MARK: - Seek OSD HUD
     private func seekHUD(target: Double, offset: Double, duration: Double) -> some View {
         HStack(alignment: .center, spacing: 9) {
-            Image(systemName: offset >= 0 ? "forward.fill" : "backward.fill")
-                .font(.system(size: 12.5, weight: .bold))
-                .foregroundColor(.cyan)
+            SilkGlassSystemIcon(offset >= 0 ? "forward.fill" : "backward.fill", size: 15, tint: .cyan)
 
             if abs(offset) >= 0.5 {
                 Text(String(format: "%@%.1fs", offset >= 0 ? "+" : "", offset))
@@ -138,9 +135,7 @@ public struct PlayerOSDView: View {
     // MARK: - Play / Pause OSD HUD
     private func playPauseHUD(isPlaying: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: isPlaying ? "play.fill" : "pause.fill")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(.white)
+            SilkGlassSystemIcon(isPlaying ? "play.fill" : "pause.fill", size: 17, tint: .white)
                 .frame(width: 18)
 
             Text(isPlaying ? L10n.play : L10n.pause)
@@ -176,9 +171,7 @@ public struct PlayerOSDView: View {
     // MARK: - Track Selection OSD HUD
     private func trackHUD(type: String, title: String) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: type == "sub" ? "captions.bubble.fill" : "waveform")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.accentColor)
+            SilkGlassSystemIcon(type == "sub" ? "captions.bubble.fill" : "waveform", size: 16.5, tint: .accentColor)
 
             Text(type == "sub" ? L10n.subtitleTrack : L10n.audioTrack)
                 .font(.system(size: 11, weight: .bold))
@@ -224,9 +217,7 @@ public struct PlayerOSDView: View {
     // MARK: - Picture Adjustment OSD HUD
     private func pictureAdjustmentHUD(name: String, value: String) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.accentColor)
+            SilkGlassSystemIcon("slider.horizontal.3", size: 16.5, tint: .accentColor)
 
             Text(name)
                 .font(.system(size: 12.5, weight: .medium))

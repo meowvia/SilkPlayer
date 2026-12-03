@@ -15,7 +15,8 @@ public struct AppShellView: View {
     public let isSecondaryWindow: Bool
     @State private var isDiscardedDuplicateWindow: Bool = false
     @State private var lastPreviousClickTime: Date = .distantPast
-    @State private var prePlaybackLibraryFrame: NSRect? = nil
+    @State private var libraryWindowFrame: NSRect? = nil
+    @State private var playerWindowFrame: NSRect? = nil
     @State private var isLeftSourceDrawerVisible: Bool = false
     @State private var playRequestGeneration: UInt64 = 0
     @State private var inFlightResolveTask: Task<Void, Never>? = nil
@@ -359,9 +360,12 @@ public struct AppShellView: View {
         }
         .onAppear {
             SilkProIconManager.syncApplicationIcon(isProActive: licenseEngine.isProActive)
+            let preparedLaunch = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)
             registerSession()
             setupHooks()
-            if case .playing(let url) = navigationModel.state, player.currentFilePath == nil {
+            if let prepared = preparedLaunch, !prepared.initialFiles.isEmpty {
+                openExternalPaths(prepared.initialFiles)
+            } else if case .playing(let url) = navigationModel.state, player.currentFilePath == nil {
                 startPlayback(path: url.path, startTime: AppSettings.shared.getSavedPosition(for: url.path), autoPlay: true)
             } else {
                 checkPendingFiles()
@@ -469,6 +473,9 @@ public struct AppShellView: View {
         }
 
         PlayerWindowManager.shared.closeSettings()
+        if !isSecondaryWindow && (player.isAudioOnly || playlistManager.playbackCategory == .audio) {
+            SilkMusicPlayerHost.persistSnapshot(player: player, playlist: playlistManager)
+        }
         player.stop()
         let wasEphemeralExternal = isPlayingEphemeralExternalMedia
         let restoreDetailPath = wasEphemeralExternal ? interruptedLibraryDetailPath : nil
@@ -499,10 +506,9 @@ public struct AppShellView: View {
 
     private func startPlayback(path: String, startTime: Double = 0.0, autoPlay: Bool? = nil) {
         if !isPlaying,
-           prePlaybackLibraryFrame == nil,
            let w = player.hostWindow,
            !w.styleMask.contains(.fullScreen) {
-            prePlaybackLibraryFrame = w.frame
+            libraryWindowFrame = w.frame
         }
         let url = URL(fileURLWithPath: path)
         let cat = PlaylistManager.category(for: url)
@@ -515,6 +521,14 @@ public struct AppShellView: View {
             }
         }
         player.loadMediaWithCrossfade(path: path, startTime: startTime, autoPlay: autoPlay)
+        if cat == .audio && !isSecondaryWindow {
+            SilkMusicPlayerHost.persistSnapshot(
+                player: player,
+                playlist: playlistManager,
+                activePathOverride: path,
+                positionOverride: startTime
+            )
+        }
     }
 
     private func handlePlaybackStateChange(wasPlaying: Bool, isNowPlaying: Bool) {
@@ -526,8 +540,36 @@ public struct AppShellView: View {
             player.hostWindow?.backgroundColor = .clear
             if !player.isFullscreen {
                 player.applyContentAspectRatioLock()
+                if !AppSettings.shared.autoResizeWindow,
+                   !player.isAudioOnly,
+                   let savedPlayerFrame = playerWindowFrame,
+                   let w = player.hostWindow,
+                   !w.styleMask.contains(.fullScreen) {
+                    let screenFrame = (w.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1920, height: 1080)
+                    let minSize = w.minSize
+                    let targetW = max(minSize.width, min(screenFrame.width, savedPlayerFrame.width))
+                    let targetH = max(minSize.height, min(screenFrame.height, savedPlayerFrame.height))
+                    let targetX = max(screenFrame.minX, min(screenFrame.maxX - targetW, savedPlayerFrame.origin.x))
+                    let targetY = max(screenFrame.minY, min(screenFrame.maxY - targetH, savedPlayerFrame.origin.y))
+                    let targetFrame = NSRect(x: targetX, y: targetY, width: targetW, height: targetH)
+                    let curFrame = w.frame
+                    if abs(curFrame.width - targetFrame.width) > 0.5 ||
+                       abs(curFrame.height - targetFrame.height) > 0.5 ||
+                       abs(curFrame.origin.x - targetFrame.origin.x) > 0.5 ||
+                       abs(curFrame.origin.y - targetFrame.origin.y) > 0.5 {
+                        w.setFrame(targetFrame, display: true, animate: false)
+                    }
+                    player.hasAppliedInitialWindowSize = true
+                }
             }
         } else {
+            if wasPlaying,
+               let w = player.hostWindow,
+               !w.styleMask.contains(.fullScreen),
+               !player.isFullscreen,
+               !player.isProMusicModeActive {
+                playerWindowFrame = w.frame
+            }
             player.hostWindow?.isMovableByWindowBackground = false
             player.hostWindow?.isOpaque = false
             player.hostWindow?.backgroundColor = .clear
@@ -544,15 +586,13 @@ public struct AppShellView: View {
 
                 let defaultIdleSize = NSSize(width: 960, height: 540)
                 let targetFrame: NSRect
-                if let savedLibraryFrame = prePlaybackLibraryFrame, (isProLibraryActive || savedLibraryFrame.width >= savedLibraryFrame.height) {
-                    prePlaybackLibraryFrame = nil
+                if let savedLibraryFrame = libraryWindowFrame {
                     let targetW = max(emptyMin.width, min(screenFrame.width, savedLibraryFrame.width))
                     let targetH = max(emptyMin.height, min(screenFrame.height, savedLibraryFrame.height))
                     let targetX = max(screenFrame.minX, min(screenFrame.maxX - targetW, savedLibraryFrame.origin.x))
                     let targetY = max(screenFrame.minY, min(screenFrame.maxY - targetH, savedLibraryFrame.origin.y))
                     targetFrame = NSRect(x: targetX, y: targetY, width: targetW, height: targetH)
                 } else {
-                    prePlaybackLibraryFrame = nil
                     let currentFrame = w.frame
                     let targetW: CGFloat
                     let targetH: CGFloat
@@ -610,49 +650,57 @@ public struct AppShellView: View {
     }
 
     private func playLibraryRecord(_ target: SilkMediaLibraryRecord, queue: [SilkMediaLibraryRecord], forceFromBeginning: Bool) {
+        let orderedQueue = queue.isEmpty ? [target] : queue
+        let resolvedAudioBatch = SilkMusicPlayerHost.resolveAudioBatchTarget(
+            defaultTarget: target,
+            queue: orderedQueue,
+            forceFromBeginning: forceFromBeginning,
+            playbackMode: playlistManager.playbackMode,
+            snapshot: isSecondaryWindow ? nil : AppSettings.shared.loadMusicModeSnapshot()
+        )
+        let effectiveTarget = resolvedAudioBatch.target
+        let audioBatchResumeTime = resolvedAudioBatch.startTime
+
         // Ignore duplicate rapid double-click on the exact same item while it is still resolving/mounting
-        if inFlightResolveTask != nil && resolvingTargetPath == target.path {
+        if inFlightResolveTask != nil && resolvingTargetPath == effectiveTarget.path {
             return
         }
 
         inFlightResolveTask?.cancel()
         playRequestGeneration &+= 1
         let requestGen = playRequestGeneration
-        resolvingTargetPath = target.path
+        resolvingTargetPath = effectiveTarget.path
         isPlayingEphemeralExternalMedia = false
         interruptedLibraryDetailPath = nil
-        activeLibraryRecordPath = target.path
+        activeLibraryRecordPath = effectiveTarget.path
         if !isSecondaryWindow {
             playlistManager.isPersistenceEnabled = true
         }
 
         if !isPlaying,
-           prePlaybackLibraryFrame == nil,
            let w = player.hostWindow,
            !w.styleMask.contains(.fullScreen) {
-            prePlaybackLibraryFrame = w.frame
+            libraryWindowFrame = w.frame
         }
 
-        let orderedQueue = queue.isEmpty ? [target] : queue
-
         inFlightResolveTask = Task { @MainActor in
+            let resolveSuppressionKey = "Resolve-\(sessionId.uuidString)"
+            SilkMediaLibraryEngine.shared.setBackgroundScanSuppressed(true, key: resolveSuppressionKey)
             defer {
+                SilkMediaLibraryEngine.shared.setBackgroundScanSuppressed(false, key: resolveSuppressionKey)
                 if requestGen == playRequestGeneration {
                     inFlightResolveTask = nil
                     resolvingTargetPath = nil
                 }
             }
 
-            let resolvedURL = await SilkMediaLibraryEngine.shared.resolvePlayableURL(for: target.path)
+            let resolvedURL = await SilkMediaLibraryEngine.shared.resolvePlayableURL(for: effectiveTarget.path)
             guard !Task.isCancelled, requestGen == playRequestGeneration else { return }
 
             guard let resolvedURL else {
-                if !isPlaying {
-                    prePlaybackLibraryFrame = nil
-                }
                 libraryPlaybackErrorMessage = L10n.tr(
-                    "The media file could not be accessed. Please verify the shared drive connection or folder permissions.\n\n\(target.title)",
-                    "当前无法访问该媒体文件，请检查共享挂载连接或目录权限。\n\n\(target.title)"
+                    "The media file could not be accessed. Please verify the shared drive connection or folder permissions.\n\n\(effectiveTarget.title)",
+                    "当前无法访问该媒体文件，请检查共享挂载连接或目录权限。\n\n\(effectiveTarget.title)"
                 )
                 return
             }
@@ -660,23 +708,23 @@ public struct AppShellView: View {
             let effectivePath = resolvedURL.path
             let playlistItems = Self.remappedPlaylistItems(
                 from: orderedQueue,
-                originalTargetPath: target.path,
+                originalTargetPath: effectiveTarget.path,
                 resolvedTargetPath: effectivePath
             )
             let startIndex = playlistItems.firstIndex(where: { $0.path == effectivePath })
-                ?? orderedQueue.firstIndex(where: { $0.path == target.path })
+                ?? orderedQueue.firstIndex(where: { $0.path == effectiveTarget.path })
                 ?? 0
 
             playlistManager.setPlaylist(playlistItems: playlistItems, startingIndex: startIndex)
 
             let resumeTime: Double
-            if forceFromBeginning || target.kind == .audio {
+            if forceFromBeginning {
                 resumeTime = 0.0
-                if forceFromBeginning {
-                    AppSettings.shared.savePosition(for: effectivePath, position: 0.0, duration: 0)
-                }
-            } else if target.watchState == .inProgress && target.positionSeconds >= 1.0 {
-                resumeTime = target.positionSeconds
+                AppSettings.shared.savePosition(for: effectivePath, position: 0.0, duration: 0)
+            } else if effectiveTarget.kind == .audio {
+                resumeTime = audioBatchResumeTime
+            } else if effectiveTarget.watchState == .inProgress && effectiveTarget.positionSeconds >= 1.0 {
+                resumeTime = effectiveTarget.positionSeconds
             } else {
                 resumeTime = AppSettings.shared.getSavedPosition(for: effectivePath)
             }
@@ -959,8 +1007,8 @@ public struct AppShellView: View {
         if AppSettings.shared.windowMode == .singleWindow {
             // Check if another window session already exists with an attached window
             if let existing = PlayerWindowManager.shared.sessions.first(where: { $0.id != sessionId && $0.window != nil }) {
-                isDiscardedDuplicateWindow = true
-                var orphanedFiles = PlayerWindowManager.shared.dequeuePendingFiles()
+                var orphanedFiles = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)?.initialFiles ?? []
+                orphanedFiles.append(contentsOf: PlayerWindowManager.shared.dequeuePendingFiles())
                 if !AppDelegate.pendingFiles.isEmpty {
                     orphanedFiles.append(contentsOf: AppDelegate.pendingFiles)
                     AppDelegate.pendingFiles.removeAll()
@@ -968,6 +1016,7 @@ public struct AppShellView: View {
                 window.orderOut(nil)
                 PlayerWindowManager.shared.unregisterSession(id: sessionId)
                 DispatchQueue.main.async {
+                    self.isDiscardedDuplicateWindow = true
                     window.close()
                     if !orphanedFiles.isEmpty {
                         existing.openPath(orphanedFiles[0])
@@ -983,22 +1032,20 @@ public struct AppShellView: View {
                 return
             }
         } else {
-            // Enforce strict maxConcurrentWindows (2) cap in Dual-Window mode
+            // Enforce strict maxConcurrentWindows (2) cap in Dual-Window mode (do NOT reject user-requested Cmd+N when primary is idle).
             let attachedOthers = PlayerWindowManager.shared.sessions.filter { $0.id != sessionId && $0.window != nil }
-            let hasPendingTask = PlayerWindowManager.shared.hasPendingFiles || !AppDelegate.pendingFiles.isEmpty
-            let isPrimaryPlaying = attachedOthers.first?.isLoaded == true
-            // If another window already exists, secondary window is ONLY allowed if there are pending files or primary window is actively playing
-            if attachedOthers.count >= PlayerWindowManager.maxConcurrentWindows || (attachedOthers.count >= 1 && !hasPendingTask && !isPrimaryPlaying) {
-                isDiscardedDuplicateWindow = true
-                var orphanedFiles = PlayerWindowManager.shared.dequeuePendingFiles()
+            if attachedOthers.count >= PlayerWindowManager.maxConcurrentWindows {
+                var orphanedFiles = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)?.initialFiles ?? []
+                orphanedFiles.append(contentsOf: PlayerWindowManager.shared.dequeuePendingFiles())
                 if !AppDelegate.pendingFiles.isEmpty {
                     orphanedFiles.append(contentsOf: AppDelegate.pendingFiles)
                     AppDelegate.pendingFiles.removeAll()
                 }
                 window.orderOut(nil)
                 PlayerWindowManager.shared.unregisterSession(id: sessionId)
-                let reuseTarget = attachedOthers.first
+                let reuseTarget = attachedOthers.dropFirst().first ?? attachedOthers.first
                 DispatchQueue.main.async {
+                    self.isDiscardedDuplicateWindow = true
                     window.close()
                     if !orphanedFiles.isEmpty, let target = reuseTarget {
                         target.openPath(orphanedFiles[0])
@@ -1144,7 +1191,8 @@ public struct AppShellView: View {
             return
         }
 
-        // On cold launch with no pending files, ensure playlist is restored if empty
+        // On cold launch with no pending files, enable persistence and restore playlist if empty
+        playlistManager.isPersistenceEnabled = true
         if playlistManager.isEmpty {
             playlistManager.restoreFromStorage()
         }

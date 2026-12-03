@@ -118,9 +118,7 @@ public struct SilkPlaylistDrawerView: View {
                 }
             } else {
                 HStack(alignment: .center, spacing: 6) {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.70))
+                    SilkGlassSystemIcon("list.bullet", size: 13.5, tint: isLight ? theme.secondaryText : .white.opacity(0.70))
                     Text(L10n.tr("Playlist", "播放列表"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(isLight ? theme.primaryText : .white.opacity(0.90))
@@ -150,8 +148,7 @@ public struct SilkPlaylistDrawerView: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: category.iconName)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                SilkGlassSystemIcon(category.iconName, size: 13.5, tint: isSelected ? (isLight ? theme.primaryText : .white) : (isLight ? theme.secondaryText : .white.opacity(0.68)))
                 Text(category.title)
                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                 if count > 0 {
@@ -185,9 +182,7 @@ public struct SilkPlaylistDrawerView: View {
                 Circle()
                     .fill(isLight ? theme.pillSurface : Color.white.opacity(0.05))
                     .frame(width: 52, height: 52)
-                Image(systemName: settings.dualPlaylistMode ? (playlist.activeCategory == .video ? "film.stack" : "music.note.list") : "list.bullet.rectangle")
-                    .font(.system(size: 22))
-                    .foregroundColor(isLight ? theme.secondaryText.opacity(0.60) : .white.opacity(0.35))
+                SilkGlassSystemIcon(settings.dualPlaylistMode ? (playlist.activeCategory == .video ? "film.stack" : "music.note.list") : "list.bullet.rectangle", size: 24.5, tint: isLight ? theme.secondaryText.opacity(0.60) : .white.opacity(0.35))
             }
             Text(settings.dualPlaylistMode ? (playlist.activeCategory == .video ? L10n.tr("Video Playlist Empty", "视频列表为空") : L10n.tr("Music Playlist Empty", "音乐列表为空")) : L10n.tr("Playlist is Empty", "播放列表为空"))
                 .font(.system(size: 13, weight: .semibold))
@@ -243,9 +238,7 @@ public struct SilkPlaylistDrawerView: View {
                 if itemsToDisplay.isEmpty && !searchText.isEmpty {
                     VStack(spacing: 8) {
                         Spacer(minLength: 24)
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 20))
-                            .foregroundColor(isLight ? theme.secondaryText.opacity(0.60) : .white.opacity(0.35))
+                        SilkGlassSystemIcon("magnifyingglass", size: 22.5, tint: isLight ? theme.secondaryText.opacity(0.60) : .white.opacity(0.35))
                         Text(L10n.tr("No matching items", "无匹配项目"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.60))
@@ -255,10 +248,14 @@ public struct SilkPlaylistDrawerView: View {
                 } else {
                     LazyVStack(spacing: 2) {
                         ForEach(itemsToDisplay, id: \.item.id) { index, item in
+                            let lastPlayedPath = UserDefaults.standard.string(forKey: "lastPlayedFilePath")
+                            let isCurrentRow = (item.path == player.currentFilePath) || (player.currentFilePath == nil && index == playlist.currentIndex)
+                            let isLastPlayedRow = !isCurrentRow && (lastPlayedPath == item.path)
                             PlaylistItemRowView(
                                 index: index,
                                 item: item,
-                                isCurrent: (item.path == player.currentFilePath) || (player.currentFilePath == nil && index == playlist.currentIndex),
+                                isCurrent: isCurrentRow,
+                                isLastPlayed: isLastPlayedRow,
                                 isPlaying: player.isPlaying && (item.path == player.currentFilePath),
                                 isHovered: hoveredIndex == index,
                                 theme: theme,
@@ -306,9 +303,7 @@ public struct SilkPlaylistDrawerView: View {
             Divider().opacity(isLight ? 0.30 : 0.15)
             if isSearchExpanded {
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.60))
+                    SilkGlassSystemIcon("magnifyingglass", size: 13, tint: isLight ? theme.secondaryText : .white.opacity(0.60))
                     TextField(L10n.tr("Search playlist or initials...", "搜索片名、拼音简拼…"), text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
@@ -328,9 +323,7 @@ public struct SilkPlaylistDrawerView: View {
                         Button(action: {
                             searchText = ""
                         }) {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.55))
+                            SilkGlassSystemIcon("xmark.circle.fill", size: 13, tint: isLight ? theme.secondaryText : .white.opacity(0.55))
                         }
                         .buttonStyle(.plain)
                     }
@@ -341,9 +334,7 @@ public struct SilkPlaylistDrawerView: View {
                             isSearchFocused = false
                         }
                     }) {
-                        Image(systemName: "chevron.right.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.65))
+                        SilkGlassSystemIcon("chevron.right.circle.fill", size: 14.5, tint: isLight ? theme.secondaryText : .white.opacity(0.65))
                     }
                     .buttonStyle(.plain)
                     .help(L10n.tr("Close search (Esc)", "关闭搜索 (Esc)"))
@@ -359,8 +350,7 @@ public struct SilkPlaylistDrawerView: View {
                         addMediaViaPicker()
                     }) {
                         HStack(spacing: 3.5) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .semibold))
+                            SilkGlassSystemIcon("plus", size: 12.5, tint: isLight ? theme.primaryText : .white.opacity(0.88))
                             Text(L10n.tr("Add Media...", "添加媒体…"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .lineLimit(1)
@@ -384,9 +374,7 @@ public struct SilkPlaylistDrawerView: View {
                             isSearchFocused = true
                         }
                     }) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.70))
+                        SilkGlassSystemIcon("magnifyingglass", size: 13, tint: isLight ? theme.secondaryText : .white.opacity(0.70))
                             .frame(width: 24, height: 24)
                             .background(RoundedRectangle(cornerRadius: 6).fill(isLight ? theme.pillSurface : Color.white.opacity(0.06)))
                     }
@@ -418,8 +406,7 @@ public struct SilkPlaylistDrawerView: View {
                             }
                         }) {
                             HStack(spacing: 3.5) {
-                                Image(systemName: isAwaitingClearConfirm ? "exclamationmark.triangle.fill" : "trash")
-                                    .font(.system(size: 9.5))
+                                SilkGlassSystemIcon(isAwaitingClearConfirm ? "exclamationmark.triangle.fill" : "trash", size: 12, tint: isAwaitingClearConfirm ? .red : (isLight ? theme.secondaryText : .white.opacity(0.75)))
                                 Text(isAwaitingClearConfirm ? L10n.tr("Confirm Clear", "确定清空") : L10n.clearAll)
                                     .font(.system(size: 10.5, weight: .medium))
                                     .lineLimit(1)
@@ -532,27 +519,68 @@ public struct SilkPlaylistDrawerView: View {
 @MainActor
 public struct SilkMediaInspectorView: View {
     @ObservedObject var player: PlayerCore
+    public var availableSize: CGSize
     public var onClose: () -> Void
 
     @State private var isCloseHovered: Bool = false
     @State private var isCopied: Bool = false
     @State private var isCopyHovered: Bool = false
 
-    public init(player: PlayerCore, onClose: @escaping () -> Void) {
+    public init(
+        player: PlayerCore,
+        availableSize: CGSize = CGSize(width: 960, height: 540),
+        onClose: @escaping () -> Void
+    ) {
         self.player = player
+        self.availableSize = availableSize
         self.onClose = onClose
+    }
+
+    private enum InspectorDisplayTier {
+        case full
+        case focused
+        case minimal
+    }
+
+    private var displayTier: InspectorDisplayTier {
+        if availableSize.width < 480 || availableSize.height < 310 {
+            return .minimal
+        } else if availableSize.width < 820 || availableSize.height < 460 {
+            return .focused
+        }
+        return .full
+    }
+
+    private var inspectorWidth: CGFloat {
+        switch displayTier {
+        case .minimal:
+            return min(296, max(220, availableSize.width - 16))
+        case .focused:
+            return max(268, min(336, availableSize.width * 0.50))
+        case .full:
+            if availableSize.width >= 1280 {
+                return min(400, max(356, availableSize.width * 0.24))
+            }
+            return 356
+        }
+    }
+
+    private var isCompactViewport: Bool {
+        displayTier != .full
+    }
+
+    private var maxScrollableContentHeight: CGFloat {
+        max(56, availableSize.height - (isCompactViewport ? 82 : 96))
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             // Header Bar
             HStack(spacing: 8) {
-                Image(systemName: "info.circle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.cyan)
+                SilkGlassIcon(.infoInspector, size: 15, tint: .cyan)
 
                 Text(L10n.mediaInspectorTitle)
-                    .font(.system(size: 13.5, weight: .bold))
+                    .font(.system(size: isCompactViewport ? 12.5 : 13.5, weight: .bold))
                     .foregroundColor(.white)
 
                 Spacer()
@@ -560,9 +588,7 @@ public struct SilkMediaInspectorView: View {
                 // One-click Copy Button
                 Button(action: copyMediaInfo) {
                     HStack(spacing: 4.5) {
-                        Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(isCopied ? .green : .white.opacity(0.85))
+                        SilkGlassSystemIcon(isCopied ? "checkmark" : "doc.on.doc", size: 12, tint: isCopied ? .green : .white.opacity(0.90))
                         Text(isCopied ? L10n.copied : L10n.copyInfo)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(isCopied ? .green : .white.opacity(0.85))
@@ -581,9 +607,7 @@ public struct SilkMediaInspectorView: View {
                 .help(L10n.tr("Copy media specifications to clipboard", "一键复制完整影片参数到剪贴板"))
 
                 Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(isCloseHovered ? .white : .white.opacity(0.60))
+                    SilkGlassIcon(.closeMark, size: 12.5, tint: isCloseHovered ? .white : .white.opacity(0.75))
                         .frame(width: 22, height: 22)
                         .background(
                             Circle().fill(isCloseHovered ? Color.white.opacity(0.18) : Color.white.opacity(0.06))
@@ -593,194 +617,48 @@ public struct SilkMediaInspectorView: View {
                 .onHover { isCloseHovered = $0 }
                 .help(L10n.tr("Close Media Properties (Esc / I)", "关闭媒体属性 (Esc / I)"))
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
+            .padding(.horizontal, isCompactViewport ? 12 : 16)
+            .padding(.top, isCompactViewport ? 10 : 14)
+            .padding(.bottom, isCompactViewport ? 8 : 12)
 
             Divider().opacity(0.18)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 10) {
-                    // Section 1: Video Specs (Strictly aligned with top-left HUD capsule)
-                    inspectorCard(
-                        title: L10n.videoInformation,
-                        icon: "film",
-                        tag: SilkMediaFormatHelper.resolutionBadge(width: player.videoWidth, height: player.videoHeight),
-                        tagColor: .cyan
-                    ) {
-                        let resDetail = player.videoWidth > 0
-                            ? "\(player.videoWidth) × \(player.videoHeight) (\(SilkMediaFormatHelper.resolutionText(width: player.videoWidth, height: player.videoHeight)))"
-                            : "—"
-                        inspectorRow(label: L10n.resolution, value: resDetail)
-                        inspectorRow(label: L10n.videoCodec, value: player.videoCodec.isEmpty ? "—" : player.videoCodec.uppercased())
-                        if player.videoFps > 0 {
-                            inspectorRow(label: L10n.tr("Frame Rate", "视频帧率"), value: String(format: "%.2f fps", player.videoFps))
-                        }
-
-                        let dynamicRangeValue: String = {
-                            if player.isDolbyVision {
-                                return player.hdrFormatString.isEmpty ? "Dolby Vision" : player.hdrFormatString
-                            } else if player.isHDRContent {
-                                return player.hdrFormatString.isEmpty ? "HDR10" : player.hdrFormatString
-                            } else {
-                                return "SDR (Standard Dynamic Range)"
-                            }
-                        }()
-                        inspectorRow(
-                            label: L10n.tr("Dynamic Range", "动态范围"),
-                            value: dynamicRangeValue,
-                            highlight: (player.isDolbyVision || player.isHDRContent) ? .orange : nil
-                        )
-
-                        inspectorRow(
-                            label: L10n.tr("Rendering Pipeline", "渲染管线"),
-                            value: "Metal Hardware Direct (Zero-Copy)",
-                            highlight: .green
-                        )
-
-                        if player.videoRotation != 0 {
-                            inspectorRow(label: L10n.tr("Rotation", "画面旋转"), value: "\(player.videoRotation)°")
-                        }
-                        if !player.videoAspectRatio.isEmpty && player.videoAspectRatio != "auto" {
-                            inspectorRow(label: L10n.aspectRatio, value: player.videoAspectRatio)
-                        }
-                        if player.speed != 1.0 {
-                            inspectorRow(label: L10n.playbackSpeed, value: String(format: "%.2fx", player.speed))
-                        }
-                    }
-
-                    // Section 2: Audio & Subtitles
-                    inspectorCard(title: L10n.tr("Audio & Subtitles", "声音与字幕"), icon: "waveform") {
-                        // Interactive Audio Track Row
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(L10n.audioTrack)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.white.opacity(0.60))
-                                .frame(width: 80, alignment: .leading)
-
-                            Spacer()
-
-                            Menu {
-                                ForEach(player.audioTracks) { track in
-                                    Button(track.id == player.selectedAudioTrackId ? "✓ \(track.displayName)" : track.displayName) {
-                                        player.setAudioTrack(id: track.id)
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    let activeName = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })?.displayName ?? (player.audioTracks.isEmpty ? L10n.tr("No Audio", "无音频") : "#\(player.selectedAudioTrackId)")
-                                    Text("\(activeName) (\(player.audioTracks.count))")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.cyan.opacity(0.95))
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 9))
-                                        .foregroundColor(.white.opacity(0.50))
-                                }
-                            }
-                            .menuStyle(.borderlessButton)
-                        }
-
-                        // Selected Audio Codec Info
-                        if let selectedAudio = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId }), !selectedAudio.codec.isEmpty {
-                            inspectorRow(label: L10n.tr("Audio Codec", "音频编码"), value: selectedAudio.codec.uppercased())
-                        }
-
-                        // Interactive Subtitle Track Row
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(L10n.subtitles)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.white.opacity(0.60))
-                                .frame(width: 80, alignment: .leading)
-
-                            Spacer()
-
-                            Menu {
-                                Button("＋ " + L10n.loadExternalSubtitle) {
-                                    player.openSubtitleDialog()
-                                }
-                                Divider()
-                                Button(player.selectedSubtitleTrackId <= 0 ? "✓ " + L10n.disableSubtitles : L10n.disableSubtitles) {
-                                    player.setSubtitleTrack(id: 0, notifyOSD: true)
-                                }
-                                Divider()
-                                if player.subtitleTracks.isEmpty {
-                                    Text(L10n.noSubtitles)
-                                } else {
-                                    ForEach(player.subtitleTracks) { track in
-                                        Button(track.id == player.selectedSubtitleTrackId ? "✓ \(track.displayName)" : track.displayName) {
-                                            player.setSubtitleTrack(id: track.id, notifyOSD: true)
-                                        }
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    let activeSub = player.selectedSubtitleTrackId > 0
-                                        ? (player.subtitleTracks.first(where: { $0.id == player.selectedSubtitleTrackId })?.displayName ?? "#\(player.selectedSubtitleTrackId)")
-                                        : L10n.tr("Disabled", "已关闭")
-                                    let countSuffix = player.subtitleTracks.isEmpty ? "" : " (\(player.subtitleTracks.count))"
-                                    Text("\(activeSub)\(countSuffix)")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(player.selectedSubtitleTrackId > 0 ? .cyan.opacity(0.95) : .white.opacity(0.70))
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Image(systemName: "chevron.up.chevron.down")
-                                        .font(.system(size: 9))
-                                        .foregroundColor(.white.opacity(0.50))
-                                }
-                            }
-                            .menuStyle(.borderlessButton)
-                        }
-
-                        inspectorRow(label: L10n.tr("Audio Engine", "音频引擎"), value: "Native CoreAudio (AudioQueue Low-Latency)")
-                    }
-
-                    // Section 3: File Source
-                    if let path = player.currentFilePath {
-                        inspectorCard(title: L10n.tr("Media Source", "媒体文件源"), icon: "internaldrive") {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(URL(fileURLWithPath: path).lastPathComponent)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.white.opacity(0.92))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-
-                                Text(path)
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.48))
-                                    .lineLimit(2)
-                                    .truncationMode(.middle)
-                                    .textSelection(.enabled)
-
-                                HStack {
-                                    Spacer()
-                                    Button(action: {
-                                        let url = URL(fileURLWithPath: path)
-                                        NSWorkspace.shared.activateFileViewerSelecting([url])
-                                    }) {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "folder")
-                                            Text(L10n.tr("Finder", "访达"))
-                                        }
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundColor(.white.opacity(0.75))
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 3)
-                                        .background(Capsule().fill(Color.white.opacity(0.08)))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.top, 2)
-                            }
-                        }
-                    }
+            if displayTier == .minimal {
+                minimalSummaryBody
+            } else {
+                Picker("", selection: $player.inspectorSection) {
+                    Text(L10n.tr("Overview", "概览")).tag(MediaInspectorSection.overview)
+                    Text(L10n.tr("Streams", "流信息")).tag(MediaInspectorSection.streams)
+                    Text(L10n.tr("Stats", "状态")).tag(MediaInspectorSection.stats)
                 }
-                .padding(12)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                .padding(.horizontal, isCompactViewport ? 12 : 16)
+                .padding(.vertical, isCompactViewport ? 6 : 8)
+
+                Divider().opacity(0.16)
+
+                ViewThatFits(in: .vertical) {
+                    activeInspectorBody
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    ScrollView(.vertical, showsIndicators: true) {
+                        activeInspectorBody
+                    }
+                    .frame(maxHeight: maxScrollableContentHeight)
+                }
             }
         }
-        .frame(width: 340)
-        .frame(maxHeight: .infinity)
+        .task {
+            player.refreshMediaTelemetry()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { break }
+                player.refreshMediaTelemetry()
+            }
+        }
+        .frame(width: inspectorWidth)
         .background(
             ZStack {
                 Color.black.opacity(0.76)
@@ -808,6 +686,406 @@ public struct SilkMediaInspectorView: View {
         .shadow(color: Color.black.opacity(0.45), radius: 24, x: -6, y: 4)
     }
 
+    @ViewBuilder
+    private var minimalSummaryBody: some View {
+        let resTag = player.videoWidth > 0 ? SilkMediaFormatHelper.resolutionText(width: player.videoWidth, height: player.videoHeight) : "—"
+        let codecTag = player.videoCodec.isEmpty ? "—" : player.videoCodec.uppercased()
+        let fpsTag = player.videoFps > 0 ? String(format: "%.2f fps", player.videoFps) : nil
+        let audioTag = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })?.codec.uppercased()
+        let summaryParts = [resTag, codecTag, fpsTag, (audioTag?.isEmpty == false ? audioTag : nil)].compactMap { $0 }
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text(summaryParts.joined(separator: " · "))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.92))
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            if let path = player.currentFilePath {
+                Text(URL(fileURLWithPath: path).lastPathComponent)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.white.opacity(0.58))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var activeInspectorBody: some View {
+        switch player.inspectorSection {
+        case .overview:
+            inspectorCardsStack
+        case .streams:
+            streamsDetailStack
+        case .stats:
+            telemetryStatsStack
+        }
+    }
+
+    @ViewBuilder
+    private var streamsDetailStack: some View {
+        let isFullDetail = (displayTier == .full)
+        let tel = player.mediaTelemetry
+        VStack(alignment: .leading, spacing: isFullDetail ? 10 : 8) {
+            if !player.isAudioOnly {
+                inspectorCard(
+                    title: L10n.tr("Video Stream", "视频流明细"),
+                    icon: "film.stack",
+                    tag: tel.isHardwareDecoding ? "HW" : "SW",
+                    tagColor: tel.isHardwareDecoding ? .green : .orange
+                ) {
+                    let codecDesc = tel.videoCodecDescription.isEmpty
+                        ? (player.videoCodec.isEmpty ? "—" : player.videoCodec.uppercased())
+                        : tel.videoCodecDescription
+                    inspectorRow(label: L10n.tr("Codec", "编码描述"), value: codecDesc)
+
+                    let decoderText = tel.videoDecoderMode.isEmpty ? player.hwdecCurrent : tel.videoDecoderMode
+                    inspectorRow(
+                        label: L10n.tr("Decoder", "解码器"),
+                        value: decoderText,
+                        highlight: tel.isHardwareDecoding ? .green : .orange
+                    )
+
+                    if !tel.videoPixelFormat.isEmpty {
+                        inspectorRow(label: L10n.tr("Pixel Format", "像素格式"), value: tel.videoPixelFormat)
+                    }
+
+                    if player.videoWidth > 0 {
+                        inspectorRow(label: L10n.resolution, value: "\(player.videoWidth) × \(player.videoHeight)")
+                    }
+
+                    let exactFps = tel.videoExactFps > 0 ? tel.videoExactFps : player.videoFps
+                    if exactFps > 0 {
+                        inspectorRow(label: L10n.tr("Exact Frame Rate", "精确帧率"), value: String(format: "%.3f fps", exactFps))
+                    }
+
+                    if tel.videoBitrateBps > 0 {
+                        inspectorRow(label: L10n.tr("Video Bitrate", "视频码率"), value: SilkMediaFormatHelper.formatBitrate(tel.videoBitrateBps))
+                    }
+
+                    let drText = tel.colorDynamicRange.isEmpty
+                        ? (player.hdrFormatString.isEmpty ? "SDR" : player.hdrFormatString)
+                        : tel.colorDynamicRange
+                    inspectorRow(
+                        label: L10n.tr("Dynamic Range", "动态范围"),
+                        value: drText,
+                        highlight: (player.isDolbyVision || player.isHDRContent) ? .orange : nil
+                    )
+
+                    if !tel.colorPrimaries.isEmpty {
+                        inspectorRow(label: L10n.tr("Color Primaries", "色域标准"), value: tel.colorPrimaries)
+                    }
+
+                    if !tel.colorTransfer.isEmpty {
+                        inspectorRow(label: L10n.tr("Transfer Curve", "传输曲线"), value: tel.colorTransfer)
+                    }
+
+                    if isFullDetail && !tel.colorSpaceName.isEmpty {
+                        inspectorRow(label: L10n.tr("Color Matrix", "色彩矩阵"), value: tel.colorSpaceName)
+                    }
+                }
+            }
+
+            if !player.audioTracks.isEmpty || !tel.audioCodecDescription.isEmpty {
+                let activeAudio = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })
+                inspectorCard(
+                    title: L10n.tr("Audio Stream", "音频流明细"),
+                    icon: "hifispeaker.2",
+                    tag: tel.audioChannelLayout.isEmpty ? nil : tel.audioChannelLayout,
+                    tagColor: .cyan
+                ) {
+                    let aCodecDesc = tel.audioCodecDescription.isEmpty
+                        ? (activeAudio?.codec.isEmpty == false ? activeAudio!.codec.uppercased() : "—")
+                        : tel.audioCodecDescription
+                    inspectorRow(label: L10n.tr("Codec", "编码描述"), value: aCodecDesc)
+
+                    if !tel.audioOutputDriver.isEmpty {
+                        inspectorRow(label: L10n.tr("Output Driver", "输出驱动"), value: tel.audioOutputDriver, highlight: .green)
+                    }
+
+                    if !tel.audioChannelLayout.isEmpty {
+                        inspectorRow(label: L10n.tr("Channel Layout", "声道布局"), value: tel.audioChannelLayout)
+                    }
+
+                    if !tel.audioSampleFormat.isEmpty {
+                        inspectorRow(label: L10n.tr("Sample Format", "采样格式"), value: tel.audioSampleFormat)
+                    }
+
+                    if tel.audioSampleRateHz > 0 {
+                        inspectorRow(label: L10n.tr("Sample Rate", "采样率"), value: SilkMediaFormatHelper.formatSampleRate(tel.audioSampleRateHz))
+                    }
+
+                    if tel.audioBitrateBps > 0 {
+                        inspectorRow(label: L10n.tr("Audio Bitrate", "音频码率"), value: SilkMediaFormatHelper.formatBitrate(tel.audioBitrateBps))
+                    }
+                }
+            }
+        }
+        .padding(isFullDetail ? 12 : 10)
+    }
+
+    @ViewBuilder
+    private var telemetryStatsStack: some View {
+        let isFullDetail = (displayTier == .full)
+        let tel = player.mediaTelemetry
+        VStack(alignment: .leading, spacing: isFullDetail ? 10 : 8) {
+            inspectorCard(
+                title: L10n.tr("Playback Telemetry", "实时运行状态"),
+                icon: "gauge.with.dots.needle.67percent",
+                tag: player.isPlaying ? "LIVE" : "PAUSED",
+                tagColor: player.isPlaying ? .green : .white.opacity(0.6)
+            ) {
+                let fpsText = (player.isPlaying && !player.isAudioOnly && tel.renderedFps > 0)
+                    ? String(format: "%.2f fps", tel.renderedFps)
+                    : "—"
+                inspectorRow(label: L10n.tr("Render FPS", "当前渲染帧率"), value: fpsText)
+
+                inspectorRow(
+                    label: L10n.tr("Dropped Frames", "掉帧计数"),
+                    value: "\(tel.droppedFrames)",
+                    highlight: tel.droppedFrames > 0 ? .orange : .green
+                )
+
+                let bufText = "\(tel.bufferedVideoPackets) pkts (\(SilkMediaFormatHelper.formatByteCount(tel.bufferedVideoBytes)))"
+                inspectorRow(label: L10n.tr("Video Buffer", "视频包缓冲"), value: bufText)
+
+                let syncText = (player.isPlaying && !player.isAudioOnly)
+                    ? String(format: "%+.1f ms", tel.avSyncDiffMs)
+                    : "—"
+                let syncColor: Color? = (player.isPlaying && !player.isAudioOnly)
+                    ? (abs(tel.avSyncDiffMs) <= 25.0 ? .green : .orange)
+                    : nil
+                inspectorRow(label: L10n.tr("A/V Sync Diff", "音画同步差"), value: syncText, highlight: syncColor)
+
+                let seekText = tel.lastSeekDurationMs.map { String(format: "%.0f ms", $0) } ?? "—"
+                let seekColor: Color? = tel.lastSeekDurationMs.map { $0 > 120.0 ? .orange : .green }
+                inspectorRow(label: L10n.tr("Last Seek Time", "最近 Seek 耗时"), value: seekText, highlight: seekColor)
+            }
+
+            if isFullDetail {
+                inspectorCard(title: L10n.tr("Active Pipeline", "管线通道"), icon: "cpu") {
+                    let decText = tel.videoDecoderMode.isEmpty ? player.hwdecCurrent : tel.videoDecoderMode
+                    inspectorRow(
+                        label: L10n.tr("Video Decode", "视频解码"),
+                        value: decText,
+                        highlight: tel.isHardwareDecoding ? .green : .orange
+                    )
+                    if !tel.audioOutputDriver.isEmpty {
+                        inspectorRow(label: L10n.tr("Audio Output", "音频输出"), value: tel.audioOutputDriver)
+                    }
+                }
+            }
+        }
+        .padding(isFullDetail ? 12 : 10)
+    }
+
+    @ViewBuilder
+    private var inspectorCardsStack: some View {
+        let isFullDetail = (displayTier == .full)
+        VStack(alignment: .leading, spacing: isFullDetail ? 10 : 8) {
+            // Section 1: Video Specs (Strictly aligned with top-left HUD capsule)
+            inspectorCard(
+                title: L10n.videoInformation,
+                icon: "film",
+                tag: SilkMediaFormatHelper.resolutionBadge(width: player.videoWidth, height: player.videoHeight),
+                tagColor: .cyan
+            ) {
+                let resDetail = player.videoWidth > 0
+                    ? (isFullDetail
+                        ? "\(player.videoWidth) × \(player.videoHeight) (\(SilkMediaFormatHelper.resolutionText(width: player.videoWidth, height: player.videoHeight)))"
+                        : "\(player.videoWidth) × \(player.videoHeight)")
+                    : "—"
+                inspectorRow(label: L10n.resolution, value: resDetail)
+                inspectorRow(label: L10n.videoCodec, value: player.videoCodec.isEmpty ? "—" : player.videoCodec.uppercased())
+                if player.videoFps > 0 {
+                    inspectorRow(label: L10n.tr("Frame Rate", "视频帧率"), value: String(format: "%.2f fps", player.videoFps))
+                }
+
+                let dynamicRangeValue: String = {
+                    if player.isDolbyVision {
+                        return player.hdrFormatString.isEmpty ? "Dolby Vision" : player.hdrFormatString
+                    } else if player.isHDRContent {
+                        return player.hdrFormatString.isEmpty ? "HDR10" : player.hdrFormatString
+                    } else {
+                        return isFullDetail ? "SDR (Standard Dynamic Range)" : "SDR"
+                    }
+                }()
+                inspectorRow(
+                    label: L10n.tr("Dynamic Range", "动态范围"),
+                    value: dynamicRangeValue,
+                    highlight: (player.isDolbyVision || player.isHDRContent) ? .orange : nil
+                )
+
+                if isFullDetail {
+                    inspectorRow(
+                        label: L10n.tr("Rendering Pipeline", "渲染管线"),
+                        value: "Metal Hardware Direct (Zero-Copy)",
+                        highlight: .green
+                    )
+                }
+
+                if player.videoRotation != 0 {
+                    inspectorRow(label: L10n.tr("Rotation", "画面旋转"), value: "\(player.videoRotation)°")
+                }
+                if !player.videoAspectRatio.isEmpty && player.videoAspectRatio != "auto" {
+                    inspectorRow(label: L10n.aspectRatio, value: player.videoAspectRatio)
+                }
+                if player.speed != 1.0 {
+                    inspectorRow(label: L10n.playbackSpeed, value: String(format: "%.2fx", player.speed))
+                }
+            }
+
+            // Section 2: Audio & Subtitles
+            inspectorCard(title: L10n.tr("Audio & Subtitles", "声音与字幕"), icon: "waveform") {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(L10n.audioTrack)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.60))
+                        .frame(width: 80, alignment: .leading)
+
+                    Spacer()
+
+                    Menu {
+                        ForEach(player.audioTracks) { track in
+                            Button(track.id == player.selectedAudioTrackId ? "✓ \(track.displayName)" : track.displayName) {
+                                player.setAudioTrack(id: track.id)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            let activeName = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })?.displayName ?? (player.audioTracks.isEmpty ? L10n.tr("No Audio", "无音频") : "#\(player.selectedAudioTrackId)")
+                            Text("\(activeName) (\(player.audioTracks.count))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.cyan.opacity(0.95))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(nsImage: SilkGlassIconRenderer.renderedNSImage(for: .chevronUpDown, pointSize: 12, tint: .white.opacity(0.65)))
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                }
+
+                if isFullDetail,
+                   let selectedAudio = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId }),
+                   !selectedAudio.codec.isEmpty {
+                    inspectorRow(label: L10n.tr("Audio Codec", "音频编码"), value: selectedAudio.codec.uppercased())
+                }
+
+                HStack(alignment: .top, spacing: 8) {
+                    Text(L10n.subtitles)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.60))
+                        .frame(width: 80, alignment: .leading)
+
+                    Spacer()
+
+                    Menu {
+                        Button("＋ " + L10n.loadExternalSubtitle) {
+                            player.openSubtitleDialog()
+                        }
+                        Divider()
+                        if player.subtitleTracks.isEmpty {
+                            Text(L10n.tr("No Embedded Subtitles", "无内封字幕"))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            if player.hasActiveSoftSubtitleTrack {
+                                Button(L10n.turnOffSubtitles) {
+                                    player.setSubtitleTrack(id: 0, notifyOSD: true)
+                                }
+                            } else {
+                                Button(L10n.turnOnSubtitles) {
+                                    player.enableSubtitles(notifyOSD: true)
+                                }
+                            }
+                            Divider()
+                            ForEach(player.subtitleTracks) { track in
+                                Button(track.id == player.selectedSubtitleTrackId ? "✓ \(track.displayName)" : track.displayName) {
+                                    player.setSubtitleTrack(id: track.id, notifyOSD: true)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            let hasSubtitles = !player.subtitleTracks.isEmpty
+                            let isSubtitleActive = player.hasActiveSoftSubtitleTrack
+                            let activeSub: String = {
+                                if !hasSubtitles {
+                                    return L10n.subtitleStateNone
+                                }
+                                if isSubtitleActive {
+                                    return player.subtitleTracks.first(where: { $0.id == player.selectedSubtitleTrackId })?.displayName ?? "#\(player.selectedSubtitleTrackId)"
+                                }
+                                return L10n.subtitleStateOff
+                            }()
+                            let countSuffix = hasSubtitles ? " (\(player.subtitleTracks.count))" : ""
+                            let labelColor: Color = !hasSubtitles
+                                ? .white.opacity(0.45)
+                                : (isSubtitleActive ? .cyan.opacity(0.95) : .white.opacity(0.55))
+                            Text("\(activeSub)\(countSuffix)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(labelColor)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(nsImage: SilkGlassIconRenderer.renderedNSImage(for: .chevronUpDown, pointSize: 12, tint: .white.opacity(hasSubtitles ? 0.65 : 0.40)))
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                }
+
+                if isFullDetail {
+                    inspectorRow(label: L10n.tr("Audio Engine", "音频引擎"), value: "Native CoreAudio (AudioQueue Low-Latency)")
+                }
+            }
+
+            // Section 3: File Source (full detail shows path + Finder; focused shows filename only)
+            if let path = player.currentFilePath {
+                inspectorCard(title: L10n.tr("Media Source", "媒体文件源"), icon: "externaldrive.fill") {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(URL(fileURLWithPath: path).lastPathComponent)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.92))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        if isFullDetail {
+                            Text(path)
+                                .font(.system(size: 9.5, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.48))
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+
+                            HStack {
+                                Spacer()
+                                Button(action: {
+                                    let url = URL(fileURLWithPath: path)
+                                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                                }) {
+                                    HStack(spacing: 4) {
+                                        SilkGlassSystemIcon("folder", size: 14, tint: .white.opacity(0.85))
+                                        Text(L10n.tr("Finder", "访达"))
+                                    }
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.75))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.top, 2)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(isFullDetail ? 12 : 10)
+    }
+
     private func inspectorCard<Content: View>(
         title: String,
         icon: String,
@@ -817,9 +1095,7 @@ public struct SilkMediaInspectorView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.cyan)
+                SilkGlassSystemIcon(icon, size: 13.5, tint: .cyan)
 
                 Text(title)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -917,6 +1193,7 @@ private struct PlaylistItemRowView: View {
     let index: Int
     let item: PlaylistItem
     let isCurrent: Bool
+    var isLastPlayed: Bool = false
     let isPlaying: Bool
     let isHovered: Bool
     var theme: SilkLibraryTheme = .shenghui
@@ -929,20 +1206,57 @@ private struct PlaylistItemRowView: View {
         theme.isLight
     }
 
+    private var savedPos: Double {
+        AppSettings.shared.getSavedPosition(for: item.path)
+    }
+
+    private var isCompleted: Bool {
+        AppSettings.shared.isPlaybackCompleted(for: item.path)
+    }
+
+    private var progressFraction: Double {
+        AppSettings.shared.getSavedProgressFraction(for: item.path, duration: item.duration)
+    }
+
     var body: some View {
         ZStack(alignment: .trailing) {
             // Full-width clickable card button covering 100% of the row area
             Button(action: onSelect) {
-                HStack(spacing: 8) {
-                    leadingIndicator
-                    titleAndMeta
-                    Spacer(minLength: 8)
-                    if isCurrent {
-                        playingIndicator
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        leadingIndicator
+                        titleAndMeta
+                        Spacer(minLength: 8)
+                        if isCurrent {
+                            playingIndicator
+                        } else if isCompleted && !isHovered {
+                            SilkGlassSystemIcon("checkmark.circle.fill", size: 13, tint: isLight ? theme.accentColor.opacity(0.75) : .cyan.opacity(0.65))
+                        } else if isLastPlayed && !isHovered {
+                            Text(L10n.tr("Last", "上次"))
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(isLight ? theme.accentColor : .cyan.opacity(0.85))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(isLight ? theme.accentColor.opacity(0.14) : Color.cyan.opacity(0.14)))
+                        }
+                    }
+
+                    if !isCompleted && progressFraction > 0.01 && progressFraction < 0.99 {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(isLight ? theme.borderColor.opacity(0.45) : Color.white.opacity(0.10))
+                                    .frame(height: 2)
+                                Capsule()
+                                    .fill(isLight ? theme.accentColor : Color.cyan.opacity(0.85))
+                                    .frame(width: max(4, geo.size.width * progressFraction), height: 2)
+                            }
+                        }
+                        .frame(height: 2)
                     }
                 }
                 .padding(.leading, 8)
-                .padding(.trailing, 50)
+                .padding(.trailing, isHovered ? 50 : 10)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1006,15 +1320,26 @@ private struct PlaylistItemRowView: View {
     private var titleAndMeta: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(sanitizedTitle.displayTitle)
-                .font(.system(size: 11.5, weight: isCurrent ? .semibold : .regular))
-                .foregroundColor(isCurrent ? (isLight ? theme.accentColor : .cyan) : (isLight ? theme.primaryText : .white.opacity(0.90)))
+                .font(.system(size: 11.5, weight: (isCurrent || isLastPlayed) ? .semibold : .regular))
+                .foregroundColor(
+                    isCurrent
+                        ? (isLight ? theme.accentColor : .cyan)
+                        : (isLastPlayed ? (isLight ? theme.primaryText : .white) : (isLight ? theme.primaryText : .white.opacity(0.90)))
+                )
                 .lineLimit(1)
                 .truncationMode(.tail)
 
             if item.duration > 0 {
-                Text(formatPlaybackTime(item.duration))
+                let timeLabel: String = (!isCompleted && savedPos > 1.0)
+                    ? "\(formatPlaybackTime(savedPos)) / \(formatPlaybackTime(item.duration))"
+                    : formatPlaybackTime(item.duration)
+                Text(timeLabel)
                     .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.40))
+                    .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.45))
+            } else if !isCompleted && savedPos > 1.0 {
+                Text(formatPlaybackTime(savedPos))
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundColor(isLight ? theme.accentColor.opacity(0.85) : .cyan.opacity(0.75))
             }
         }
     }
@@ -1022,9 +1347,7 @@ private struct PlaylistItemRowView: View {
     private var hoverActions: some View {
         HStack(spacing: 3) {
             Button(action: onReveal) {
-                Image(systemName: "folder")
-                    .font(.system(size: 10))
-                    .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.70))
+                SilkGlassSystemIcon("folder", size: 12.5, tint: isLight ? theme.secondaryText : .white.opacity(0.70))
                     .frame(width: 20, height: 20)
                     .background(Circle().fill(isLight ? theme.pillSurface : Color.white.opacity(0.12)))
             }
@@ -1032,9 +1355,7 @@ private struct PlaylistItemRowView: View {
             .help(L10n.showInFinder)
 
             Button(action: onDelete) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(isLight ? theme.secondaryText : .white.opacity(0.70))
+                SilkGlassSystemIcon("xmark", size: 11.5, tint: isLight ? theme.secondaryText : .white.opacity(0.70))
                     .frame(width: 20, height: 20)
                     .background(Circle().fill(isLight ? theme.pillSurface : Color.white.opacity(0.12)))
             }
@@ -1049,7 +1370,9 @@ private struct PlaylistItemRowView: View {
             .fill(
                 isCurrent
                     ? (isLight ? theme.accentColor.opacity(0.14) : Color.cyan.opacity(0.16))
-                    : (isHovered ? (isLight ? theme.pillSurface : Color.white.opacity(0.07)) : (isLight ? Color.clear : Color.white.opacity(0.015)))
+                    : (isLastPlayed
+                        ? (isLight ? theme.accentColor.opacity(0.06) : Color.cyan.opacity(0.07))
+                        : (isHovered ? (isLight ? theme.pillSurface : Color.white.opacity(0.07)) : (isLight ? Color.clear : Color.white.opacity(0.015))))
             )
     }
 
@@ -1058,7 +1381,9 @@ private struct PlaylistItemRowView: View {
             .strokeBorder(
                 isCurrent
                     ? (isLight ? theme.accentColor.opacity(0.45) : Color.cyan.opacity(0.38))
-                    : (isHovered ? (isLight ? theme.borderColor.opacity(0.65) : Color.white.opacity(0.12)) : Color.clear),
+                    : (isLastPlayed
+                        ? (isLight ? theme.accentColor.opacity(0.24) : Color.cyan.opacity(0.22))
+                        : (isHovered ? (isLight ? theme.borderColor.opacity(0.65) : Color.white.opacity(0.12)) : Color.clear)),
                 lineWidth: 0.75
             )
     }
@@ -1265,7 +1590,7 @@ public final class SilkDrawerHandleNSView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .cursorUpdate, .mouseMoved, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -1313,17 +1638,10 @@ public final class SilkDrawerHandleNSView: NSView {
         }
     }
 
-    override public func mouseMoved(with event: NSEvent) {
-        if !isDrawerVisible {
-            NSCursor.pointingHand.set()
-        }
-    }
-
     override public func mouseEntered(with event: NSEvent) {
         if !isDrawerVisible {
             isHovered = true
             needsDisplay = true
-            NSCursor.pointingHand.set()
             onHoverChange?(true)
         }
     }
@@ -1332,7 +1650,6 @@ public final class SilkDrawerHandleNSView: NSView {
         if !isDrawerVisible {
             isHovered = false
             needsDisplay = true
-            NSCursor.arrow.set()
             onHoverChange?(false)
         }
     }

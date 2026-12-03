@@ -43,13 +43,13 @@ public struct EmptyPlaybackView: View {
             // 2. Ambient Gradient & Vignette
             RadialGradient(
                 gradient: Gradient(colors: licenseEngine.isProActive ? [
-                    Color(red: 0.96, green: 0.62, blue: 0.15).opacity(isHoveringLogo ? 0.18 : 0.09),
-                    Color(red: 0.18, green: 0.14, blue: 0.11).opacity(0.45),
-                    Color(red: 0.08, green: 0.06, blue: 0.05).opacity(0.92)
+                    Color(red: 0.78, green: 0.14, blue: 0.18).opacity(isHoveringLogo ? 0.14 : 0.06),
+                    Color(red: 0.09, green: 0.09, blue: 0.10).opacity(0.60),
+                    Color(red: 0.04, green: 0.04, blue: 0.05).opacity(0.94)
                 ] : [
                     Color.cyan.opacity(isHoveringLogo ? 0.16 : 0.08),
-                    Color(red: 0.06, green: 0.08, blue: 0.14).opacity(0.45),
-                    Color(red: 0.03, green: 0.04, blue: 0.07).opacity(0.88)
+                    Color(red: 0.06, green: 0.08, blue: 0.11).opacity(0.55),
+                    Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.90)
                 ]),
                 center: .center,
                 startRadius: 40,
@@ -88,40 +88,13 @@ public struct EmptyPlaybackView: View {
                     SilkBrandLogoView(size: 104, isInteractive: true)
 
                     if licenseEngine.isProActive {
-                        Text("PRO")
-                            .font(.system(size: 10, weight: .heavy, design: .rounded))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 1.0, green: 0.88, blue: 0.65),
-                                        Color(red: 0.95, green: 0.65, blue: 0.25)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(Color(red: 0.22, green: 0.16, blue: 0.12).opacity(0.95))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .stroke(
-                                        LinearGradient(
-                                            colors: [
-                                                Color(red: 0.95, green: 0.65, blue: 0.25).opacity(0.8),
-                                                Color(red: 0.65, green: 0.35, blue: 0.15).opacity(0.4)
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 0.8
-                                    )
-                            )
-                            .shadow(color: Color(red: 0.85, green: 0.45, blue: 0.15).opacity(0.25), radius: 3, x: 0, y: 1)
-                            .opacity(isHoveringLogo ? 1.0 : 0.85)
+                        SilkProBadgeView(
+                            fontSize: 10,
+                            horizontalPadding: 8,
+                            verticalPadding: 2.5,
+                            cornerRadius: 5
+                        )
+                        .opacity(isHoveringLogo ? 1.0 : 0.88)
                     }
                 }
             }
@@ -156,16 +129,13 @@ public struct EmptyPlaybackView: View {
                             onOpenMediaLibrarySettings()
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "film.stack")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(pulseGlow ? Color.cyan.opacity(0.92) : Color.white.opacity(0.65))
+                                SilkGlassIcon(.cinema, size: 13.5, tint: pulseGlow ? Color.cyan.opacity(0.95) : Color.white.opacity(0.80), isActive: pulseGlow)
                                 Text(L10n.tr(
                                     "Local, external drive & NAS poster library · Open Settings",
                                     "支持本地文件夹、外置硬盘与 NAS 海报墙 · 前往媒体库设置"
                                 ))
                                 .font(.system(size: 11.5, weight: .regular))
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9.5, weight: .semibold))
+                                SilkGlassIcon(.chevronRight, size: 11.5, tint: Color.white.opacity(pulseGlow ? 0.90 : 0.72))
                             }
                             .foregroundStyle(Color.white.opacity(pulseGlow ? 0.86 : 0.62))
                         }
@@ -178,9 +148,7 @@ public struct EmptyPlaybackView: View {
                                     libraryOnboardingStage = 2
                                 }
                             } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(Color.white.opacity(0.45))
+                                SilkGlassIcon(.closeMark, size: 11.5, tint: Color.white.opacity(0.55))
                                     .padding(4)
                                     .contentShape(Circle())
                             }
@@ -292,15 +260,7 @@ public struct EmptyPlaybackView: View {
                         .frame(width: 72, height: 72)
                         .blur(radius: 8)
 
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 48, weight: .semibold))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [Color.white, Color.cyan],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
+                    SilkGlassIcon(.dropDownload, size: 50, tint: .cyan, isActive: true)
                 }
 
                 VStack(spacing: 4) {

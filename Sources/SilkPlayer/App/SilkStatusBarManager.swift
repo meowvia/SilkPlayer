@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SilkCoreKit
 
 /// Status bar manager enabling background playback with zero Dock footprint (`NSApplication.ActivationPolicy.accessory`).
 @MainActor
@@ -12,6 +13,14 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private weak var hiddenWindow: NSWindow?
     private var boundSessionId: UUID?
+    private var pendingSingleClickTask: Task<Void, Never>?
+    private var lastLeftClickTime: TimeInterval = 0
+    private lazy var statusMenu: NSMenu = {
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        return menu
+    }()
 
     private override init() {
         super.init()
@@ -89,26 +98,101 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular)
-            let img = NSImage(systemSymbolName: "music.note", accessibilityDescription: "SilkPlayer")?.withSymbolConfiguration(symbolConfig)
-            img?.isTemplate = true
+            let img = makeStatusBarBrandImage()
+            img.accessibilityDescription = "SilkPlayer"
             button.image = img
-            button.toolTip = "SilkPlayer"
+            button.toolTip = L10n.tr(
+                "SilkPlayer (Click for controls, Double-click to show player)",
+                "SilkPlayer（单击控制菜单，双击切回前台）"
+            )
+            button.target = self
+            button.action = #selector(handleStatusBarButtonAction(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-
-        let menu = NSMenu()
-        menu.delegate = self
-        menu.autoenablesItems = false
-        item.menu = menu
 
         statusItem = item
     }
 
     private func removeStatusItem() {
+        pendingSingleClickTask?.cancel()
+        pendingSingleClickTask = nil
+        lastLeftClickTime = 0
         if let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
+    }
+
+    /// Renders the official SilkPlayer logo (Pro or Standard) scaled cleanly to fit the menu bar.
+    public func makeStatusBarBrandImage(
+        isProActive: Bool = SilkProLicenseEngine.shared.isProActive
+    ) -> NSImage {
+        if let brandIcon = SilkProIconManager.currentDisplayIcon(isProActive: isProActive) {
+            let targetSize = NSSize(width: 18, height: 18)
+            let rendered = NSImage(size: targetSize, flipped: false) { rect in
+                NSGraphicsContext.current?.imageInterpolation = .high
+                let clipRect = rect.insetBy(dx: 0.5, dy: 0.5)
+                NSBezierPath(roundedRect: clipRect, xRadius: 4.0, yRadius: 4.0).addClip()
+                // Compensate for the standard 1024px macOS icon squircle margin so the emblem fills 17pt cleanly.
+                let drawRect = rect.insetBy(dx: -2.0, dy: -2.0)
+                brandIcon.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                return true
+            }
+            rendered.isTemplate = false
+            return rendered
+        }
+
+        let fallback = SilkGlassIconRenderer.templateNSImage(for: .statusBarTemplate, pointSize: 15)
+        fallback.isTemplate = true
+        return fallback
+    }
+
+    @objc private func handleStatusBarButtonAction(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isRightClick = (event?.type == .rightMouseUp) || (event?.modifierFlags.contains(.control) == true)
+        let clickCount = event?.clickCount ?? 1
+        handleStatusBarClick(isRightClick: isRightClick, clickCount: clickCount)
+    }
+
+    /// Dispatches left single-click menu, right-click menu, and left double-click foreground restore.
+    public func handleStatusBarClick(isRightClick: Bool, clickCount: Int) {
+        if isRightClick {
+            pendingSingleClickTask?.cancel()
+            pendingSingleClickTask = nil
+            lastLeftClickTime = 0
+            showStatusMenu()
+            return
+        }
+
+        let now = CACurrentMediaTime()
+        let doubleClickThreshold = max(0.32, min(0.50, NSEvent.doubleClickInterval))
+        let isRapidSecondClick = (pendingSingleClickTask != nil) && (lastLeftClickTime > 0) && ((now - lastLeftClickTime) <= doubleClickThreshold)
+
+        if clickCount >= 2 || isRapidSecondClick {
+            pendingSingleClickTask?.cancel()
+            pendingSingleClickTask = nil
+            lastLeftClickTime = 0
+            exitBackgroundMode()
+            return
+        }
+
+        lastLeftClickTime = now
+        pendingSingleClickTask?.cancel()
+        let menuDelayNs = UInt64(doubleClickThreshold * 1_000_000_000)
+        pendingSingleClickTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: menuDelayNs)
+            guard let self, !Task.isCancelled else { return }
+            self.pendingSingleClickTask = nil
+            self.lastLeftClickTime = 0
+            self.showStatusMenu()
+        }
+    }
+
+    private func showStatusMenu() {
+        guard let item = statusItem, let button = item.button else { return }
+        item.menu = statusMenu
+        button.performClick(nil)
+        item.menu = nil
     }
 
     // MARK: - Dynamic Menu Construction

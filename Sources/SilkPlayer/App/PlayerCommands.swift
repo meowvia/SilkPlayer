@@ -212,35 +212,34 @@ public struct PlayerCommands: Commands {
 
         // MARK: - Subtitle Menu
         CommandMenu(L10n.menuSubtitle) {
+            let hasSubtitles = !(activePlayer?.subtitleTracks.isEmpty ?? true)
+            let isSubtitleActive = activePlayer?.hasActiveSoftSubtitleTrack ?? false
+
             Button(L10n.cycleSubtitleTrack) {
                 activePlayer?.cycleSubtitleTrack()
             }
             .keyboardShortcut("s", modifiers: [])
+            .disabled(!isLoaded || !hasSubtitles)
 
-            Button(L10n.disableSubtitles) {
-                activePlayer?.setSubtitleTrack(id: 0, notifyOSD: true)
-            }
-            .disabled(!isLoaded)
-
-            Divider()
-
-            Button(L10n.loadExternalSubtitle) {
-                activePlayer?.openSubtitleDialog()
-            }
-            .disabled(!isLoaded)
-
-            if let player = activePlayer, !player.subtitleTracks.isEmpty {
-                Divider()
-                ForEach(player.subtitleTracks) { track in
-                    Button(track.displayName + (track.isSelected ? " ✓" : "")) {
-                        player.setSubtitleTrack(id: track.id, notifyOSD: true)
-                    }
+            if !hasSubtitles {
+                Button(L10n.subtitleStateNone) {}
+                    .disabled(true)
+            } else if isSubtitleActive {
+                Button(L10n.turnOffSubtitles) {
+                    activePlayer?.setSubtitleTrack(id: 0, notifyOSD: true)
                 }
+                .disabled(!isLoaded)
+            } else {
+                Button(L10n.turnOnSubtitles) {
+                    activePlayer?.enableSubtitles(notifyOSD: true)
+                }
+                .disabled(!isLoaded)
             }
-
-            Divider()
 
             // Subtitle Delay Adjustments
+            let canAdjustSync = isLoaded && isSubtitleActive
+            let canAdjustScale = isLoaded && isSubtitleActive && !(activePlayer?.isActiveSubtitleBitmapBased ?? false)
+
             Menu(L10n.subtitleDelay) {
                 Button(L10n.increaseSubtitleDelay) {
                     activePlayer?.adjustSubtitleDelay(by: 0.1)
@@ -253,7 +252,7 @@ public struct PlayerCommands: Commands {
                     activePlayer?.resetSubtitleDelay()
                 }
             }
-            .disabled(!isLoaded)
+            .disabled(!canAdjustSync)
 
             // Subtitle Size Adjustments
             Menu(L10n.subtitleScale) {
@@ -268,7 +267,23 @@ public struct PlayerCommands: Commands {
                     activePlayer?.resetSubtitleScale()
                 }
             }
+            .disabled(!canAdjustScale)
+
+            Divider()
+
+            Button("＋ " + L10n.loadExternalSubtitle) {
+                activePlayer?.openSubtitleDialog()
+            }
             .disabled(!isLoaded)
+
+            if let player = activePlayer, !player.subtitleTracks.isEmpty {
+                Divider()
+                ForEach(player.subtitleTracks) { track in
+                    Button(track.displayName + (track.isSelected ? " ✓" : "")) {
+                        player.setSubtitleTrack(id: track.id, notifyOSD: true)
+                    }
+                }
+            }
         }
 
         // MARK: - Video Menu
@@ -359,7 +374,7 @@ public struct PlayerCommands: Commands {
         // MARK: - Window Menu (injected into native system Window menu to avoid duplicate "Window" menus)
         CommandGroup(before: .windowList) {
             Button(L10n.mediaInspectorTitle + (activePlayer?.isInspectorVisible == true ? " ✓" : "")) {
-                activePlayer?.toggleInspector()
+                activePlayer?.toggleInspectorToStreams()
             }
             .keyboardShortcut("i", modifiers: .command)
             .disabled(!isLoaded)

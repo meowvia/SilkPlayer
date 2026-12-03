@@ -82,6 +82,13 @@ extension Notification.Name {
     }
 }
 
+public struct PreparedWindowLaunch: Sendable {
+    public let sessionId: UUID
+    public let isSecondaryWindow: Bool
+    public let initialFiles: [String]
+    public let createdUptime: TimeInterval
+}
+
 /// Centralized coordinator for window lifecycle, single-window reuse, and multi-window scheduling.
 @MainActor
 @Observable public final class PlayerWindowManager {
@@ -107,8 +114,14 @@ extension Notification.Name {
     private var lastSystemOpenPaths: [String] = []
     private var lastSystemOpenTime: TimeInterval = 0.0
 
-    /// Registered action from SwiftUI environment to trigger opening a new WindowGroup
+    /// Pre-allocated window launch payloads keyed by session UUID (never observed by SwiftUI layout).
+    @ObservationIgnored private var preparedWindowRequests: [UUID: PreparedWindowLaunch] = [:]
+
+    /// Registered action from SwiftUI environment to trigger opening a new WindowGroup (legacy/test fallback)
     public var openWindowAction: (@MainActor () -> Void)?
+
+    /// Registered action from SwiftUI environment to open a WindowGroup(for: UUID.self) with pre-allocated session ID
+    public var openSessionWindowAction: (@MainActor (UUID) -> Void)?
 
     private var keyEventMonitor: Any?
     private var keyUpEventMonitor: Any?
@@ -654,6 +667,40 @@ extension Notification.Name {
         !pendingQueue.isEmpty
     }
 
+    // MARK: - Session-ID Pre-allocated Window Launch (ISSUE-028 / ISSUE-029)
+
+    private func pruneStalePreparedLaunches() {
+        let now = ProcessInfo.processInfo.systemUptime
+        preparedWindowRequests = preparedWindowRequests.filter { (now - $0.value.createdUptime) < 3.0 }
+    }
+
+    public func peekPreparedWindowLaunch(for sessionId: UUID) -> PreparedWindowLaunch? {
+        preparedWindowRequests[sessionId]
+    }
+
+    public func consumePreparedWindowLaunch(for sessionId: UUID) -> PreparedWindowLaunch? {
+        preparedWindowRequests.removeValue(forKey: sessionId)
+    }
+
+    private func spawnPreparedWindow(isSecondary: Bool, initialFiles: [String]) {
+        pruneStalePreparedLaunches()
+        if let sessionAction = openSessionWindowAction {
+            let newSessionId = UUID()
+            preparedWindowRequests[newSessionId] = PreparedWindowLaunch(
+                sessionId: newSessionId,
+                isSecondaryWindow: isSecondary,
+                initialFiles: initialFiles,
+                createdUptime: ProcessInfo.processInfo.systemUptime
+            )
+            sessionAction(newSessionId)
+        } else {
+            if !initialFiles.isEmpty {
+                enqueuePendingFiles(initialFiles)
+            }
+            openWindowAction?()
+        }
+    }
+
     // MARK: - Open External Files Scheduling
     public func handleSystemOpenFiles(_ files: [String]) {
         guard !files.isEmpty else { return }
@@ -712,8 +759,7 @@ extension Notification.Name {
         }
 
         guard let primarySession = sessions.first else {
-            enqueuePendingFiles(expanded)
-            openWindowAction?()
+            spawnPreparedWindow(isSecondary: false, initialFiles: expanded)
             return
         }
 
@@ -735,8 +781,11 @@ extension Notification.Name {
         if sessions.count >= Self.maxConcurrentWindows, let secondarySession = sessions.dropFirst().first {
             deliver(to: secondarySession)
         } else {
-            enqueuePendingFiles(expanded)
-            openWindowAction?()
+            pruneStalePreparedLaunches()
+            if sessions.count + preparedWindowRequests.count >= Self.maxConcurrentWindows {
+                return
+            }
+            spawnPreparedWindow(isSecondary: true, initialFiles: expanded)
         }
     }
 
@@ -852,31 +901,64 @@ extension Notification.Name {
         }
     }
 
+    public func applySpatialAudio(_ enabled: Bool) {
+        for s in sessions {
+            s.player?.setSpatialAudioEnabled(enabled)
+        }
+    }
+
+    public func applyBitstreamPassthrough(_ enabled: Bool) {
+        for s in sessions {
+            s.player?.setBitstreamPassthroughEnabled(enabled)
+        }
+    }
+
     public func openNewWindow() {
-        if !AppSettings.shared.singleWindowMode,
-           sessions.count >= Self.maxConcurrentWindows,
-           let secondary = sessions.dropFirst().first {
-            if !Self.isRunningTests {
-                if secondary.window?.isMiniaturized == true {
-                    secondary.window?.deminiaturize(nil)
+        pruneStalePreparedLaunches()
+        if AppSettings.shared.singleWindowMode {
+            if let existing = activeSession(preferKey: true) ?? sessions.first {
+                if !Self.isRunningTests {
+                    if existing.window?.isMiniaturized == true {
+                        existing.window?.deminiaturize(nil)
+                    }
+                    existing.window?.makeKeyAndOrderFront(nil)
+                    NSApp?.activate(ignoringOtherApps: true)
                 }
-                secondary.window?.makeKeyAndOrderFront(nil)
-                NSApp?.activate(ignoringOtherApps: true)
+                return
+            }
+            if !preparedWindowRequests.isEmpty {
+                return
+            }
+            spawnPreparedWindow(isSecondary: false, initialFiles: [])
+            return
+        }
+
+        if sessions.count + preparedWindowRequests.count >= Self.maxConcurrentWindows {
+            if let target = sessions.dropFirst().first ?? sessions.first {
+                if !Self.isRunningTests {
+                    if target.window?.isMiniaturized == true {
+                        target.window?.deminiaturize(nil)
+                    }
+                    target.window?.makeKeyAndOrderFront(nil)
+                    NSApp?.activate(ignoringOtherApps: true)
+                }
             }
             return
         }
-        if let action = openWindowAction {
-            action()
-        }
+
+        let isSecondary = !sessions.isEmpty || !preparedWindowRequests.isEmpty
+        spawnPreparedWindow(isSecondary: isSecondary, initialFiles: [])
     }
 
     // MARK: - Test Maintenance Helper
     public func resetForTesting() {
         sessions.removeAll()
         pendingQueue.removeAll()
+        preparedWindowRequests.removeAll()
         lastSystemOpenPaths.removeAll()
         lastSystemOpenTime = 0.0
         openWindowAction = nil
+        openSessionWindowAction = nil
         openShortcutsCheatsheetAction = nil
     }
 }

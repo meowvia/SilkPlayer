@@ -25,10 +25,12 @@ struct SilkPlayerApp: App {
     }
 
     var body: some Scene {
-        // 1. 单窗口统一视口容器 (PlayerWindowRootView) - 默认主窗口
-        WindowGroup("SilkPlayer", id: "playerWindow") {
-            PlayerWindowRootView()
+        // 1. 会话 ID 驱动的统一视口容器 (PlayerWindowRootView)
+        WindowGroup("SilkPlayer", id: "playerWindow", for: UUID.self) { $sessionId in
+            PlayerWindowRootView(requestedSessionId: sessionId)
                 .preferredColorScheme(settings.effectiveColorScheme)
+        } defaultValue: {
+            UUID()
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 960, height: 540)

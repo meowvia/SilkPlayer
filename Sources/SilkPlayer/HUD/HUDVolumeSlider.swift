@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import SilkCoreKit
 
 @MainActor
 struct HUDVolumeSlider: View {
@@ -77,10 +78,8 @@ struct HUDVolumeSlider: View {
     @ViewBuilder
     private var muteButton: some View {
         let base = Button(action: { player.toggleMute() }) {
-            Image(systemName: volumeIconName)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(iconColor)
-                .frame(width: 28, height: 28)
+            SilkGlassSystemIcon(volumeIconName, size: 20, tint: iconColor)
+                .frame(width: 30, height: 30)
                 .background(
                     Circle()
                         .fill(Color.white.opacity((isButtonHovered && !isExpanded) ? 0.12 : 0.0))

@@ -65,10 +65,16 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             }
         }
     }
-    @Published public var playbackState: PlaybackState = .idle
+    @Published public var playbackState: PlaybackState = .idle {
+        didSet {
+            if playbackState != oldValue {
+                syncLibraryPlaybackSuppression()
+            }
+        }
+    }
+    private let librarySuppressionKey = "PlayerCore-\(UUID().uuidString)"
     @Published public var mediaTitle: String = ""
     @Published public var currentFilePath: String? = nil
-    private var pendingResumeTime: Double? = nil
     private var lastClockPublishTime: CFAbsoluteTime = 0.0
 
     // MARK: - Audio Only & Artwork Metadata
@@ -142,13 +148,21 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     private var wasPlayingBeforeScrub: Bool = false
     @Published public var isInspectorVisible: Bool = false {
         didSet {
+            if isInspectorVisible && isPlaylistDrawerVisible {
+                isPlaylistDrawerVisible = false
+            }
             if isInspectorVisible != oldValue {
                 PlayerWindowManager.shared.syncCommandState()
             }
         }
     }
+    @Published public var inspectorSection: MediaInspectorSection = .overview
+    @Published public var mediaTelemetry: SilkMediaTelemetrySnapshot = SilkMediaTelemetrySnapshot()
     @Published public var isPlaylistDrawerVisible: Bool = false {
         didSet {
+            if isPlaylistDrawerVisible && isInspectorVisible {
+                isInspectorVisible = false
+            }
             if isPlaylistDrawerVisible != oldValue {
                 PlayerWindowManager.shared.syncCommandState()
             }
@@ -171,6 +185,24 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     @Published public var selectedAudioTrackId: Int = 1
     @Published public var selectedSubtitleTrackId: Int = 0
     public private(set) var isSubtitleDisabledByUser: Bool = false
+    private var hasUserManuallySelectedSubtitle: Bool = false
+    private var lastSelectedSubtitleTrackId: Int? = nil
+
+    public var hasActiveSoftSubtitleTrack: Bool {
+        selectedSubtitleTrackId > 0 && !subtitleTracks.isEmpty
+    }
+
+    public var isActiveSubtitleBitmapBased: Bool {
+        guard hasActiveSoftSubtitleTrack else { return false }
+        if subtitleModel.parts.contains(where: { $0.image != nil }) {
+            return true
+        }
+        if let active = subtitleTracks.first(where: { $0.id == selectedSubtitleTrackId }) {
+            let desc = (active.codec + " " + active.displayName).lowercased()
+            return desc.contains("pgs") || desc.contains("hdmv") || desc.contains("dvd") || desc.contains("vobsub") || desc.contains("xsub")
+        }
+        return false
+    }
     @Published public var chapters: [ChapterItem] = []
 
     // MARK: - HDR, Color & Picture Controls
@@ -294,6 +326,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.subtitleScale = settings.defaultSubtitleScale
         setupOptions()
         setupSleepObservation()
+        subtitleModel.onExternalSubtitlesLoaded = { [weak self] in
+            self?.refreshTracks()
+        }
         resetHUDAutoHideTimer()
     }
 
@@ -413,6 +448,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         stop(resetUI: false, preserveAudioMode: isIncomingAudio)
 
         self.currentFilePath = path
+        self.isSubtitleDisabledByUser = AppSettings.shared.isSubtitleDisabled(forPath: path)
+        self.hasUserManuallySelectedSubtitle = false
+        self.lastSelectedSubtitleTrackId = nil
         SilkThumbnailEngine.shared.prepare(for: path)
 
         self.mediaTitle = resolvedURL.deletingPathExtension().lastPathComponent
@@ -435,11 +473,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             }
         } else {
             self.isPlaylistDrawerVisible = false
-            applyAudioWindowGeometry(animated: true)
+            applyAudioWindowGeometry(animated: false)
         }
 
         options.startPlayTime = startTime
-        self.pendingResumeTime = startTime > 0 ? startTime : nil
+        self.pendingSeekTarget = startTime > 0 ? startTime : nil
 
         let newLayer = SilkPlayerLayer(options: options, delegate: self)
         self.playerLayer = newLayer
@@ -459,6 +497,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         newLayer.player.isMuted = self.isMuted
         newLayer.player.playbackRate = Float(self.speed)
         newLayer.isQualityEnhancementEnabled = self.isHDREnabled
+        newLayer.isQualityEnhanceProEnabled = self.isHDREnabled && SilkProLicenseEngine.shared.isProActive
+        newLayer.isSpatialAudioEnabled = AppSettings.shared.spatialAudioEnabled
+        newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
         newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
 
         self.subtitleModel.url = resolvedURL
@@ -555,6 +596,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if let path = currentFilePath, currentTime > 0 {
             onProgressUpdate?(path, currentTime, duration)
         }
+        // Purge subtitle bitmap and thumbnail engine cache before closing engine so close() trims all freed memory together.
+        SubtitleImageCache.shared.clear()
+        SilkThumbnailEngine.shared.reset()
+
+        let hadLayer = (playerLayer != nil)
         if let layer = playerLayer {
             layer.delegate = nil
             layer.player.view?.removeFromSuperview()
@@ -562,6 +608,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             layer.stop()
             layer.close()
             playerLayer = nil
+        }
+        if !hadLayer {
+            DispatchQueue.global(qos: .utility).async {
+                PlayerCore.trimMemoryFootprint()
+            }
         }
         if resetUI, let container = self.renderContainer {
             for subview in container.subviews {
@@ -584,9 +635,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         subtitleModel.selectedSubtitleInfo = nil
         subtitleModel.parts.removeAll()
         isSubtitleDisabledByUser = false
+        lastSelectedSubtitleTrackId = nil
         audioTracks.removeAll()
         subtitleTracks.removeAll()
         chapters.removeAll()
+        mediaTelemetry = SilkMediaTelemetrySnapshot()
         currentFilePath = nil
         if resetUI {
             isPlaylistDrawerVisible = false
@@ -607,14 +660,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.displayVideoHeight = 0
         self.lastLandscapeContentSize = nil
         self.lastPortraitContentSize = nil
-
-        // Purge subtitle bitmap and thumbnail engine cache from memory
-        SubtitleImageCache.shared.clear()
-        SilkThumbnailEngine.shared.reset()
-        // PERF-002: Reclaim unused heap pages across all malloc zones on background utility queue (0ms main-thread freeze)
-        DispatchQueue.global(qos: .utility).async {
-            PlayerCore.trimMemoryFootprint()
-        }
 
         if resetUI, let window = hostWindow ?? NSApp?.keyWindow {
             window.title = "SilkPlayer"
@@ -697,6 +742,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         isScrubbing = true
         scrubTime = currentTime
         wasPlayingBeforeScrub = isPlaying
+        SilkThumbnailEngine.shared.setScrubbing(true, videoWidth: max(videoWidth, displayVideoWidth))
         if isPlaying {
             playerLayer?.pause()
         }
@@ -722,18 +768,20 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func finishScrubbing(to time: Double) {
         isScrubbing = false
+        SilkThumbnailEngine.shared.setScrubbing(false, videoWidth: max(videoWidth, displayVideoWidth))
         let clamped = max(0.0, min(duration > 0 ? duration : time, time))
         scrubTime = clamped
         self.currentTime = clamped
         lastScrubSeekTime = 0
-        playerLayer?.requestSeek(time: clamped, exact: true)
         if wasPlayingBeforeScrub {
+            // Transition engine to playing BEFORE exact seek so demuxQueue hands pre-roll off to videoQueue
             playerLayer?.play()
             isPlaying = true
             playbackState = .playing
             resetHUDAutoHideTimer()
             startAudioRhythmMonitoring()
         }
+        playerLayer?.requestSeek(time: clamped, exact: true)
         _ = self.subtitleModel.subtitle(currentTime: clamped)
         if let path = currentFilePath, clamped > 0 {
             onProgressUpdate?(path, clamped, duration)
@@ -822,8 +870,12 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let player = playerLayer?.player
         let tracks = player?.tracks(mediaType: .subtitle) ?? []
         if id == 0 {
-            // Disable subtitles
+            // Disable subtitles and remember per-file preference
             isSubtitleDisabledByUser = true
+            hasUserManuallySelectedSubtitle = true
+            if let path = currentFilePath {
+                AppSettings.shared.setSubtitleDisabled(true, forPath: path)
+            }
             subtitleModel.selectedSubtitleInfo = nil
             subtitleModel.parts.removeAll()
             player?.deselectTrack(mediaType: .subtitle)
@@ -833,12 +885,17 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             selectedSubtitleTrackId = 0
             refreshTracks()
             if notifyOSD {
-                showOSD(.track(type: "Subtitle", title: L10n.disableSubtitles))
+                showOSD(.track(type: "Subtitle", title: L10n.subtitleStateOff))
             }
             return
         }
 
         isSubtitleDisabledByUser = false
+        hasUserManuallySelectedSubtitle = true
+        lastSelectedSubtitleTrackId = id
+        if let path = currentFilePath {
+            AppSettings.shared.setSubtitleDisabled(false, forPath: path)
+        }
         if !subtitleModel.subtitleInfos.isEmpty {
             let targetIdx = id - 1
             guard targetIdx >= 0 && targetIdx < subtitleModel.subtitleInfos.count else { return }
@@ -870,7 +927,34 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
     }
 
+    public func enableSubtitles(notifyOSD: Bool = false) {
+        guard !subtitleTracks.isEmpty else {
+            if notifyOSD {
+                showOSD(.track(type: "Subtitle", title: L10n.subtitleStateNone))
+            }
+            return
+        }
+        if let prevId = lastSelectedSubtitleTrackId,
+           subtitleTracks.contains(where: { $0.id == prevId }) {
+            setSubtitleTrack(id: prevId, notifyOSD: notifyOSD)
+            return
+        }
+        if !subtitleModel.subtitleInfos.isEmpty,
+           let preferred = Self.selectPreferredSubtitleTrack(from: subtitleModel.subtitleInfos),
+           let idx = subtitleModel.subtitleInfos.firstIndex(where: { $0 === preferred }) {
+            setSubtitleTrack(id: idx + 1, notifyOSD: notifyOSD)
+            return
+        }
+        if let first = subtitleTracks.first {
+            setSubtitleTrack(id: first.id, notifyOSD: notifyOSD)
+        }
+    }
+
     public func cycleSubtitleTrack() {
+        guard !subtitleTracks.isEmpty else {
+            showOSD(.track(type: "Subtitle", title: L10n.subtitleStateNone))
+            return
+        }
         let allOptions = [0] + subtitleTracks.map { $0.id }
         guard let currentIndex = allOptions.firstIndex(of: selectedSubtitleTrackId) else { return }
         let nextIndex = (currentIndex + 1) % allOptions.count
@@ -879,11 +963,18 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func addSubtitle(path: String) {
         isSubtitleDisabledByUser = false
+        hasUserManuallySelectedSubtitle = true
+        if let mediaPath = currentFilePath {
+            AppSettings.shared.setSubtitleDisabled(false, forPath: mediaPath)
+        }
         let subURL = URL(fileURLWithPath: path)
         let info = URLSubtitleInfo(url: subURL)
         subtitleModel.addSubtitle(info: info)
         subtitleModel.selectedSubtitleInfo = info
         refreshTracks()
+        if selectedSubtitleTrackId > 0 {
+            lastSelectedSubtitleTrackId = selectedSubtitleTrackId
+        }
         showOSD(.track(type: "Subtitle Added", title: subURL.lastPathComponent))
     }
 
@@ -893,13 +984,269 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [
-            .init(filenameExtension: "srt")!,
-            .init(filenameExtension: "ass")!,
-            .init(filenameExtension: "vtt")!
-        ]
+            "srt", "ass", "ssa", "vtt", "sub", "smi", "lrc"
+        ].compactMap { .init(filenameExtension: $0) }
         if panel.runModal() == .OK, let url = panel.url {
             addSubtitle(path: url.path)
         }
+    }
+
+    // MARK: - Smart Subtitle Track Selection
+
+    private struct ClassifiedSubtitleCandidate {
+        let index: Int
+        let info: SubtitleInfo
+        let langRaw: String
+        let nameRaw: String
+        let langTokens: Set<String>
+        let nameTokens: Set<String>
+        let isCommentary: Bool
+        let isForced: Bool
+    }
+
+    private static func subtitleTokens(from text: String) -> Set<String> {
+        let separators = CharacterSet(charactersIn: " \t\n\r.,_-[](){}|/:;&·+~")
+        return Set(text.lowercased().components(separatedBy: separators).filter { !$0.isEmpty })
+    }
+
+    private static func classifySubtitleCandidate(index: Int, info: SubtitleInfo) -> ClassifiedSubtitleCandidate {
+        let rawLang = ((info as? MediaPlayerTrack)?.languageCode ?? (info as? FFmpegAssetTrack)?.languageCode ?? info.languageCode ?? "").lowercased()
+        let rawName = info.name.lowercased()
+        let langTokens = subtitleTokens(from: rawLang)
+        let nameTokens = subtitleTokens(from: rawName)
+
+        let commentaryTokens: Set<String> = ["commentary", "comments", "director", "directors"]
+        let isCommentary = !nameTokens.isDisjoint(with: commentaryTokens)
+            || rawName.contains("导评")
+            || rawName.contains("评论")
+            || rawName.contains("讲评")
+            || rawName.contains("导演解说")
+            || rawName.contains("幕后")
+
+        let forcedTokens: Set<String> = ["forced", "force"]
+        let isForced = info.isForced
+            || !nameTokens.isDisjoint(with: forcedTokens)
+            || !langTokens.isDisjoint(with: forcedTokens)
+            || rawName.contains("强制")
+            || rawName.contains("强迫")
+
+        return ClassifiedSubtitleCandidate(
+            index: index,
+            info: info,
+            langRaw: rawLang,
+            nameRaw: rawName,
+            langTokens: langTokens,
+            nameTokens: nameTokens,
+            isCommentary: isCommentary,
+            isForced: isForced
+        )
+    }
+
+    private static func isExplicitSimplifiedChinese(_ c: ClassifiedSubtitleCandidate) -> Bool {
+        if c.langRaw.hasPrefix("zh-hans") || c.langRaw.hasPrefix("zh-cn") || c.langRaw.hasPrefix("zh-sg") || c.langRaw == "chs" {
+            return true
+        }
+        if !c.langTokens.isDisjoint(with: ["chs", "sc", "gb", "hans", "cn", "sg"]) {
+            return true
+        }
+        if !c.nameTokens.isDisjoint(with: ["chs", "sc", "gb", "simplified", "简"]) {
+            return true
+        }
+        return c.nameRaw.contains("简体") || c.nameRaw.contains("简中") || c.nameRaw.contains("简英") || c.nameRaw.contains("简日")
+    }
+
+    private static func isExplicitTraditionalChinese(_ c: ClassifiedSubtitleCandidate) -> Bool {
+        if c.langRaw.hasPrefix("zh-hant") || c.langRaw.hasPrefix("zh-tw") || c.langRaw.hasPrefix("zh-hk") || c.langRaw.hasPrefix("zh-mo") || c.langRaw == "cht" {
+            return true
+        }
+        if !c.langTokens.isDisjoint(with: ["cht", "tc", "big5", "hant", "tw", "hk", "mo"]) {
+            return true
+        }
+        if !c.nameTokens.isDisjoint(with: ["cht", "tc", "big5", "traditional", "繁"]) {
+            return true
+        }
+        return c.nameRaw.contains("繁體") || c.nameRaw.contains("繁体") || c.nameRaw.contains("繁中") || c.nameRaw.contains("繁英") || c.nameRaw.contains("繁日")
+    }
+
+    private static func isGenericChinese(_ c: ClassifiedSubtitleCandidate) -> Bool {
+        if isExplicitSimplifiedChinese(c) || isExplicitTraditionalChinese(c) {
+            return false
+        }
+        if !c.langTokens.isDisjoint(with: ["zh", "chi", "zho", "cmn", "yue"]) {
+            return true
+        }
+        if !c.nameTokens.isDisjoint(with: ["zh", "chi", "zho", "chinese"]) {
+            return true
+        }
+        return c.nameRaw.contains("中文") || c.nameRaw.contains("国语") || c.nameRaw.contains("普通话") || c.nameRaw.contains("中英") || c.nameRaw.contains("双语")
+    }
+
+    private static func matchesLanguageToken(_ token: String, candidate c: ClassifiedSubtitleCandidate) -> Bool {
+        let code = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !code.isEmpty else { return false }
+
+        if code == "zh-hans" || code == "zh-cn" || code == "zh-sg" || code == "chs" || code == "sc" || code == "gb" {
+            return isExplicitSimplifiedChinese(c)
+        }
+        if code == "zh-hant" || code == "zh-tw" || code == "zh-hk" || code == "zh-mo" || code == "cht" || code == "tc" || code == "big5" {
+            return isExplicitTraditionalChinese(c)
+        }
+        if code == "zh" || code == "chi" || code == "zho" {
+            return isExplicitSimplifiedChinese(c) || isExplicitTraditionalChinese(c) || isGenericChinese(c)
+        }
+
+        switch code {
+        case "en", "eng":
+            return !c.langTokens.isDisjoint(with: ["en", "eng"])
+                || !c.nameTokens.isDisjoint(with: ["en", "eng", "english"])
+                || c.nameRaw.contains("英文") || c.nameRaw.contains("英语")
+        case "ja", "jp", "jpn", "jap":
+            return !c.langTokens.isDisjoint(with: ["ja", "jp", "jpn", "jap"])
+                || !c.nameTokens.isDisjoint(with: ["ja", "jp", "jpn", "jap", "japanese"])
+                || c.nameRaw.contains("日本語") || c.nameRaw.contains("日语") || c.nameRaw.contains("日文")
+        case "ko", "kr", "kor":
+            return !c.langTokens.isDisjoint(with: ["ko", "kr", "kor"])
+                || !c.nameTokens.isDisjoint(with: ["ko", "kr", "kor", "korean"])
+                || c.nameRaw.contains("한국어") || c.nameRaw.contains("韩语") || c.nameRaw.contains("韩文")
+        case "fr", "fre", "fra":
+            return !c.langTokens.isDisjoint(with: ["fr", "fre", "fra"])
+                || !c.nameTokens.isDisjoint(with: ["fr", "fre", "fra", "french", "français"])
+                || c.nameRaw.contains("法语") || c.nameRaw.contains("法文")
+        case "de", "ger", "deu":
+            return !c.langTokens.isDisjoint(with: ["de", "ger", "deu"])
+                || !c.nameTokens.isDisjoint(with: ["de", "ger", "deu", "german", "deutsch"])
+                || c.nameRaw.contains("德语") || c.nameRaw.contains("德文")
+        case "es", "spa":
+            return !c.langTokens.isDisjoint(with: ["es", "spa"])
+                || !c.nameTokens.isDisjoint(with: ["es", "spa", "spanish", "español"])
+                || c.nameRaw.contains("西班牙")
+        case "it", "ita":
+            return !c.langTokens.isDisjoint(with: ["it", "ita"])
+                || !c.nameTokens.isDisjoint(with: ["it", "ita", "italian", "italiano"])
+                || c.nameRaw.contains("意大利")
+        case "pt", "por":
+            return !c.langTokens.isDisjoint(with: ["pt", "por"])
+                || !c.nameTokens.isDisjoint(with: ["pt", "por", "portuguese", "português"])
+                || c.nameRaw.contains("葡萄牙")
+        case "ru", "rus":
+            return !c.langTokens.isDisjoint(with: ["ru", "rus"])
+                || !c.nameTokens.isDisjoint(with: ["ru", "rus", "russian", "русский"])
+                || c.nameRaw.contains("俄语") || c.nameRaw.contains("俄文")
+        case "ar", "ara":
+            return !c.langTokens.isDisjoint(with: ["ar", "ara"])
+                || !c.nameTokens.isDisjoint(with: ["ar", "ara", "arabic", "العربية"])
+                || c.nameRaw.contains("阿拉伯")
+        default:
+            return c.langRaw == code
+                || c.langTokens.contains(code)
+                || c.nameTokens.contains(code)
+                || (code.count >= 4 && c.nameRaw.contains(code))
+        }
+    }
+
+    private static func isBitmapSubtitle(_ info: SubtitleInfo) -> Bool {
+        if let ffmpegTrack = info as? FFmpegAssetTrack, ffmpegTrack.isImageSubtitle {
+            return true
+        }
+        let nameLower = info.name.lowercased()
+        return nameLower.contains("pgs") || nameLower.contains("hdmv") || nameLower.contains("dvd") || nameLower.contains("vobsub")
+    }
+
+    private static func bestRankedCandidate(from matches: [ClassifiedSubtitleCandidate]) -> ClassifiedSubtitleCandidate? {
+        matches.min { lhs, rhs in
+            if lhs.info.isExternal != rhs.info.isExternal {
+                return lhs.info.isExternal && !rhs.info.isExternal
+            }
+            if lhs.info.isEnabled != rhs.info.isEnabled {
+                return lhs.info.isEnabled && !rhs.info.isEnabled
+            }
+            let lhsBitmap = isBitmapSubtitle(lhs.info)
+            let rhsBitmap = isBitmapSubtitle(rhs.info)
+            if lhsBitmap != rhsBitmap {
+                return !lhsBitmap && rhsBitmap
+            }
+            return lhs.index < rhs.index
+        }
+    }
+
+    public static func selectPreferredSubtitleTrack(
+        from infos: [SubtitleInfo],
+        preferredSetting: String = AppSettings.shared.preferredSubtitleLang,
+        systemLanguages: [String] = Locale.preferredLanguages
+    ) -> SubtitleInfo? {
+        guard !infos.isEmpty else { return nil }
+
+        let pref = preferredSetting.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if pref == "off" || pref == "none" || pref == "disabled" {
+            return nil
+        }
+
+        let candidates = infos.enumerated().map { classifySubtitleCandidate(index: $0.offset, info: $0.element) }
+        let normalCandidates = candidates.filter { !$0.isCommentary && !$0.isForced }
+
+        // 1. Respect explicit user language preference list when not in "auto" mode
+        if !pref.isEmpty && pref != "auto" {
+            let prefTokens = pref.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            for pool in [normalCandidates, candidates.filter({ !$0.isCommentary }), candidates] {
+                for token in prefTokens {
+                    let matched = pool.filter { matchesLanguageToken(token, candidate: $0) }
+                    if let best = bestRankedCandidate(from: matched) {
+                        return best.info
+                    }
+                }
+            }
+        }
+
+        // 2. Auto mode / fallback chain:
+        //    System Language (distinguishing Simplified vs Traditional Chinese) -> English (en/eng) -> First non-commentary / non-forced feature track
+        if let primarySys = systemLanguages.first?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !primarySys.isEmpty {
+            if primarySys.hasPrefix("zh") {
+                let prefersTraditional = primarySys.contains("hant")
+                    || primarySys.contains("-tw")
+                    || primarySys.contains("-hk")
+                    || primarySys.contains("-mo")
+                    || primarySys.contains("cht")
+                if prefersTraditional {
+                    if let best = bestRankedCandidate(from: normalCandidates.filter { isExplicitTraditionalChinese($0) }) {
+                        return best.info
+                    }
+                    if let best = bestRankedCandidate(from: normalCandidates.filter { isGenericChinese($0) }) {
+                        return best.info
+                    }
+                    if let best = bestRankedCandidate(from: normalCandidates.filter { isExplicitSimplifiedChinese($0) }) {
+                        return best.info
+                    }
+                } else {
+                    if let best = bestRankedCandidate(from: normalCandidates.filter { isExplicitSimplifiedChinese($0) }) {
+                        return best.info
+                    }
+                    if let best = bestRankedCandidate(from: normalCandidates.filter { isGenericChinese($0) }) {
+                        return best.info
+                    }
+                    if let best = bestRankedCandidate(from: normalCandidates.filter { isExplicitTraditionalChinese($0) }) {
+                        return best.info
+                    }
+                }
+            } else {
+                let baseCode = primarySys.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? primarySys
+                if let best = bestRankedCandidate(from: normalCandidates.filter { matchesLanguageToken(baseCode, candidate: $0) }) {
+                    return best.info
+                }
+            }
+        }
+
+        // Fallback tier 2: English (en / eng)
+        if let bestEnglish = bestRankedCandidate(from: normalCandidates.filter { matchesLanguageToken("en", candidate: $0) }) {
+            return bestEnglish.info
+        }
+
+        // Fallback tier 3: First non-commentary, non-forced feature track
+        if let firstFeature = normalCandidates.first(where: { $0.info.isExternal }) ?? normalCandidates.first {
+            return firstFeature.info
+        }
+
+        // Last resort: non-commentary (forced) or first available track
+        return candidates.first(where: { !$0.isCommentary })?.info ?? candidates.first?.info
     }
 
     public func refreshTracks() {
@@ -946,34 +1293,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
 
         if !subtitleModel.subtitleInfos.isEmpty {
-            // Auto-select subtitle based on user's preferred language if none selected yet AND not explicitly disabled by user
-            if !isSubtitleDisabledByUser && subtitleModel.selectedSubtitleInfo == nil && options.autoSelectEmbedSubtitle {
-                let preferred = AppSettings.shared.preferredSubtitleLang.lowercased()
-                var matched: SubtitleInfo? = nil
-                if preferred != "auto" {
-                    let prefLangs = preferred.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-                    // Priority 1: Match non-commentary tracks with preferred language
-                    matched = subtitleModel.subtitleInfos.first { info in
-                        let lang = ((info as? MediaPlayerTrack)?.languageCode ?? (info as? FFmpegAssetTrack)?.languageCode ?? "").lowercased()
-                        let name = info.name.lowercased()
-                        let isCommentary = name.contains("commentary") || name.contains("导评") || name.contains("评论")
-                        return !isCommentary && prefLangs.contains(where: { p in !p.isEmpty && (lang.contains(p) || name.contains(p)) })
-                    }
-                    // Priority 2: Match any track with preferred language
-                    if matched == nil {
-                        matched = subtitleModel.subtitleInfos.first { info in
-                            let lang = ((info as? MediaPlayerTrack)?.languageCode ?? (info as? FFmpegAssetTrack)?.languageCode ?? "").lowercased()
-                            let name = info.name.lowercased()
-                            return prefLangs.contains(where: { p in !p.isEmpty && (lang.contains(p) || name.contains(p)) })
-                        }
-                    }
-                }
-                if matched == nil {
-                    matched = subtitleModel.subtitleInfos.first(where: { $0.isEnabled })
-                        ?? subtitleModel.subtitleInfos.first(where: { !$0.name.lowercased().contains("commentary") })
-                        ?? subtitleModel.subtitleInfos.first
-                }
-                if let found = matched {
+            // Auto-select (or upgrade when external companion subtitles arrive later) unless the user has manually chosen or disabled subtitles
+            if !isSubtitleDisabledByUser && !hasUserManuallySelectedSubtitle && options.autoSelectEmbedSubtitle {
+                if let found = Self.selectPreferredSubtitleTrack(from: subtitleModel.subtitleInfos),
+                   found !== subtitleModel.selectedSubtitleInfo {
                     subtitleModel.selectedSubtitleInfo = found
                 }
             }
@@ -996,7 +1319,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                     codec = ""
                 }
                 let rawName = subInfo.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                let title = rawName.isEmpty ? "\(L10n.subtitles) #\(idx + 1)" : rawName
+                let fallbackName = (subInfo as? URLSubtitleInfo)?.downloadURL.lastPathComponent ?? "\(L10n.subtitles) #\(idx + 1)"
+                let title = rawName.isEmpty ? fallbackName : rawName
                 return TrackItem(
                     id: idx + 1,
                     type: "sub",
@@ -1036,6 +1360,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             self.subtitleTracks = []
             self.selectedSubtitleTrackId = 0
         }
+        refreshMediaTelemetry()
     }
 
     public func refreshChapters() {
@@ -1051,9 +1376,12 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func applyQualityEnhancement() {
+        let isProActive = SilkProLicenseEngine.shared.isProActive
         playerLayer?.isQualityEnhancementEnabled = isHDREnabled
+        playerLayer?.isQualityEnhanceProEnabled = isHDREnabled && isProActive
         if let renderView = (renderContainer?.metalRenderView ?? (playerLayer?.player.view as? SilkMetalRenderView)) {
             renderView.isQualityEnhancementEnabled = isHDREnabled
+            renderView.isQualityEnhanceProEnabled = isHDREnabled && isProActive
             renderView.renderCurrentFrameImmediately()
         }
     }
@@ -1062,12 +1390,23 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         isHDREnabled.toggle()
         applyQualityEnhancement()
         let valStr = isHDREnabled ? L10n.tr("Enabled", "开启") : L10n.tr("Disabled", "关闭")
-        showOSD(.pictureAdjustment(name: L10n.tr("HDR Remastering", "画质增强"), value: valStr))
+        let featureName = SilkProLicenseEngine.shared.isProActive
+            ? L10n.tr("Quality Enhance Pro", "画质增强 Pro")
+            : L10n.tr("HDR Remastering", "画质增强")
+        showOSD(.pictureAdjustment(name: featureName, value: valStr))
     }
 
     public func setHDREnabled(_ enabled: Bool) {
         isHDREnabled = enabled
         applyQualityEnhancement()
+    }
+
+    public func setSpatialAudioEnabled(_ enabled: Bool) {
+        playerLayer?.isSpatialAudioEnabled = enabled
+    }
+
+    public func setBitstreamPassthroughEnabled(_ enabled: Bool) {
+        playerLayer?.isBitstreamPassthroughEnabled = enabled
     }
 
     public func setAmbientLetterboxEnabled(_ enabled: Bool) {
@@ -1411,10 +1750,35 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         updateTrafficLightsVisibility()
     }
 
+    public func refreshMediaTelemetry() {
+        guard let snap = playerLayer?.mediaTelemetrySnapshot else { return }
+        if snap != mediaTelemetry {
+            mediaTelemetry = snap
+        }
+        if !snap.videoDecoderMode.isEmpty && hwdecCurrent != snap.videoDecoderMode {
+            hwdecCurrent = snap.videoDecoderMode
+        }
+    }
+
     public func toggleInspector() {
         isInspectorVisible.toggle()
         if isInspectorVisible {
             isPlaylistDrawerVisible = false
+            refreshMediaTelemetry()
+        }
+    }
+
+    public func toggleInspectorToStreams() {
+        if !isInspectorVisible {
+            inspectorSection = .streams
+            isInspectorVisible = true
+            isPlaylistDrawerVisible = false
+            refreshMediaTelemetry()
+        } else if inspectorSection != .streams {
+            inspectorSection = .streams
+            refreshMediaTelemetry()
+        } else {
+            isInspectorVisible = false
         }
     }
 
@@ -1603,8 +1967,14 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         stop()
     }
 
+    private func syncLibraryPlaybackSuppression() {
+        let shouldSuppress = (playbackState == .loading || playbackState == .playing)
+        SilkMediaLibraryEngine.shared.setBackgroundScanSuppressed(shouldSuppress, key: librarySuppressionKey)
+    }
+
     public func destroy() {
         stop()
+        SilkMediaLibraryEngine.shared.setBackgroundScanSuppressed(false, key: librarySuppressionKey)
         hudAutoHideTimer?.invalidate()
         osdDismissTimer?.invalidate()
         if let obs = sleepObserver {
@@ -1737,7 +2107,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 self.subtitleModel.addSubtitle(info: info)
             }
         }
-        self.refreshTracks()
     }
 
     // MARK: - SilkPlayerLayerDelegate Callbacks
@@ -1745,15 +2114,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         switch state {
         case .readyToPlay:
             self.isLoaded = true
-            if let path = self.currentFilePath {
-                SilkThumbnailEngine.shared.prepare(for: path)
-            }
-            if let resume = self.pendingResumeTime, resume > 0 {
-                self.pendingResumeTime = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                    self?.seek(to: resume)
-                }
-            }
             let autoPlay = self.shouldAutoPlayOnReady && AppSettings.shared.autoPlayOnLoad
             if autoPlay {
                 self.playbackState = .playing
@@ -1848,6 +2208,13 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if let error = error {
             self.playbackState = .error
             self.statusMessage = error.localizedDescription
+            let nsErr = error as NSError
+            let desc = error.localizedDescription.lowercased()
+            if nsErr.code == Int(ETIMEDOUT) || desc.contains("timeout") || desc.contains("timed out") {
+                SilkUsageAnalytics.shared.reportFault(.demuxTimeout8s)
+            } else {
+                SilkUsageAnalytics.shared.reportFault(.playbackError)
+            }
         } else {
             self.playbackState = .ended
             self.isPlaying = false
@@ -1864,6 +2231,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func player(layer: SilkPlayerLayer, didReceiveSubtitleCue cue: SubtitleCue) {
         self.subtitleModel.appendLiveCue(cue)
+    }
+
+    public func player(layer: SilkPlayerLayer, didClearSubtitlesAt time: TimeInterval) {
+        self.subtitleModel.clearLiveBitmapCues(at: time)
     }
 
     // MARK: - Media Metadata Detection
@@ -1972,8 +2343,12 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let rawCodec = player.dynamicInfo?.metadata["codec"] ?? ""
         self.videoCodec = !rawCodec.isEmpty ? rawCodec : "HEVC / H.264"
         self.hwdecCurrent = "VideoToolbox (Hardware Direct)"
+        refreshMediaTelemetry()
 
         applyContentAspectRatioLock()
-        applyAdaptiveWindowGeometry(animated: true)
+        if !hasAppliedInitialWindowSize {
+            hasAppliedInitialWindowSize = true
+            applyAdaptiveWindowGeometry(animated: false)
+        }
     }
 }
