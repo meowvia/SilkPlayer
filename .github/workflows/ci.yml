@@ -3,8 +3,31 @@ name: CI
 on:
   push:
     branches: [ "main", "release/**" ]
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Package.swift"
+      - "scripts/run_tests.sh"
+      - ".github/workflows/ci.yml"
   pull_request:
     branches: [ "main", "release/**" ]
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Package.swift"
+      - "scripts/run_tests.sh"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS Runner image"
+        required: false
+        default: "macos-latest"
+        type: choice
+        options:
+          - "macos-latest"
+          - "macos-26"
+          - "macos-15"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,8 +35,9 @@ concurrency:
 
 jobs:
   test:
-    name: Test & Build (macOS)
-    runs-on: macos-15
+    name: Test & Build (${{ inputs.runner || 'macos-latest' }})
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 25
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -38,10 +62,12 @@ jobs:
       - name: Diagnostics Report on Failure
         if: failure()
         run: |
-          echo "### CI Test Failure Diagnostics" >> $GITHUB_STEP_SUMMARY
-          echo '```text' >> $GITHUB_STEP_SUMMARY
-          cat test_run.log >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          grep -E "failed|error:|Assertion failed|XCTAssert|failure" test_run.log | head -n 25 | while IFS= read -r line; do
-            echo "::error::${line}"
-          done
+          if [ -f test_run.log ]; then
+            echo "### CI Test Failure Diagnostics" >> $GITHUB_STEP_SUMMARY
+            echo '```text' >> $GITHUB_STEP_SUMMARY
+            cat test_run.log >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            grep -E "failed|error:|Assertion failed|XCTAssert|failure" test_run.log | head -n 25 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
