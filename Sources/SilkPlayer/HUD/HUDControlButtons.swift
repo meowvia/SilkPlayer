@@ -247,7 +247,7 @@ struct HUDSpeedMenuButton: View {
     var body: some View {
         Menu {
             ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                Button(abs(player.speed - rate) < 0.04 ? "✓ \(String(format: "%.2fx", rate))\(rate == 1.0 ? " (" + L10n.speedNormal + ")" : "")" : "\(String(format: "%.2fx", rate))\(rate == 1.0 ? " (" + L10n.speedNormal + ")" : "")") {
+                Button(speedOptionTitle(for: rate)) {
                     player.setSpeed(rate)
                 }
             }
@@ -255,30 +255,17 @@ struct HUDSpeedMenuButton: View {
             Text(speedPillText)
                 .font(.system(size: 11, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundColor(
-                    player.speed != 1.0
-                        ? (isMusicMode ? currentTheme.accentColor : .cyan)
-                        : (isMusicMode ? currentTheme.primaryText : .white.opacity(0.88))
-                )
+                .foregroundColor(pillForegroundColor)
                 .frame(minWidth: 32)
                 .frame(height: 26)
                 .padding(.horizontal, 4)
                 .background(
                     Capsule()
-                        .fill(
-                            isMusicMode
-                                ? (player.speed != 1.0 ? currentTheme.accentColor.opacity(0.18) : (isHovered ? currentTheme.pillSurface : Color.clear))
-                                : Color.white.opacity(isHovered ? 0.14 : (player.speed != 1.0 ? 0.12 : 0.06))
-                        )
+                        .fill(pillBackgroundColor)
                 )
                 .overlay(
                     Capsule()
-                        .strokeBorder(
-                            isMusicMode
-                                ? (player.speed != 1.0 ? currentTheme.accentColor.opacity(0.4) : currentTheme.borderColor)
-                                : (player.speed != 1.0 ? Color.cyan.opacity(0.4) : Color.white.opacity(0.15)),
-                            lineWidth: 0.6
-                        )
+                        .strokeBorder(pillBorderColor, lineWidth: 0.6)
                 )
         }
         .menuStyle(.borderlessButton)
@@ -295,6 +282,36 @@ struct HUDSpeedMenuButton: View {
             horizontalAlignment: .leading
         )
         .help(L10n.tr("Playback Speed: \(String(format: "%.2fx", player.speed)) (Click to choose)", "倍速播放: \(String(format: "%.2fx", player.speed)) (点击选择常规倍速)"))
+    }
+
+    private func speedOptionTitle(for rate: Double) -> String {
+        let prefix = abs(player.speed - rate) < 0.04 ? "✓ " : ""
+        let suffix = rate == 1.0 ? " (\(L10n.speedNormal))" : ""
+        return "\(prefix)\(String(format: "%.2fx", rate))\(suffix)"
+    }
+
+    private var pillForegroundColor: Color {
+        if player.speed != 1.0 {
+            return isMusicMode ? currentTheme.accentColor : .cyan
+        }
+        return isMusicMode ? currentTheme.primaryText : .white.opacity(0.88)
+    }
+
+    private var pillBackgroundColor: Color {
+        if isMusicMode {
+            if player.speed != 1.0 {
+                return currentTheme.accentColor.opacity(0.18)
+            }
+            return isHovered ? currentTheme.pillSurface : Color.clear
+        }
+        return Color.white.opacity(isHovered ? 0.14 : (player.speed != 1.0 ? 0.12 : 0.06))
+    }
+
+    private var pillBorderColor: Color {
+        if isMusicMode {
+            return player.speed != 1.0 ? currentTheme.accentColor.opacity(0.4) : currentTheme.borderColor
+        }
+        return player.speed != 1.0 ? Color.cyan.opacity(0.4) : Color.white.opacity(0.15)
     }
 
     private var speedPillText: String {
