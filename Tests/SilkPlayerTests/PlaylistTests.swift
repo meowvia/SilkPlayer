@@ -2484,6 +2484,10 @@ final class PlaylistRegressionTests: XCTestCase {
         AppSettings.shared.setSubtitleDisabled(false, forPath: testPath)
         XCTAssertFalse(AppSettings.shared.isSubtitleDisabled(forPath: testPath))
 
+        let savedSubPref = AppSettings.shared.preferredSubtitleLang
+        AppSettings.shared.preferredSubtitleLang = "zh-Hans"
+        defer { AppSettings.shared.preferredSubtitleLang = savedSubPref }
+
         player.subtitleModel.subtitleInfos = [trkEng, trkHans]
         player.refreshTracks()
         // Companion external subtitle arriving asynchronously upgrades auto-selection when user hasn't manually picked
