@@ -266,6 +266,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     // MARK: - Power Assertion & Sleep Management
     private var playbackActivity: NSObjectProtocol? = nil
+    internal var hasActivePlaybackAssertion: Bool { playbackActivity != nil }
     private var sleepObserver: NSObjectProtocol? = nil
     private var wakeObserver: NSObjectProtocol? = nil
 
@@ -513,6 +514,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             guard let self = self, let layer = newLayer, self.playerLayer === layer else { return }
             guard success else {
                 self.playbackState = .error
+                self.isPlaying = false
+                self.releasePlaybackActivity()
                 self.statusMessage = "Failed to load media"
                 return
             }
@@ -520,6 +523,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 layer.play()
                 self.isPlaying = true
                 self.playbackState = .playing
+                self.acquirePlaybackActivity()
                 if fadeInOnStart {
                     self.performFadeIn(targetVolume: targetVolume, duration: 0.22)
                 }
@@ -533,6 +537,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 layer.pause()
                 self.isPlaying = false
                 self.playbackState = .paused
+                self.releasePlaybackActivity()
             }
         }
     }
@@ -2123,6 +2128,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 self.isPlaying = false
             }
             self.detectMetadata(for: layer)
+            if autoPlay || self.isPlaying {
+                self.acquirePlaybackActivity()
+            } else {
+                self.releasePlaybackActivity()
+            }
             if let subtitleDataSouce = layer.player.subtitleDataSouce {
                 self.syncEmbeddedSubtitles(from: subtitleDataSouce)
             }
@@ -2143,15 +2153,19 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         case .paused:
             self.playbackState = .paused
             self.isPlaying = false
+            self.releasePlaybackActivity()
         case .playedToTheEnd:
             self.playbackState = .ended
             self.isPlaying = false
+            self.releasePlaybackActivity()
             if !self.hasHandledNaturalEOF {
                 self.hasHandledNaturalEOF = true
                 self.onPlaybackEndedNaturally?()
             }
         case .error:
             self.playbackState = .error
+            self.isPlaying = false
+            self.releasePlaybackActivity()
             self.statusMessage = "Playback error"
         @unknown default:
             break

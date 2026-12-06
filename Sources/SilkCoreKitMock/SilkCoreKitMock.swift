@@ -689,7 +689,8 @@ public final class SilkSubtitleModel: ObservableObject {
                 let sameSize = existing.image?.size == cue.image?.size
                 return sameOrigin && sameSize
             } else {
-                return existing.text == cue.text && existing.position?.verticalAlign == cue.position?.verticalAlign
+                let samePosition = existing.position == nil || cue.position == nil || existing.position?.verticalAlign == cue.position?.verticalAlign
+                return existing.text == cue.text && samePosition
             }
         }
         if !isDuplicate {

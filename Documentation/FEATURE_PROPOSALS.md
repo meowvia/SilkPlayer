@@ -60,6 +60,10 @@
 | 提案 047 | 单个剧集/系列影片导入自动关联同文件夹全集（统一触发） | 规划中（2.4.0） | **2.4.0** |
 | 提案 048 | 官网改版、GitHub README 宣传补齐与搜索引擎（SEO/AI 概览/Logo）优化 | 待官网/文档改版落地 | **后续改版** |
 | 提案 049 | Pro 媒体库待播队列持久化与播放中快速选片入列（开启媒体库时 `+` 仅认媒体库内容） | 暂缓待定（无版本更新时间表） | **待定** |
+| 提案 050 | 底部播控栏图标精简（移除 6 项）、三段式重排、视觉降噪与贴底微调 | 规划中（2.4.0） | **2.4.0** |
+| 提案 051 | 智能九宫格剧照海报截图（含清晰度筛选与媒体规格信息） | 候选待定（2.4.0） | **2.4.0 候选** |
+| 提案 052 | 画质增强 Pro 单一管线重构、免费分屏试看与闭源边界加固 | 规划定稿（2.4.0） | **2.4.0** |
+| 提案 053 | Pro 专属网络串流播放与媒体库「直播 (Live)」IPTV 中心 | 规划定稿（2.5.0） | **2.5.0** |
 
 
 ---
@@ -1613,17 +1617,28 @@
 
 ---
 
-## 提案 050: 底部播控栏视觉降噪与贴底空间预留微调 [2.4.0 规划]
+## 提案 050: 底部播控栏图标精简、视觉降噪与贴底空间预留微调 [2.4.0 规划]
 
 ### 1. 背景与原则
-- 针对用户反馈“底部播控区存在感偏高、希望尽量多留出画面空间”，在保持现有三段式播控功能排布与浅色影片下图标可读性的前提下（不降低播控图标自身对比度），通过轻量化微调降低进度条视觉存在感并减少纵向占用。
-- **排期状态**：已纳入 **2.4.0** 界面打磨规划。
+- 针对“底部播控区控件偏多（约 15–16 个）、存在感偏高、希望尽量多留出画面空间”的评估结论，在保持浅色影片下图标可读性的前提下（不降低播控图标自身对比度），结合交互替代路径对底栏图标做结构化删减与三段式重排，并同步降低进度条视觉存在感、压缩纵向占用。
+- **排期状态**：已纳入 **2.4.0** 界面打磨规划（2026-12-04 确认合并记录）。
 
 ### 2. 调整方案
 1. **进度条降对比度与收窄**：收细进度条轨道高度，适当降低已播进度条色彩饱和度与对比度（悬停与拖拽时保持适度提亮与反馈）。
 2. **滑块圆点改为细竖条**：将进度条上的白色圆点滑块替换为细竖条样式，减少高亮圆点对画面的视觉吸引。
-3. **精简底部 ±5s 跳转按钮**：移除底部播控栏中的“后退 5 秒 / 前进 5 秒”两个按钮，仅保留逐帧步进、上/下一集与播放/暂停核心控制，进一步缩减中央按钮区宽度（方向键 `←`/`→` 快捷跳转继续保留，不影响键盘操作）。
-4. **整体下沉预留画面空间**：保持播控图标清晰度不变，压缩按钮行下方至窗口底边的冗余留白及进度条与按钮行之间的垂直间距，将整套控制区进一步下移贴底，为视频正文与底部字幕预留更多空间。
+3. **精简底栏低频/冗余图标（移除 6 个，保留底层能力）**：
+   - **移除 `后退 5s` / `前进 5s`（2 个）**：继续由键盘方向键 `←` / `→`、触控板双指横滑及进度条点击拖拽承担。
+   - **移除 `退一帧` / `前一帧`（2 个）**：保留底层逐帧能力，改由键盘快捷键/组合键触发。
+   - **移除 `播放模式`（1 个）**：不再常驻底栏，循环/随机/顺序模式收敛至播放列表面板、右键菜单或应用菜单栏。
+   - **移除 `音量`（1 个）**：鼠标滚轮与键盘 `↑` / `↓` 已默认接管应用音量调节（配合 `M` 静音及瞬时 OSD 数值/静音反馈，不放入二级菜单），底栏不再保留常驻音量图标。
+4. **三段式重新布局（收敛为 3 — 3 — 3/4，约 9–10 个控件）**：
+   - **左区（3 个）**：`倍速 (1.0x)`（常态弱化次级色，非 `1.0x` 时高亮提示）· `截图` · `画质增强`。
+   - **中区（3 个）**：`上一集` · `播放/暂停` · `下一集`（彻底聚焦核心走带控制）。
+   - **右区（3–4 个）**：`音轨选择` · `字幕设置` ·（既有设置/列表入口，按现状保留）· `全屏`。
+5. **整体下沉预留画面空间**：保持播控图标清晰度不变，压缩按钮行下方至窗口底边的冗余留白及进度条与按钮行之间的垂直间距，将整套控制区进一步下移贴底，为视频正文与底部字幕预留更多空间。
+6. **配套「进度快进步长」自定义 `±0.1s` 微调（小众精细操控补足）**：
+   - 设置面板保留现有预设选项（默认仍为 `5 秒`），末尾新增 **「自定义...」**，选中后展示数字框与原生 `Stepper`（以 `0.1 秒` 为增减单位，数值范围限制 `[0.1, 60.0]` 并做 1 位小数四舍五入防浮点漂移）；
+   - 当步长 `< 3.0 秒` 时底层自动切换为精确 Seek（Exact Seek）规避关键帧吸附，HUD OSD 同步按需显示一位小数（如 `+0.1s` / `-0.5s`），兼顾底层组合键逐帧能力。
 
 ---
 
@@ -1636,19 +1651,158 @@
 1. **区间采样与清晰度评分**：在当前播放位置 `[t - 2.5s, t + 2.5s]` 范围内分段等距采样多组关键/候选帧，通过亮度均值过滤纯黑/转场帧，并结合拉普拉斯方差（或梯度能量）评估画面锐度，每个时间段选出最清晰不糊的 1 帧，共凑齐 `9` 帧。
 2. **信息排版与导出**：底部或顶部信息栏自动带入影片标题、时长、分辨率、视频编码、动态范围（SDR/HDR/DV）及音频格式等规格元数据，导出为高分辨率单张图片，供收藏或社交分享。
 
+---
 
+## 提案 052: 画质增强 Pro 单一管线重构、免费分屏试看与闭源边界加固 [2.4.0 规划定稿]
 
+> 定稿日期：2026-12-04 | 关联文件：`SilkCoreKit/Shaders/kernel.metal`、`SilkCoreKit/Shaders/compile_shaders.sh`、`SilkCoreKit/build_framework.sh`、`SilkMetalRenderView.swift`、`SilkPlayerEngine.swift`、`SilkPlayerLayer.swift`、`SilkCoreKitMock.swift`、`PlayerCore.swift`、`PlayerHUDView.swift`、`VideoView.swift`
 
+### 1. 背景与核心决策
+1. **双轨合并为单一高感知管线**：废弃原有的「免费基础微弱锐化 + Pro 仅 XDR EDR 提亮」割裂设计（原方案在普通 SDR 显示器上 Pro 与免费版输出逐像素一致）。删除 `isQualityEnhanceProEnabled` 双轨属性，统一收口为单一引擎能力与一键开关，界面及 OSD 统一命名为「画质增强 Pro / Picture Enhance Pro」，不设多档位滑块。
+2. **免费限时分屏试看转化钩子**：免费用户点击底栏图标或按 `H` 触发 **45 秒实时分屏试看**（默认分屏线 `0.5`，支持鼠标拖动对比原画与增强效果）；倒计时结束后平滑回退原画，并弹出 3.5 秒无打扰引导条（不写死金额，点击直达设置页 `initialTab: 3` 关于/Pro 激活页），配合冷却机制防刷；冷却期内再次点击直接打开设置 Pro 激活页。
+3. **原生 HDR / Dolby Vision 策略（方案 A）**：播原生 HDR10 / HLG / DoVi 时，在 `f0` / `f2` / `f4` 仅叠加轻度 Luma CAS 锐化（`casSharpness = 0.45`），严禁修改原生色彩与色调映射；OSD 明确提示「画质增强 Pro · 原生 HDR 细节锐化」。
 
+### 2. 安全与闭源边界（强制要求）
+1. **试看计时与鉴权熔断收敛在闭源 `SilkCoreKit` 内**：
+   - `SilkPlayerEngine` 保留 `SilkProLicenseEngine.shared.isProActive` 强绑定校验，非 Pro 用户严禁从开源壳直接永久放行渲染开关；
+   - 45 秒试看计时器、冷却控制与到点强制关闭渲染均在闭源 `SilkCoreKit` 内部实现（对外暴露 `startQualityEnhancePreview()`、预览状态/剩余秒数/结束回调，并在 `SilkCoreKitMock.swift` 同步接口）；开源壳 `PlayerCore` / `PlayerHUDView` 仅消费状态并绘制分屏对比线、倒计时胶囊与引导条。
+2. **Release 二进制移除 Metal 明文源码回退**：
+   - 修改 `SilkCoreKit/Shaders/compile_shaders.sh` 与 `SilkMetalRenderView.swift`，`kMetalShaderSource` 及 `makeLibrary(source:)` 回退分支仅保留在 `#if DEBUG` 下；Release 构建产物 `SilkCoreKit.xcframework` 仅嵌入预编译 `kernel.metallib` 字节码，防止通过 `strings` 提取着色器源码。
 
+### 3. `kernel.metal` 定稿算法与防坑修正
+1. **屏空间分屏坐标（`V0` / `v0` -> `f3` / HDR 着色器）**：
+   - `V0` 新增 `float screenX;`，在 `v0` 赋值 `out.screenX = fPos.x * 0.5 + 0.5;`，天然锚定视频实际 Aspect-Fit 视口，兼容 `90°/270°` 旋转与翻转；
+   - `u.splitPosition > 0.001 && in.screenX < u.splitPosition` 时走未增强路径（同输出至 `extendedLinearDisplayP3`，保证左右基准色域一致）；
+   - `AmbientLetterbox` 降采样 Pass 固定传入 `splitPosition = 0.0`，防止氛围光晕左右劈裂。
+2. **修复既有渲染 Bug**：
+   - **Bug A（10-bit SDR APL 采样）**：`SilkMetalRenderView.swift` APL 采样按 `is10Bit` 分支以 `UInt16 / 65535.0` 读取 plane 0，替换原无条件 `UInt8` 读取；
+   - **Bug B（Full-Range SDR 矩阵与偏移联动）**：`SilkMetalRenderView.swift` 中 `bt709Matrix` 已内置有限范围 `255/219` 系数；当 `isFullRange == true` 时，`f1` 与 `f3` 须同步切换为 Full-Range BT.709 矩阵及 `(0, -0.5, -0.5)` 偏移，避免亮部裁白。
+3. **`f3` 单 Pass 4 阶段顺序（含 CAS 与 Deband 顺序修正）**：
+   - **阶段 1（AMD FidelityFX CAS 5-tap Luma 锐化 + 暗部低梯度识别）**：默认 `casSharpness = 0.68`，`peak = -1.0 / mix(8.0, 5.0, casSharpness)`，`amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0))`；保留暗部负向抑制 `smoothstep(0.05, 0.20, y)`；同时检测暗部低梯度色带区（`y < 0.28` 且 `±2.0 * texel` 对角 4 邻域最大差值 `< 0.014`），在该区域衰减 CAS 权重并按 `0.35` 权重平滑混合（防止 CAS 重新拉锐 8-bit 色带或放大抖动）；
+   - **阶段 2（Filmic 去灰微对比度 + 肤色保护 Vibrance）**：
+     - 去灰 S 曲线：`L = dot(srgb, float3(0.2126, 0.7152, 0.0722))`，`k = 0.042 * mix(0.55, 1.0, smoothstep(0.08, 0.25, u.apl)) * u.strength`，`L_curved = clamp(L - k * sin(2.0 * M_PI_F * L), 0.0, 1.0)`，按 `L_curved / max(L, 1e-4)` 缩放 RGB；
+     - 肤色保护 Vibrance：`isWarmSkin = smoothstep(0.03, 0.16, srgb.r - srgb.b) * smoothstep(0.0, 0.08, srgb.g - srgb.b) * (1.0 - smoothstep(0.65, 0.90, L_curved))`，`skinVibMask = mix(1.0, 0.15, isWarmSkin)`，`vibGain = 1.0 + 0.18 * (1.0 - sat) * smoothstep(0.05, 0.20, L_curved) * skinVibMask * u.strength`，`srgb = clamp(mix(float3(L_curved), srgb, vibGain), 0.0, 1.0)`；
+     - 在暗部低梯度色带区且进入 `toLinearSRGB` 前的 `srgb` 末尾叠加 `±0.5 / 255.0` 极微弱三角抖动；
+   - **阶段 3（XDR 屏幕 EDR 逆向色调映射，`headroom > 1.05`）**：`highlightWeight = smoothstep(0.38, 1.0, L_curved)`，幂次 `pow(highlightWeight, 1.35)`，保留 `skinMask`、`hardsubMask` 与 `aplFactor`，`edrBoost = 1.0 + (headroom - 1.0) * pow(highlightWeight, 1.35) * skinMask * hardsubMask * aplFactor * 0.90 * u.strength`，乘入 Display P3 线性色后经 `applyDynamicEDRHighlightRollOff(final_color, headroom)` 软肩滚降。
 
+### 4. 分步执行与验证清单
+1. 更新 `kernel.metal` 与 `compile_shaders.sh`（`#if DEBUG` 包裹源码字符串），执行 `compile_shaders.sh`；
+2. 更新 `SilkMetalRenderView.swift`、`SilkPlayerEngine.swift`、`SilkPlayerLayer.swift`，执行 `SilkCoreKit/build_framework.sh` 并同步更新 `SilkPlayer/Packages/SilkCoreKit.xcframework`；
+3. 同步 `SilkCoreKitMock.swift`，更新 `PlayerCore.swift`、`PlayerHUDView.swift` 及 `VideoView.swift`（分屏 Overlay 锚定真实视频视口，并在 `MetalPlayerContainerView` 避让分屏拖拽热区；结束引导条跳转 `initialTab: 3`；保持 `SilkCoreKit_tvos` 只读不动）；
+4. 执行 `swift build` 与 `swift test`（含 `GITHUB_ACTIONS=true` Mock 路径）验证构建与测试通过，随后完成 SDR/XDR/10-bit/Full-Range/HDR 及试看闭环真机验收。
 
+---
 
+## 提案 053: Pro 专属网络串流播放与媒体库「直播 (Live)」IPTV 中心 [2.5.0 规划定稿]
 
+> 定稿日期：2026-12-05 | 关联模块：`SilkCoreKit/Engine`（`SilkDemuxer.swift`、`SilkPlayerEngine.swift`、`SilkPlayerLayer.swift`）、`SilkCoreKit/Pro`（`SilkProLibraryView.swift`、`SilkMediaLibraryEngine.swift`、`SilkProModels.swift` 及新增 Live 服务与视图）、`SilkPlayer`（`PlayerCore.swift`、`PlayerCommands.swift`、`AppShellView.swift`、`PlayerScrubberView.swift`、`SilkUnifiedDrawerView.swift`、`SilkCoreKitMock.swift`）
 
+### 1. 产品定位、商业化边界与合规红线
 
+1. **商业权益铁律（永久 Pro 专属，绝不下放免费版）**：
+   - **免费版（`SilkPlayer`）**：聚焦本地文件高画质硬解播放，**不开放网络串流入口、流媒体直连（含 `Cmd+U`）及 IPTV 相关功能**；后续新增的网络与流媒体特性同样严格限定于 Pro 体系。
+   - **专业版（`SilkPlayer Pro`）**：网络存储（SMB / NFS / WebDAV）、媒体库与**网络串流直连、IPTV「直播 (Live)」中心**统一归属 Pro 专属能力与闭源架构护城河。
+   - **闭源边界隔离**：M3U/TXT 解析、SQLite 直播台账、台标缓存、限流探活测速、直播鉴权门控（`SilkProLicenseEngine.shared.isProActive`）及直播媒体库主界面全部收口在闭源 `SilkCoreKit` 内实现；开源壳 `SilkPlayer` 仅保留菜单入口、播控容器桥接与 `SilkCoreKitMock` 桩接口。
+2. **法律与平台合规边界**：
+   - 应用内、默认数据库、安装包及宣发资产中**零预置任何直播源、示例台表或第三方频道链接**；
+   - 播放器仅作为通用媒体工具解析用户显式导入的合法 M3U/M3U8/TXT 源或单条网络串流，直播首页与源管理弹窗均固定展示中立合规声明。
 
+### 2. 现状基准与待补缺口（基于 2026-12-05 代码审计）
 
+1. **已具备基础**：
+   - `SilkPlayer_LGPL_Build/build_dual_arch_with_dav1d.sh` 已启用 `--enable-network`、`--enable-protocols`（含 `http`、`https` 走 Apple `SecureTransport`、`hls`、`tls`、`rtmp*`、`rtp/srtp`、`tcp/udp`）及 `hls`/`mpegts`/`rtsp`/`rtp`/`live_flv`/`flv`/`concat` 解复用器（注：因未引入 `libxml2`，`dash_demuxer` 未编入，IPTV 首期以 HLS/TS/FLV/RTSP/RTMP 为主）；
+   - `SilkDemuxer.isRemoteOrNetworkPath` 已识别非 `file://` URL 并激活 `SilkPlayerEngine` 远程缓冲策略；`PlayerCore.loadFile(path:)` 已支持 `"://"` 字符串直传。
+2. **必须补齐的三大缺口**：
+   - **网络建连参数过简**：`SilkDemuxer` 当前仅设 `rw_timeout`/`stimeout`/`timeout = 8000000`，缺少 `reconnect`、`reconnect_streamed`、`reconnect_delay_max` 及频道/源级 `user_agent`/`referer`/`headers`；
+   - **直播无时长（`duration <= 0`）逻辑冲突**：`SilkPlayerEngine.startDemuxLoop()` 在 `duration == 0` 断流时会将 `isAudioDone`/`isVideoDone` 立即判为 `true` 并进入 `.ended` 停播；`SilkDemuxer.attemptSilentReconnectUnlocked` 重连后无条件 `seek(to: resumePTS - 0.5)`；`openAsync` 在 `!autoPlay` 时会触发 `showFirstFramePreview()` 并 `seek(to: 0.0)`；`PlayerScrubberView` 将 `0` 渲染为 `00:00` 且未禁用拖拽 `DragGesture`；
+   - **壳层入口封闭**：`PlayerCommands.swift` 缺失「打开网络串流 (`Cmd+U`)」，`AppShellView` / `AppDelegate` / `MediaItem` / `PlaylistManager` 多处强假设 `url.isFileURL`。
+
+### 3. 核心功能设计与系统架构
+
+#### 3.1 播放引擎直播加固（`SilkCoreKit/Engine` + `PlayerCore` + `PlayerScrubberView`）
+1. **直播态精准判定**：
+   - 在 `SilkDemuxer` / `SilkPlayerEngine` 新增 `isLiveStream: Bool` 与 `isSeekable: Bool`，结合 `duration <= 0`、`AVFMT_NOFILE` 及 `pb.pointee.seekable == 0` 综合判定；
+   - 向开源壳暴露只读状态 `isLiveStream`，并同步至 `SilkCoreKitMock.swift`。
+2. **FFmpeg 直播参数与断流自愈**：
+   - 对 `http/https/hls` 等远程流注入 `reconnect=1`、`reconnect_streamed=1`、`reconnect_delay_max=5`，支持传入 `userAgent`、`referer`、`customHeaders`（写入 `AVDictionary`）；
+   - `SilkDemuxer.attemptSilentReconnectUnlocked` 对 `isLiveStream || !isSeekable` **跳过回退 `seek`**，直接清包从新连接边缘续读；
+   - `SilkPlayerEngine.startDemuxLoop()` 在 `isLiveStream == true` 时禁止用 `duration == 0` 判完结，断流优先走可控指数退避重连（上限 3 次，失败后抛出明确网络中断提示与「重新连接 / 切换备用线路」操作，不静默退出）；
+   - `SilkPlayerEngine.openAsync` 看门狗超时支持直播源放宽至 `12s`，切台时立即触发前路 `cancelOpen()`；`!autoPlay` 跳过首帧预览 `seek(0)`；`requestSeek(to:)` 在 `!isSeekable` 时直接忽略。
+3. **直播态 HUD 与原窗口无缝换台（消除黑屏闪烁与串台）**：
+   - `PlayerScrubberView` 在 `isLiveStream == true` 时隐藏进度滑块或切换为不可拖拽轨道，右侧显示 `LIVE` 实心圆点与已连续播放时长（或实时码率），彻底禁用 `DragGesture`、键盘 `←/→` 步进、逐帧步进与滚轮快进；
+   - **尾帧保活交叉淡入（Zero-Black-Flash）**：切台瞬间保留旧频道最后渲染帧（叠轻度暗化遮罩与居中半透明台标/频道名微加载提示），待新流解码出首帧纹理后再执行 `0.18s` 交叉淡入替换，消除“切台黑屏闪一下”的割裂感；
+   - **防连点抢占（120ms Debounce + `cancelOpen()`）**：连续快速切台时对前序未完成的 `SilkDemuxer` 建连立即执行 `cancelOpen()` 并在 `PlayerCore` 维护递增切换代际号（Generation Token），防止旧流异步回调串台出声；
+   - **原窗口尺寸与状态保持**：切台不销毁重建 `NSWindow`，完整保留窗口尺寸、全屏状态、画质增强与音频输出路由；
+   - **Pro 串流入口 (`Cmd+U`)**：`PlayerCommands.swift` 新增「打开网络串流... (`Cmd+U`)」；未激活 Pro 时弹出 Pro 引导，激活 Pro 后支持输入 `http/https/rtsp/rtmp/udp/rtp` URL（及可选 UA/Referer），放行 `AppShellView` / `MediaItem` / `PlaylistItem` 对远程 URL 的承载。
+
+#### 3.2 多源导入、解析与 SQLite 持久化（`SilkCoreKit/Pro`）
+1. **三类导入形态**：
+   - **远程 M3U / M3U8 订阅链接**：配置源名称、订阅 URL、刷新策略（手动 / 每次启动静默更新 / 24 小时自动刷新）、可选全局 `User-Agent` 与 `Referer`；
+   - **本地列表文件导入**：支持 `.m3u`、`.m3u8`、`.txt`（兼容常见 `分组名称,#genre#` 标题行与 `频道名,URL` 逗号分隔格式）；
+   - **单条频道添加**：支持在直播页或 `Cmd+U` 弹窗内将常用单条流保存为自建频道。
+2. **强兼容解析器（`SilkLivePlaylistParser`）**：
+   - 完整提取 `#EXTINF` 属性：`tvg-id`、`tvg-name`、`tvg-logo`、`group-title`、`catchup`（预留字段），并向下兼容解析 `#EXTVLCOPT:http-user-agent=` 与 `#EXTVLCOPT:http-referrer=` 透传给单条线路；
+   - 头部解析 `x-tvg-url` / `url-tvg` 为二期 EPG 预留；
+   - **频道清洗与多线路归并**：去除常见后缀标签（如 `[4K]`、`(1080P)`、`-HD`、全角空格等）提取规范化聚合键 `canonicalKey`，将同名频道的多条流聚合归并为同一频道卡片下的有序线路列表（`线路 1 / 线路 2 / 线路 3`），支持手动切线或主线失败自动顺延备用线；
+   - **分组规范化**：合并同义分组别名（参考并增强 tvOS 端 `canonicalGroupName` 规则），支持用户手动置顶或隐藏指定分组。
+3. **SQLite 持久化表设计（扩展 `SilkMediaLibraryEngine`）**：
+   - `live_sources`：源 ID、名称、类型（`remoteM3U` / `localFile` / `manual`）、URL 或书签、默认 UA/Referer、刷新间隔、上次同步时间、`epgUrl`；
+   - `live_channels`：频道 ID、所属源 ID、`canonicalKey`、显示名、规范化分组、`tvgId`、`tvgLogoUrl`、本地自定义 `customLogoPath`、收藏标记、隐藏标记、排序权重、最近观看时间；
+   - `live_streams`：线路 ID、所属频道 ID、流 URL、线路标签、专用 UA/Referer、最近测速延迟（ms）、探测分辨率（`width x height`）、视频编码、健康状态（`unknown` / `ok` / `timeout` / `failed`）、优先级；
+   - `live_fts`：FTS5 虚拟表，支持频道名与拼音首字母毫秒级检索。
+
+#### 3.3 台标三级管理与缓存体系（`SilkLiveLogoCacheService`）
+1. **L1 远程台标 + 磁盘 LRU 缓存**：异步下载 `tvg-logo` 图像，按 URL SHA-256 哈希落盘至 `Application Support/SilkPlayer/LiveLogoCache/`（默认容量上限 `200MB`、30 天 TTL 淘汰），统一降采样至 `160x160` 缩略图供列表与抽屉复用；对 404/超时台标 URL 记录 24 小时负缓存，避免列表滚动反复无效请求。
+2. **L2 用户手动覆盖**：右键频道提供「自定义本地台标图片」与「重置/隐藏台标」。
+3. **L3 统一兜底徽章**：缺失台标或加载失败时，按分组配色生成等宽字符徽章（取台号或频道首字符），确保列表视觉整洁无破图占位。
+
+#### 3.4 选台与播放中高频操控（`SilkProLiveView` + 播中频道抽屉）
+1. **媒体库「直播 (Live)」主界面**：
+   - 在 `SilkProLibraryView.swift` 的 `SilkLibraryDomain` 枚举新增 `case live`（与 `.video` 影视、`.audio` 音频并列顶部切换胶囊）；
+   - 左侧/顶部分组导航：`全部`、`收藏`、`最近观看` 及清洗后的各频道分组；
+   - 顶部工具栏：即时搜索框、网格卡片 / 紧凑列表双视图切换、「源管理」弹窗入口、「测速探活」控制台；
+   - 频道卡片信息：台标、频道名、分组标签、可用线路数徽标（如 `3 线`）、最近测速绿/黄/红状态点与探测分辨率角标（`1080p` / `4K`）；右键支持收藏、选线起播、测速单台、更换台标、隐藏频道。
+2. **播放中 Apple TV 风格无缝选台（“底部悬浮轨道为主 + 右侧全高抽屉兜底”双层架构）**：
+   - **定位原则（Apple TV 视觉空间感 × macOS 鼠标/触控板直觉）**：不照搬 tvOS 遥控器逐格焦点跳转，而是以 Liquid Glass 悬浮毛玻璃视觉层级呈现，原生适配鼠标悬停微浮起、触控板双指/滚轮横向浏览与单击直达切台；
+   - **Layer A — 极简直播态底栏（常态低存在感）**：贴底保留单行轻量播控——左区 `[LIVE] + 台标 + 频道名 + 线路胶囊`（点击线路胶囊原地弹小气泡切换 `线路 1/2/3`）；中区 `上一台 · 暂停/重连 · 下一台`；右区 `画质增强 · 频道 · 音轨/字幕 · 全屏`；
+   - **Layer B — 底部悬浮频道轨道（Quick Channel Dock，核心交互）**：
+     - **触发方式**：点击底栏「频道」入口、在底部播控区向上轻扫/悬停拉手或按快捷键（如 `C` / `Cmd+Shift+L`）时，从底栏上方以 Spring 动效平滑上浮（高度约占窗口 `18%–22%`，不遮挡画面视觉重心）；
+     - **结构与动效**：顶排为分组切换胶囊（`全部 / 收藏 / 最近 / 规范化分组`）+ 右侧即时搜索图标与「展开完整抽屉」按钮；下方为 `LazyHStack` 横向磨砂玻璃频道卡片流（`~168×96pt`，含清晰台标、频道名、分辨率角标与测速绿/黄/红点）；
+     - **指针交互细节**：打开即自动滚动居中高亮当前台；鼠标悬停卡片轻度浮起（`1.04x`）并显露收藏/选线快捷图标；点击切台后支持连续逛台（指针留在轨道内不自动收起，移出轨道 `1.8s` 后优雅隐退）；当播放窗口宽度 `< 560pt` 时自动收窄为紧凑单行胶囊或提示切换右侧抽屉，防止小窗溢出；
+   - **Layer C — 右侧全高频道抽屉 & 盲切 OSD**：
+     - 轨道右上角点击「展开全部」或通过 `SilkUnifiedDrawerView` 切入完整竖向列表（面向 1000+ 频道的高密度搜索、分组管理与测速查看）；
+     - 快捷键（仅直播态激活，严格避开现有 `↑/↓` 音量调节冲突）：`Shift + ↑` / `Shift + ↓` 或 `[` / `]` 盲切上一台 / 下一台并弹出 2 秒居中/左上角极简台标 OSD，`R` 手动重连当前频道。
+
+#### 3.5 频道并发测速与探活清洗（`SilkLiveHealthCheckService`）
+1. **受控并发与可随时取消**：
+   - 采用全局单任务池，固定 **4–6 路并发上限**，避免打满本地带宽或触发 IPTV 源站并发风控；页面关闭或用户点击停止时通过 `CancellationToken` 即刻释放网络句柄与 FFmpeg 上下文。
+2. **两阶段短超时探测**：
+   - **Stage 1（HTTP 快速初筛）**：针对 `http/https` 源发起 `3.5s` 短超时 `GET`（附带源 UA/Referer，仅读取响应头与前 `4KB` 校验状态码及 `#EXTM3U` 特征后立即中断下载），快速剔除死链与鉴权拒绝；
+   - **Stage 2（FFmpeg 轻量头探测）**：对通过初筛或 RTSP/RTMP/UDP 源，以 `probesize = 256KB`、`max_analyze_duration = 1.5s`、`rw_timeout = 4s` 调用 `avformat_open_input` + `avformat_find_stream_info`，记录首帧连通延迟（ms）、视频宽高与编码格式后立刻关闭释放。
+3. **测速触发与结果治理**：
+   - **禁止导入后自动全量盲扫**，在 UI 显式提供「测速当前分组」与「全量后台测速（带进度条与停止按钮）」；
+   - 测速结果支持「仅显示可用频道」「按延迟低优先重排各台备用线路顺序」「一键隐藏或清理全部失效线路/频道」。
+
+#### 3.6 EPG 电子节目单（2.5.x 二期预留边界）
+- 首期数据结构完整保留 `tvgId` 与 `epgUrl`，暂不实现 XMLTV 下载解析、节目时间轴及回看（catch-up）逻辑，待 2.5.0 直播稳定性验证完成后再行增量叠加。
+
+### 4. 分阶段推进计划（2.5.0 实施路线图）
+
+1. **阶段 M1 — Pro 门控与播放引擎直播加固**（目标：`SilkCoreKit/Engine` + `SilkPlayer` 播控）
+   - 完成 `isLiveStream` / `isSeekable` 判定、FFmpeg 重连及 UA/Referer 参数注入、断流防误判 `.ended` 修复、`PlayerScrubberView` 直播态改造（`LIVE` 标 + 禁拖拽）与 Pro 专属 `Cmd+U` 串流入口；
+   - **阶段验收**：免费版触发 `Cmd+U` 正确弹出 Pro 引导；Pro 版可稳定播放 HLS / HTTP-FLV / RTSP 直播流 30 分钟不断流闪退，拖拽进度条及方向键不产生错误 Seek。
+2. **阶段 M2 — 解析器与 SQLite 直播台账引擎**（目标：`SilkCoreKit/Pro`）
+   - 落地 `SilkLiveModels`、`SilkLivePlaylistParser`（M3U/M3U8/TXT + `#EXTVLCOPT` + 多线路聚合）、`SilkMediaLibraryEngine` 直播 4 表与 FTS5 索引，以及订阅源增删改查与定时刷新；
+   - **阶段验收**：通过自动化单测覆盖畸形 M3U/TXT 容错、UA/Referer 提取、同名多线路聚合及数据库持久化读写。
+3. **阶段 M3 — 媒体库「直播」页与台标缓存体系**（目标：`SilkProLibraryView` + `SilkProLiveView` + `SilkLiveLogoCacheService`）
+   - `SilkLibraryDomain` 扩展 `.live`（形成「影视 / 音频 / 直播」三页签），完成分组切换、拼音搜索、网格/列表视图、台标三级缓存与默认徽章、多线路选择及源管理弹窗；
+   - **阶段验收**：导入 1000+ 频道列表滚动流畅，台标磁盘缓存命中与负缓存生效，缺图统一兜底无破图。
+4. **阶段 M4 — Apple TV 风格播中换台、尾帧防黑屏与并发测速**（目标：`PlayerHUDView` + `SilkUnifiedDrawerView` + `SilkMetalRenderView` + `SilkLiveHealthCheckService`）
+   - 落地底部悬浮横向频道轨道（Quick Channel Dock）、线路原地气泡切换、右侧完整频道抽屉、快捷键盲切 OSD、尾帧保活交叉淡入 + 120ms 防连点串台保护，以及 4–6 路受控并发两阶段测速与失效清理工作流；
+   - **阶段验收**：连续快速切台 20 次无黑屏闪断、无串台出声、无崩溃或句柄泄漏；小窗（`<560pt`）自适应不溢出；并发测速支持中途取消并准确写回延迟与分辨率。
+5. **阶段 M5 — 开源 Mock 同步、闭源合规审计与真机验收**（目标：全库收口）
+   - 同步更新 `SilkCoreKitMock.swift`，执行 `swift build` 与 `swift test`（含 `GITHUB_ACTIONS=true` Mock 路径）全绿验证；
+   - 核查所有 Pro 直播代码与资源严格停留在闭源 `SilkCoreKit`，无任何预置测试源与合规风险后合并构建 `SilkCoreKit.xcframework`。
 
 
 

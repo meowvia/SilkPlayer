@@ -5,6 +5,15 @@ All notable changes to **SilkPlayer** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-12-06
+
+### Changed
+- **端内版本更新限时提示同步**：`UpdateService` 同步接入 2026-12-07 00:00 UTC 前的限时 85 折提示及过期自动回退逻辑。
+
+### Fixed
+- **自动起播防熄屏与状态释放**：修复 `PlayerCore.openAsync` 自动起播路径未启用防熄屏断言导致播放期间黑屏的问题；`detectMetadata(for:)` 识别音视频类型后按 `isAudioOnly` 刷新断言，并在 `.paused`、`.playedToTheEnd`、`.error` 状态下及时释放断言。
+- **MP4/MOV 内嵌 `MOV_TEXT` (`tx3g`) 字幕解析修复**：`SilkDemuxer` 与 `SilkSubtitleModel` 剥离 2 字节大端长度头及末尾修饰 box 消除乱码，修复空包清屏时间截断与离线预提取/实时解码字幕重复显示问题。
+
 ## [2.3.0] - 2026-12-03
 
 ### Added

@@ -136,7 +136,8 @@ public final class UpdateService {
 
     private func present230PromoNoticeIfNeeded() {
         guard !PlayerWindowManager.isRunningTests else { return }
-        guard Self.compareVersions(currentAppVersion, "2.3.0") == .orderedSame else { return }
+        guard Self.compareVersions(currentAppVersion, "2.3.0") == .orderedSame
+            || Self.compareVersions(currentAppVersion, "2.3.1") == .orderedSame else { return }
         guard Date() < Self.promo230DeadlineDate else { return }
         guard !SilkProLicenseEngine.shared.isProActive else { return }
         guard !UserDefaults.standard.bool(forKey: userDefaultsPromo230ShownKey) else { return }
@@ -346,6 +347,23 @@ public final class UpdateService {
             return raw
         }
         let cleanVer = version.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+        if cleanVer == "2.3.1" {
+            if Date() < Self.promo230DeadlineDate {
+                return Self.promo230LocalizedMessage()
+            }
+            return L10n.tr(
+                """
+                What's New in 2.3.1:
+                • Fixed auto-play display sleep prevention and sleep assertion release on EOF/error
+                • Fixed embedded MOV_TEXT (tx3g) subtitle decoding and live cue deduplication
+                """,
+                """
+                2.3.1 更新亮点：
+                • 修复自动起播未启用防熄屏断言及播完/报错后未及时释放的问题
+                • 修复 MP4/MOV 内嵌 MOV_TEXT (tx3g) 字幕解析乱码与实时字幕重复问题
+                """
+            )
+        }
         if cleanVer == "2.3.0" {
             if Date() < Self.promo230DeadlineDate {
                 return Self.promo230LocalizedMessage()
