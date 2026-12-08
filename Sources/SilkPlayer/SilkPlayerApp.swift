@@ -7,6 +7,7 @@ struct SilkPlayerApp: App {
     private var settings = AppSettings.shared
 
     init() {
+        AppSettings.syncProcessAppleLanguages()
         Self.purgeSavedWindowFrameAutosave()
         let args = CommandLine.arguments.dropFirst()
         for arg in args where !arg.hasPrefix("-") {

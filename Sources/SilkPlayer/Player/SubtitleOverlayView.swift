@@ -53,7 +53,8 @@ public struct SubtitleOverlayView: View {
             let originX = videoRect.minX
             let originY = videoRect.minY
 
-            let bitmapParts = subtitleModel.parts.filter { $0.image != nil }
+            let canvasBitmaps = subtitleModel.parts.filter { $0.image != nil && $0.canvasSize != nil }
+            let bitmapParts = subtitleModel.parts.filter { $0.image != nil && $0.canvasSize == nil }
             let resolvedBitmaps = Self.resolveBitmapFrames(
                 bitmapParts: bitmapParts,
                 videoW: rawVideoW,
@@ -74,6 +75,26 @@ public struct SubtitleOverlayView: View {
             let bottomTextParts = textParts.filter { $0.textPosition?.verticalAlign != .top && $0.textPosition?.verticalAlign != .center }
 
             ZStack {
+                // 0. libass ASS/SSA rendered effect subtitles (aligned 1:1 with videoRect)
+                ForEach(canvasBitmaps) { part in
+                    if let image = part.image,
+                       let canvas = part.canvasSize,
+                       canvas.width > 0,
+                       canvas.height > 0 {
+                        let scaleX = renderedW / canvas.width
+                        let scaleY = renderedH / canvas.height
+                        let drawW = image.size.width * scaleX
+                        let drawH = image.size.height * scaleY
+                        let drawX = originX + (part.origin.x * scaleX) + (drawW * 0.5)
+                        let drawY = originY + (part.origin.y * scaleY) + (drawH * 0.5)
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: drawW, height: drawH)
+                            .position(x: drawX, y: drawY)
+                    }
+                }
+
                 // 1. PGS / Bitmap subtitles (spatially positioned by origin with vertical collision avoidance)
                 ForEach(resolvedBitmaps) { item in
                     Image(nsImage: item.image)
@@ -120,7 +141,7 @@ public struct SubtitleOverlayView: View {
                         }
 
                         if !bottomTextParts.isEmpty {
-                            let bottomClearance: CGFloat = player.isHUDVisible ? 126.0 : 26.0
+                            let bottomClearance: CGFloat = player.isHUDVisible ? 92.0 : 26.0
                             let videoBottomMargin = max(0.0, viewH - (originY + renderedH))
                             let effectiveBottomPadding = max(bottomClearance, videoBottomMargin + 18.0)
                             let stableBottom = stabilizedBottomParts(bottomTextParts)
@@ -191,7 +212,7 @@ public struct SubtitleOverlayView: View {
         items.reserveCapacity(bitmapParts.count)
 
         let minTopY = max(originY + 12.0, isFullscreen ? 16.0 : 44.0)
-        let hudFloorY = viewH - (isHUDVisible ? 128.0 : 24.0)
+        let hudFloorY = viewH - (isHUDVisible ? 94.0 : 24.0)
 
         for part in bitmapParts {
             guard let image = part.image else { continue }
@@ -205,7 +226,7 @@ public struct SubtitleOverlayView: View {
                 let fitH = fitW / pgsAspect
                 let videoBottomMargin = max(0.0, viewH - (originY + renderedH))
                 let hudLiftOffset: CGFloat = isHUDVisible
-                    ? min(renderedH * 0.22, max(0.0, 128.0 - videoBottomMargin))
+                    ? min(renderedH * 0.22, max(0.0, 94.0 - videoBottomMargin))
                     : 0.0
                 let centerY = max(originY + fitH * 0.5, originY + (renderedH / 2.0) - hudLiftOffset)
                 let rect = CGRect(
@@ -251,7 +272,7 @@ public struct SubtitleOverlayView: View {
                 let fitScale = min(renderedW / max(1.0, imgW), renderedH / max(1.0, imgH))
                 let subW = min(renderedW * 0.85, imgW * fitScale)
                 let subH = max(1.0, subW * (imgH / max(1.0, imgW)))
-                let case3FloorY = viewH - (isHUDVisible ? 128.0 : 26.0)
+                let case3FloorY = viewH - (isHUDVisible ? 94.0 : 26.0)
                 let minTopCenterY = minTopY + (subH / 2.0)
                 let targetCenterY = max(minTopCenterY, min(originY + renderedH - 18.0, case3FloorY) - (subH / 2.0))
                 let rect = CGRect(

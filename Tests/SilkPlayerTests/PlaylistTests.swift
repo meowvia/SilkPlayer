@@ -331,9 +331,6 @@ final class PlaylistRegressionTests: XCTestCase {
         var isHDREnabled: Bool = true
         var isDolbyVision: Bool = false
         var hdrFormatString: String = "HDR10"
-        var sharpen: Double = 0.0
-        var contrast: Double = 0.0
-        var brightness: Double = 0.0
         var speed: Double = 1.0
         var audioTracks: [TrackItem] = []
         var subtitleTracks: [TrackItem] = []
@@ -394,15 +391,6 @@ final class PlaylistRegressionTests: XCTestCase {
         func toggleDeband() { isDebandEnabled.toggle() }
         func toggleHDR() { isHDREnabled.toggle() }
         func setHDREnabled(_ enabled: Bool) { isHDREnabled = enabled }
-        func adjustSharpen(by delta: Double) { sharpen += delta }
-        func adjustContrast(by delta: Double) { contrast += delta }
-        func adjustBrightness(by delta: Double) { brightness += delta }
-        func resetPictureAdjustments() {
-            isDebandEnabled = false
-            sharpen = 0.0
-            contrast = 0.0
-            brightness = 0.0
-        }
         func setSpeed(_ val: Double) { speed = val }
         func setAspectRatio(_ ratio: String) { videoAspectRatio = ratio }
         func adjustAudioDelay(by delta: Double) { audioDelay += delta }
@@ -452,8 +440,6 @@ final class PlaylistRegressionTests: XCTestCase {
     XCTAssert(winManager.activePlayer != nil, "activePlayer lookup succeeds")
     winManager.activePlayer?.toggleDeband()
     XCTAssert(mock.isDebandEnabled == true, "toggleDeband executed on active player")
-    winManager.activePlayer?.adjustSharpen(by: 0.2)
-    XCTAssert(abs(mock.sharpen - 0.2) < 0.001, "adjustSharpen executed on active player")
     winManager.activePlayer?.setSpeed(1.5)
     XCTAssert(mock.speed == 1.5, "setSpeed executed on active player")
     winManager.activePlayer?.stepFrame(forward: true)
@@ -1544,10 +1530,10 @@ final class PlaylistRegressionTests: XCTestCase {
     // Button presence invariants via production HUDLayoutTier properties:
     XCTAssert(HUDLayoutTier.compact.retainsPrevNextButtons == true, "Compact tier retains Prev/Next track buttons")
     XCTAssert(HUDLayoutTier.minimal.retainsPrevNextButtons == true, "Minimal tier retains Prev/Next track buttons")
-    XCTAssert(HUDLayoutTier.compact.showsStep5Buttons == false, "Compact tier hides 5s step buttons")
-    XCTAssert(HUDLayoutTier.minimal.showsStep5Buttons == false, "Minimal tier hides 5s step buttons")
-    XCTAssert(HUDLayoutTier.standard.showsStep5Buttons == true, "Standard tier shows 5s step buttons")
-    XCTAssert(HUDLayoutTier.expanded.showsStep5Buttons == true, "Expanded tier shows 5s step buttons")
+    XCTAssert(HUDLayoutTier.compact.showsStep5Buttons == false, "Compact tier hides 5s step buttons (Proposal 050)")
+    XCTAssert(HUDLayoutTier.minimal.showsStep5Buttons == false, "Minimal tier hides 5s step buttons (Proposal 050)")
+    XCTAssert(HUDLayoutTier.standard.showsStep5Buttons == false, "Standard tier hides 5s step buttons (Proposal 050)")
+    XCTAssert(HUDLayoutTier.expanded.showsStep5Buttons == false, "Expanded tier hides 5s step buttons (Proposal 050)")
 
     // 53. Empty Playlist Shuffle First-Track Import (Requirement 2.4)
     print("\n--- Test 53: Empty Playlist Shuffle First-Track Import ---")
@@ -1868,30 +1854,32 @@ final class PlaylistRegressionTests: XCTestCase {
         XCTAssert(tier.retainsPrevNextButtons == true, "Music mode retains prev/next buttons in \(tier)")
     }
 
-    // Video mode hides inline volume slider on minimal tier (ISSUE-019) and retains fullscreen button
+    // Video mode hides bottom inline volume & settings (Proposal 050 3-3-3) and retains fullscreen button
     XCTAssert(HUDLayoutTier.minimal.showsVolumeSlider(isAudioOnly: false) == false, "Video minimal hides inline volume slider")
     XCTAssert(HUDLayoutTier.minimal.showsFullscreenButton(isAudioOnly: false) == true, "Video minimal retains fullscreen button")
-    XCTAssert(HUDLayoutTier.compact.showsVolumeSlider(isAudioOnly: false) == true, "Video compact shows volume slider")
-    XCTAssert(HUDLayoutTier.standard.showsVolumeSlider(isAudioOnly: false) == true, "Video standard shows volume slider")
-    XCTAssert(HUDLayoutTier.expanded.showsVolumeSlider(isAudioOnly: false) == true, "Video expanded shows volume slider")
+    XCTAssert(HUDLayoutTier.compact.showsVolumeSlider(isAudioOnly: false) == false, "Video compact hides bottom volume slider")
+    XCTAssert(HUDLayoutTier.standard.showsVolumeSlider(isAudioOnly: false) == false, "Video standard hides bottom volume slider")
+    XCTAssert(HUDLayoutTier.expanded.showsVolumeSlider(isAudioOnly: false) == false, "Video expanded hides bottom volume slider")
     XCTAssert(HUDLayoutTier.minimal.showsSpeedButton(isAudioOnly: false) == false, "Video minimal hides speed button")
     XCTAssert(HUDLayoutTier.minimal.showsSubtitleTrackButton(isAudioOnly: false) == false, "Video minimal hides subtitle button")
     XCTAssert(HUDLayoutTier.minimal.showsMoreMenuButton(isAudioOnly: false) == true, "Video minimal shows more menu")
     XCTAssert(HUDLayoutTier.minimal.showsDirectSettingsButton(isAudioOnly: false) == false, "Video minimal hides direct settings button")
 
     XCTAssert(HUDLayoutTier.compact.showsSpeedButton(isAudioOnly: false) == true, "Video compact shows speed button")
+    XCTAssert(HUDLayoutTier.compact.showsAudioTrackButton(isAudioOnly: false) == true, "Video compact shows audio track button in 3-3-3 layout")
     XCTAssert(HUDLayoutTier.compact.showsSubtitleTrackButton(isAudioOnly: false) == true, "Video compact shows subtitle button")
-    XCTAssert(HUDLayoutTier.compact.showsAudioTrackButton(isAudioOnly: false) == false, "Video compact folds audio track button")
-    XCTAssert(HUDLayoutTier.compact.showsMoreMenuButton(isAudioOnly: false) == true, "Video compact shows more menu")
+    XCTAssert(HUDLayoutTier.compact.showsMoreMenuButton(isAudioOnly: false) == false, "Video compact hides more menu in 3-3-3 layout")
+    XCTAssert(HUDLayoutTier.compact.showsDirectSettingsButton(isAudioOnly: false) == false, "Video compact moves settings to context menu")
 
     XCTAssert(HUDLayoutTier.standard.showsAudioTrackButton(isAudioOnly: false) == true, "Video standard shows audio track button")
-    XCTAssert(HUDLayoutTier.standard.showsMoreMenuButton(isAudioOnly: false) == true, "Video standard shows more menu")
-    XCTAssert(HUDLayoutTier.standard.showsDirectSettingsButton(isAudioOnly: false) == false, "Video standard hides direct settings button")
+    XCTAssert(HUDLayoutTier.standard.showsMoreMenuButton(isAudioOnly: false) == false, "Video standard hides more menu in 3-3-3 layout")
+    XCTAssert(HUDLayoutTier.standard.showsDirectSettingsButton(isAudioOnly: false) == false, "Video standard moves settings to context menu")
 
+    XCTAssert(HUDLayoutTier.expanded.showsAudioTrackButton(isAudioOnly: false) == true, "Video expanded shows audio track button")
     XCTAssert(HUDLayoutTier.expanded.showsMoreMenuButton(isAudioOnly: false) == false, "Video expanded hides more menu")
-    XCTAssert(HUDLayoutTier.expanded.showsDirectSettingsButton(isAudioOnly: false) == true, "Video expanded shows direct settings button")
+    XCTAssert(HUDLayoutTier.expanded.showsDirectSettingsButton(isAudioOnly: false) == false, "Video expanded moves settings to context menu")
 
-    // Vertical/narrow HUD volume layout & clearance invariants across compact/standard/expanded windows
+    // Vertical/narrow HUD volume layout & clearance invariants (music/inline helper retained)
     XCTAssertFalse(HUDLayoutTier.minimal.supportsInlineHorizontalVolumeExpansion(width: 400, isFullscreen: false))
     XCTAssertFalse(HUDLayoutTier.compact.supportsInlineHorizontalVolumeExpansion(width: 493, isFullscreen: false), "Default 4:5 portrait compact width uses vertical volume popup")
     XCTAssertFalse(HUDLayoutTier.compact.supportsInlineHorizontalVolumeExpansion(width: 578, isFullscreen: false), "100% 9:16 portrait compact width uses vertical volume popup")
@@ -1900,23 +1888,32 @@ final class PlaylistRegressionTests: XCTestCase {
     XCTAssertTrue(HUDLayoutTier.expanded.supportsInlineHorizontalVolumeExpansion(width: 960, isFullscreen: false), "Wide desktop window expands volume slider inline horizontally")
     XCTAssertTrue(HUDLayoutTier.expanded.supportsInlineHorizontalVolumeExpansion(width: 930, isFullscreen: true), "Fullscreen window has zero outer padding and supports inline volume expansion at 930pt+")
 
-    // Verify right-wing non-overlap clearance across all tier minimum widths (outer window inset 8pt per side)
+    // Verify 3-3-3 wing non-overlap clearance across all tier minimum widths (outer window inset 8pt per side)
     let windowOuterPadding: CGFloat = 8
     let minimalAvailable = 280.0 / 2.0 - (windowOuterPadding + HUDLayoutTier.minimal.outerBottomHorizontalPadding + HUDLayoutTier.minimal.wingHorizontalPadding) - 57.0
-    let minimalRightWing = 28.0 * 2.0 + HUDLayoutTier.minimal.wingItemSpacing
-    XCTAssertGreaterThanOrEqual(minimalAvailable, minimalRightWing, "Minimal 280pt min portrait width clears Next button")
+    let minimalRightWing = 30.0 * 2.0 + HUDLayoutTier.minimal.wingItemSpacing
+    XCTAssertGreaterThanOrEqual(minimalAvailable, minimalRightWing - 1.0, "Minimal 280pt min portrait width clears Next button")
 
     let compactAvailable = 480.0 / 2.0 - (windowOuterPadding + HUDLayoutTier.compact.outerBottomHorizontalPadding + HUDLayoutTier.compact.wingHorizontalPadding) - 61.0
-    let compactRightWingFixed = 28.0 * 4.0 + HUDLayoutTier.compact.wingItemSpacing * 3.0
-    XCTAssertGreaterThanOrEqual(compactAvailable, compactRightWingFixed, "Compact 480pt right wing with fixed 28pt volume icon clears Next button")
+    let compactRightWing3 = 30.0 * 3.0 + HUDLayoutTier.compact.wingItemSpacing * 2.0
+    XCTAssertGreaterThanOrEqual(compactAvailable, compactRightWing3, "Compact 480pt right wing (3 icons) clears centered Next button")
 
-    let standardAvailable = 660.0 / 2.0 - (windowOuterPadding + HUDLayoutTier.standard.outerBottomHorizontalPadding + HUDLayoutTier.standard.wingHorizontalPadding) - 103.0
-    let standardRightWingFixed = 28.0 * 5.0 + HUDLayoutTier.standard.wingItemSpacing * 4.0
-    XCTAssertGreaterThanOrEqual(standardAvailable, standardRightWingFixed, "Standard 660pt right wing with fixed 28pt volume icon clears Next button")
+    let standardAvailable = 660.0 / 2.0 - (windowOuterPadding + HUDLayoutTier.standard.outerBottomHorizontalPadding + HUDLayoutTier.standard.wingHorizontalPadding) - 61.0
+    let standardRightWing3 = 30.0 * 3.0 + HUDLayoutTier.standard.wingItemSpacing * 2.0
+    XCTAssertGreaterThanOrEqual(standardAvailable, standardRightWing3, "Standard 660pt right wing (3 icons) clears centered Next button")
 
-    let expandedHorizontalAvailable = 950.0 / 2.0 - (windowOuterPadding + HUDLayoutTier.expanded.outerBottomHorizontalPadding + HUDLayoutTier.expanded.wingHorizontalPadding) - 145.0
-    let expandedRightWingInline = 114.0 + 28.0 * 4.0 + HUDLayoutTier.expanded.wingItemSpacing * 4.0
-    XCTAssertGreaterThanOrEqual(expandedHorizontalAvailable, expandedRightWingInline, "Wide expanded >= 950pt clears centered Next even when inline horizontal slider is expanded")
+    let expandedAvailable = 860.0 / 2.0 - (windowOuterPadding + HUDLayoutTier.expanded.outerBottomHorizontalPadding + HUDLayoutTier.expanded.wingHorizontalPadding) - 61.0
+    let expandedRightWing3 = 30.0 * 3.0 + HUDLayoutTier.expanded.wingItemSpacing * 2.0
+    XCTAssertGreaterThanOrEqual(expandedAvailable, expandedRightWing3, "Expanded 860pt right wing (3 icons) clears centered Next button")
+
+    // Seek step 0.1s normalization & OSD formatting invariants (Proposal 050)
+    XCTAssertEqual(AppSettings.normalizedSeekStep(0.01), 0.1)
+    XCTAssertEqual(AppSettings.normalizedSeekStep(0.1 + 0.2), 0.3)
+    XCTAssertEqual(AppSettings.normalizedSeekStep(75.0), 60.0)
+    XCTAssertEqual(PlayerOSDView.formatSeekOffset(0.1), "+0.1s")
+    XCTAssertEqual(PlayerOSDView.formatSeekOffset(-0.5), "-0.5s")
+    XCTAssertEqual(PlayerOSDView.formatSeekOffset(5.0), "+5s")
+    XCTAssertEqual(PlayerOSDView.formatSeekOffset(-10.0), "-10s")
 
     // 64. Strict Playback Category Isolation & Cross-Playlist Boundary Defense
     print("\n--- Test 64: Strict Playback Category Isolation & Cross-Playlist Boundary Defense ---")

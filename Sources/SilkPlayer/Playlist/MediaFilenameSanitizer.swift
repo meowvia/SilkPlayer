@@ -307,7 +307,7 @@ public enum MediaFilenameSanitizer: Sendable {
         return str
     }
 
-    // MARK: - Level 5: Semantic Natural Batch Sorting
+    // MARK: - Level 5: Semantic Natural Batch Sorting & Series Association
     public struct EpisodeInfo: Equatable, Sendable {
         public let season: Int?
         public let episode: Int?
@@ -316,6 +316,150 @@ public enum MediaFilenameSanitizer: Sendable {
             self.season = season
             self.episode = episode
         }
+    }
+
+    /// Normalized series identity and episode coordinates extracted from a video filename.
+    public struct SeriesEpisodeSignature: Equatable, Sendable {
+        public let seriesKey: String
+        public let season: Int?
+        public let episode: Int
+        public let isExplicitMarker: Bool
+
+        public init(seriesKey: String, season: Int?, episode: Int, isExplicitMarker: Bool) {
+            self.seriesKey = seriesKey
+            self.season = season
+            self.episode = episode
+            self.isExplicitMarker = isExplicitMarker
+        }
+    }
+
+    private static let explicitSeasonEpisodeRegex: NSRegularExpression = {
+        let pattern = #"(?i)(?:^|[\s._\-\[\(【]|(?<=[\u4e00-\u9fff]))s(\d{1,2})[._\s-]?e(\d{1,3})(?=[\s._\-\]\)】vV]|$|[^\da-zA-Z])"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let explicitEpisodeKeywordRegex: NSRegularExpression = {
+        let pattern = #"(?i)(?:^|[\s._\-\[\(【]|(?<=[\u4e00-\u9fff]))(?:episode|ep|e)[._\s]?(\d{1,3})(?=[\s._\-\]\)】vV]|$|[^\da-zA-Z])"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let explicitChineseEpisodeRegex: NSRegularExpression = {
+        let pattern = #"第\s*(\d{1,3})\s*[集话話期]"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let explicitHyphenEpisodeRegex: NSRegularExpression = {
+        let pattern = #"(?:^|\s+)-\s+(\d{1,3})(?=\s+(?:-|\[|\(|【)|$)"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let screenRecordingKeywordRegex: NSRegularExpression = {
+        let pattern = #"(?i)(?:\bscreen\s*recording\b|\bscreen\s*capture\b|\bscreenshot\b|屏幕录制|屏幕录像|录屏|截屏)"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let dateOrTimestampRegex: NSRegularExpression = {
+        let pattern = #"(?:(?:19|20)\d{2}[-_./](?:0?[1-9]|1[0-2])[-_./](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-_./](?:0?[1-9]|1[0-2])[-_./](?:19|20)\d{2}|(?:^|[^\d])(?:[01]\d|2[0-3])[._-][0-5]\d[._-][0-5]\d(?:[^\d]|$)|(?:^|[^\d])(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[^\d]|$))"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let cameraPrefixRegex: NSRegularExpression = {
+        let pattern = #"(?i)^(?:IMG|VID|MOV|DSC|DCIM|PXL|DJI|GOPR|MVI|C\d{4})[_-]"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let trailingSeriesNumberRegex: NSRegularExpression = {
+        let pattern = #"(?i)^(.+?)(?:(?:[\s._\-]+(?:part|pt|vol|disc|cd)[._\s-]*)|[\s._\-]+|(?<=[\u4e00-\u9fff]))(\d{1,3})$"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static func cleanSeriesTitleFragment(_ text: String) -> String {
+        var cleaned = stripNoise(from: text)
+        cleaned = cleaned.replacingOccurrences(of: ".", with: " ")
+        cleaned = cleaned.replacingOccurrences(of: "_", with: " ")
+        let words = cleaned.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        cleaned = words.joined(separator: " ")
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " -_:;,./|·•—~～[]【】()"))
+        return cleaned.lowercased()
+    }
+
+    /// Extracts normalized series title key and episode numbers from a filename or path,
+    /// rejecting screen-recording timestamps, date codes, and generic camera filenames.
+    public static func extractSeriesEpisodeSignature(from fileNameOrPath: String) -> SeriesEpisodeSignature? {
+        let lastComponent = URL(fileURLWithPath: fileNameOrPath).lastPathComponent
+        let nsComponent = lastComponent as NSString
+        let ext = nsComponent.pathExtension
+        let baseName: String
+        if !ext.isEmpty && MediaFileClassifier.classify(url: URL(fileURLWithPath: lastComponent)) != .unsupported {
+            baseName = nsComponent.deletingPathExtension
+        } else {
+            baseName = lastComponent
+        }
+
+        let trimmed = baseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let ns = trimmed as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+
+        func makeExplicitSignature(matchRange: NSRange, season: Int?, episode: Int) -> SeriesEpisodeSignature {
+            let preRaw = ns.substring(to: matchRange.location)
+            let postRaw = ns.substring(from: matchRange.location + matchRange.length)
+            let preKey = cleanSeriesTitleFragment(preRaw)
+            let seriesKey = preKey.isEmpty ? cleanSeriesTitleFragment(postRaw) : preKey
+            return SeriesEpisodeSignature(seriesKey: seriesKey, season: season, episode: episode, isExplicitMarker: true)
+        }
+
+        // Tier 1: Explicit season/episode markers
+        if let match = explicitSeasonEpisodeRegex.firstMatch(in: trimmed, range: fullRange),
+           let season = Int(ns.substring(with: match.range(at: 1))),
+           let ep = Int(ns.substring(with: match.range(at: 2))) {
+            return makeExplicitSignature(matchRange: match.range, season: season, episode: ep)
+        }
+
+        if let match = explicitChineseEpisodeRegex.firstMatch(in: trimmed, range: fullRange),
+           let ep = Int(ns.substring(with: match.range(at: 1))) {
+            return makeExplicitSignature(matchRange: match.range, season: nil, episode: ep)
+        }
+
+        if let match = explicitEpisodeKeywordRegex.firstMatch(in: trimmed, range: fullRange),
+           let ep = Int(ns.substring(with: match.range(at: 1))) {
+            return makeExplicitSignature(matchRange: match.range, season: nil, episode: ep)
+        }
+
+        if let match = bracketEpisodeRegex.firstMatch(in: trimmed, range: fullRange),
+           let ep = Int(ns.substring(with: match.range(at: 1))),
+           ![264, 265, 480, 720].contains(ep) {
+            return makeExplicitSignature(matchRange: match.range, season: nil, episode: ep)
+        }
+
+        if let match = explicitHyphenEpisodeRegex.firstMatch(in: trimmed, range: fullRange),
+           let ep = Int(ns.substring(with: match.range(at: 1))) {
+            return makeExplicitSignature(matchRange: match.range, season: nil, episode: ep)
+        }
+
+        // Tier 2: Series sequential numbering (exclude dates, timestamps, screen recordings, camera dumps)
+        if screenRecordingKeywordRegex.firstMatch(in: trimmed, range: fullRange) != nil
+            || dateOrTimestampRegex.firstMatch(in: trimmed, range: fullRange) != nil
+            || cameraPrefixRegex.firstMatch(in: trimmed, range: fullRange) != nil {
+            return nil
+        }
+
+        let noiseStripped = stripNoise(from: trimmed)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -_:;,./|·•—~～"))
+        guard !noiseStripped.isEmpty else { return nil }
+
+        let nsStripped = noiseStripped as NSString
+        let strippedRange = NSRange(location: 0, length: nsStripped.length)
+        if let match = trailingSeriesNumberRegex.firstMatch(in: noiseStripped, range: strippedRange),
+           let ep = Int(nsStripped.substring(with: match.range(at: 2))) {
+            let prefixRaw = nsStripped.substring(with: match.range(at: 1))
+            let seriesKey = cleanSeriesTitleFragment(prefixRaw)
+            guard !seriesKey.isEmpty else { return nil }
+            return SeriesEpisodeSignature(seriesKey: seriesKey, season: nil, episode: ep, isExplicitMarker: false)
+        }
+
+        return nil
     }
 
     /// Extracts integer season and episode indices for semantic numerical comparison.
@@ -380,6 +524,25 @@ public enum MediaFilenameSanitizer: Sendable {
     public static func compareNaturalOrder(path1: String, path2: String) -> Bool {
         let file1 = URL(fileURLWithPath: path1).lastPathComponent
         let file2 = URL(fileURLWithPath: path2).lastPathComponent
+
+        if let sig1 = extractSeriesEpisodeSignature(from: file1),
+           let sig2 = extractSeriesEpisodeSignature(from: file2) {
+            if sig1.seriesKey != sig2.seriesKey {
+                let keyComp = sig1.seriesKey.localizedStandardCompare(sig2.seriesKey)
+                if keyComp != .orderedSame {
+                    return keyComp == .orderedAscending
+                }
+            }
+            let s1 = sig1.season ?? 1
+            let s2 = sig2.season ?? 1
+            if s1 != s2 {
+                return s1 < s2
+            }
+            if sig1.episode != sig2.episode {
+                return sig1.episode < sig2.episode
+            }
+            return file1.localizedStandardCompare(file2) == .orderedAscending
+        }
 
         let prefix1 = extractSeriesPrefix(from: file1)
         let prefix2 = extractSeriesPrefix(from: file2)

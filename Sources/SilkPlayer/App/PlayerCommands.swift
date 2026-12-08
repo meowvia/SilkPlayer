@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import SilkCoreKit
 
 /// Centralized macOS Menu Bar Commands architecture for SilkPlayer.
 /// Fully conforms to macOS Human Interface Guidelines (Apple HIG) with standard
@@ -168,6 +169,17 @@ public struct PlayerCommands: Commands {
 
             Divider()
 
+            Menu(L10n.tr("Playback Mode", "播放模式")) {
+                let activePlaylist = windowManager.activeSession()?.playlist ?? PlaylistManager.shared
+                ForEach(PlaybackMode.allCases, id: \.rawValue) { mode in
+                    Button(mode.title + (activePlaylist.playbackMode == mode ? " ✓" : "")) {
+                        activePlaylist.setPlaybackMode(mode)
+                    }
+                }
+            }
+
+            Divider()
+
             Button(L10n.tr("Stop Playback", "停止播放")) {
                 windowManager.closePlaybackOrReturnToEmpty()
             }
@@ -294,10 +306,19 @@ public struct PlayerCommands: Commands {
             .keyboardShortcut("f", modifiers: [.command])
             .disabled(activePlayer?.isAudioOnly == true)
 
-            Button(L10n.tr("Capture Screenshot", "截取画面")) {
+            Button(L10n.tr("Single Frame", "单帧截图")) {
                 activePlayer?.takeScreenshot()
             }
             .keyboardShortcut("s", modifiers: [.command])
+            .disabled(!isLoaded || activePlayer?.isAudioOnly == true)
+
+            Button(L10n.tr(
+                AppSettings.shared.hasPosterAccess(isProActive: SilkProLicenseEngine.shared.isProActive) ? "Poster Grid" : "Poster Grid (PRO)",
+                AppSettings.shared.hasPosterAccess(isProActive: SilkProLicenseEngine.shared.isProActive) ? "海报截图" : "海报截图 (PRO)"
+            )) {
+                activePlayer?.takePosterScreenshot()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .shift])
             .disabled(!isLoaded || activePlayer?.isAudioOnly == true)
 
             Divider()

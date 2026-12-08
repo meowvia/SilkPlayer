@@ -33,13 +33,18 @@
 | ISSUE-023 | 多声道（DTS-ES 6.1 等）无损 LPCM 输出在立体声物理设备下引起 DAC 削顶爆音 | 纯音频与多声道播放 / SilkCoreKit (SilkAudioEngine) | High | 已修复 (1.7.0/2.0.0) | 2.0.0-pro |
 | ISSUE-024 | AV1 10-bit 编码格式视频播放黑屏有声音且时间轴停滞缺陷 | 解码与主时钟同步 / SilkCoreKit (SilkVideoDecoder & SilkPlayerEngine) | Critical | 已修复 (2.0.1) | 2.0.0 |
 | ISSUE-025 | 冷启动版本更新提示在播放视频时弹窗打扰观影缺陷 | 版本更新与窗口交互 / SilkPlayer (UpdateService & AppShellView) | Medium | 已修复 (2.0.1) | 2.0.0 |
-| ISSUE-026 | SMB 影片隔夜长暂停并多次进出 Dock 后恢复播放黑屏有声与卡顿缺陷 | 解复用、硬解会话与渲染遮挡 / SilkCoreKit (SilkDemuxer, SilkVideoDecoder, SilkMetalRenderView) | Medium | 2.3.0 已合入 `SilkStabilityDiagnostics` (`stability.log`) 与自动重连修复，2026-12-01 隔夜睡眠唤醒实测通过定稿 | 2.2.0 |
+| ISSUE-026 | SMB 影片隔夜长暂停并多次进出 Dock 后恢复播放黑屏有声与卡顿缺陷 | 解复用、硬解会话与渲染遮挡 / SilkCoreKit (SilkDemuxer, SilkVideoDecoder, SilkMetalRenderView) | Medium | 已修复并定稿核销 (2.3.0)：合入 `SilkStabilityDiagnostics` (`stability.log`) 与自动重连修复，2026-12-01 实测通过，2026-12-07 确认无复现核销 | 2.2.0 |
 | ISSUE-027 | 特定重叠时间轴字幕与未识别顶部标签导致底部字幕两行交替跳动 | 字幕解析与堆叠布局 / SilkCoreKit (SilkSubtitleModel) & SilkPlayer (SubtitleOverlayView) | Low | 2.3.0 已合入 `stabilizedBottomParts` 底部锚定与 ASS 位置解析（待特定双语样本实测） | 2.2.0 |
 | ISSUE-028 | 用户反馈 2.1.1 打开视频崩溃 (已回传 Crash Report) 及文本字幕默认行距偏大、底部位置偏高 | 解码启动与字幕排版 / SilkCoreKit & SilkPlayer (PlayerWindowRootView, SubtitleOverlayView) | Medium | 2.3.0 已异步化 `PlayerWindowRootView` 状态初始化并收紧字幕默认行距/底边距，双窗口与启动打开用户实测通过 | 2.1.1 / 2.2.0 |
 | ISSUE-029 | 双窗口模式空闲态无法拉起第二窗口与快速关窗竞态隐患 | 窗口生命周期 / SilkPlayer (AppShellView, PlayerWindowManager) | Medium | 已修复 (2.3.0)：改为按 `maxConcurrentWindows` (2) 前置与挂载守卫，允许空闲态 `Cmd+N` 拉起第二窗口 | 2.2.0 |
-| ISSUE-030 | 外挂字幕自动发现、匹配规则、日韩编码与 HUD 交互优化 | 字幕系统 / SilkCoreKit (SilkSubtitleModel) & SilkPlayer (PlayerHUDView) | Low | 2.3.0 已完成核心项（`Subs/<片名>/`、WebDAV 探测、日韩编码、后台解析及 HUD 菜单）；`smb://` 直连外挂字幕探测与 HUD 连续微调交互留入 2.4.0 | 2.2.0 |
+| ISSUE-030 | 外挂字幕自动发现、匹配规则、日韩编码与 HUD 交互优化 | 字幕系统 / SilkCoreKit (SilkSubtitleModel) & SilkPlayer (PlayerHUDView) | Low | 已修复 (2.3.0 落核心项；2.4.0 补齐 `smb://` 挂载点映射探测与 HUD 连续微调 Popover 销项) | 2.2.0 |
 | ISSUE-031 | 媒体库影片详情页 (`SilkMediaDetailView`) 拉伸缩放窗口不自适应 | 媒体库详情页 / SilkCoreKit (SilkMediaDetailView) | Low | 已修复 (2.3.0)：单双列断点调至 980pt、无推荐最大宽放宽至 1280pt 并动态传入列宽 | 2.2.0 |
 | ISSUE-032 | 窗口播放时「媒体属性」浮窗 (`SilkMediaInspectorView`) 未自适应内容与窗口尺寸 | 媒体属性浮窗 / SilkPlayer (SilkUnifiedDrawerView) | Low | 已修复 (2.3.0)：重构为三档响应式宽度与 `ViewThatFits` 自适应内容高度 | 2.2.0 |
+| ISSUE-033 | HDR 识别与渲染路由下游未统一对齐 `SilkColorArbitration`（5 项缺陷） | 色彩仲裁、渲染路由、UI 元数据与媒体库 / SilkCoreKit & SilkPlayer | High | 已修复并收口 (2.4.0)：完成 HDR-01~05 及二次复核 5 项边界加固，双轨单测全绿并完成 2.4.0 打包校验 | 2.4.0 |
+| ISSUE-034 | 顶栏 `topBar` 左侧规格胶囊与居中片名胶囊在长 HDR 标签下发生横向重叠遮挡 | 视频 HUD 顶栏 / SilkPlayer (PlayerHUDView) | Medium | 已修复并收口 (2.4.0)：已落地 `HUDTopBarLayoutEngine` 防碰撞求解，双轨单测全绿并完成 2.4.0 打包校验 | 2.4.0 |
+| ISSUE-035 | 系统语言与应用内语言设置不一致时顶部菜单栏双向混杂中英文 | 菜单栏与本地化 / SilkPlayer (SilkPlayerApp, AppSettings, PlayerCommands, L10n) | Medium | 已修复并收口 (2.4.0)：已同步 `AppleLanguages`、接入 `SilkMainMenuLocalizer` 与双向 `Locale` 回退，双轨单测全绿并完成 2.4.0 打包校验 | 2.4.0 |
+| ISSUE-036 | 全屏转场与 Metal 并发状态锁定/几何竞态加固（`FS-01` / `FS-02` / `FS-03`） | 播放窗口转场与 Metal 渲染 / SilkPlayer & SilkCoreKit | Medium | 已实施并收口 (2.4.0，不写入发布说明)：已同步重编 `SilkCoreKit.xcframework`、双轨单测全绿并完成 2.4.0 打包校验 | 2.4.0 |
+| ISSUE-037 | 媒体库详情页大海报右边缘虚化、亮色主题发灰/雾化、双色 ClearLogo 融底及全屏对齐优化 | 媒体库详情页 UI / SilkCoreKit (SilkMediaDetailView) | Medium | 已实施并收口 (2.4.0，不写入发布说明)：已完成三向遮罩、双阈值 Logo 保护、简介内嵌并移除文件名与全屏对齐，双轨单测全绿并完成 2.4.0 打包校验 | 2.4.0 |
 
 ---
 
@@ -956,6 +961,10 @@ public enum WindowPresentationState: Equatable {
   - `SilkVideoDecoder` 硬解报错码与缓冲区水位快照。
 - **第二步（根据埋点实锤根治）**：针对性落地 SMB 句柄失效自动重连与 Seek 续接、VideoToolbox 失效自动重建及 Dock 还原强制复位重绘。
 
+### 4. 落地与定稿核销记录
+- **落地版本**：`2.3.0`（已合入 `SilkStabilityDiagnostics` / `stability.log` 诊断埋点、断流自动重连、VideoToolbox 失效降级/重建及渲染遮挡状态复位）。
+- **核销状态（2026-12-07 定稿核销）**：`2026-12-01` 隔夜睡眠唤醒实测通过；截至 `2026-12-07` 未再发现复现，已定稿核销（后续若再出现新异常现象再另行建单反馈）。
+
 ---
 
 ## ISSUE-027: 特定重叠时间轴字幕与未识别顶部标签导致底部字幕两行交替跳动
@@ -1015,9 +1024,9 @@ public enum WindowPresentationState: Equatable {
   - [SilkSubtitleModel.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkSubtitleModel.swift#L615-L647) 已改为 `Task.detached` 后台异步解析，支持 `Subs/<片名>/` 嵌套目录匹配、WebDAV `PROPFIND` 远程目录字幕探测，并补齐 `shiftJISRaw`、`eucJPRaw`、`iso2022JPRaw`、`eucKRRaw` 日韩编码回退；
   - [PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L931-L933) `openSubtitleDialog()` 已覆盖 `srt / ass / ssa / vtt / sub / smi / lrc`；
   - [PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift#L776-L805) 已将字幕时间轴延迟（`subtitleDelay`）与字号缩放（`subtitleScale`）接入 HUD 字幕菜单。
-- **2.4.0 待补齐**：
-  - 为不经系统挂载的纯 `smb://` 直连 URL 补齐同目录外挂字幕探测；
-  - 评估将 HUD 字幕延迟与字号菜单升级为支持连续微调的独立交互（Popover / 步进滑块）。
+- **2.4.0 已补齐销项**：
+  - [SilkSubtitleModel.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkSubtitleModel.swift) 新增 `resolveMountedVolumeURL(forSMBURL:mountedVolumes:)`，支持将 `smb://host/share/...` 映射回已挂载 `/Volumes/...` 本地卷并自动扫描同目录及 `Subs/<片名>/` 外挂字幕；
+  - [HUDControlButtons.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/HUD/HUDControlButtons.swift) 与 [PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift) 新增 `HUDSubtitlePopoverButton`，支持不关闭浮窗连续步进调整字幕延迟（`±0.1s` / `±0.5s` / 重置）、字号滑块及音轨/字幕轨道切换，并与 `PlayerCore.isSubtitlePopoverVisible` 联动防 HUD 自动隐藏。
 
 ---
 
@@ -1054,3 +1063,131 @@ public enum WindowPresentationState: Equatable {
 
 ### 2. 修复落地方案（2.3.0 已修复）
 - [SilkUnifiedDrawerView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkUnifiedDrawerView.swift#L520-L661) 已重构为基于 `availableSize` 的三档响应式布局（`full` / `focused` / `minimal`），宽度由 `inspectorWidth` 动态收敛，高度改用 `ViewThatFits(in: .vertical)` 紧凑贴合内容，仅在超出 `maxScrollableContentHeight` 时开启纵向滚动。
+
+---
+
+## ISSUE-033: HDR 识别与渲染路由下游未统一对齐 SilkColorArbitration
+
+### 1. 核实来源与总体结论（2026-12-06）
+- 对照第三方审核报告 [SilkPlayer_HDR识别与路由_代码审核与优化报告.md](file:///Users/seoigor/Desktop/画质对比/SilkPlayer_HDR识别与路由_代码审核与优化报告.md) 逐项核查源码后确认：**报告指出的 `HDR-01` 至 `HDR-05` 共 5 项缺陷全部属实**，并补充发现 3 处下游连带细节。
+- 核心根因：[SilkColorArbitration.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkColorArbitration.swift#L65-L195) 本身的 `resolve(...)` 仲裁逻辑完整且正确，但下游引擎、UI 元数据检测、解码首帧、远端 SEI 探测与媒体库刮削未统一复用其结果作为单一信源。
+
+### 2. 逐项源码核实清单
+
+1. **[P0] `HDR-01`：`SilkPlayerEngine` 3 处重算 `isHDR10` 覆盖 DV Profile 8.2 的 SDR 仲裁**
+   - 核实位置：[SilkPlayerEngine.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerEngine.swift#L628)（`open(url:)`）、[L745](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerEngine.swift#L745)（`openAsync(url:...)`）、[L1511](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerEngine.swift#L1511)（`selectTrack(.video)`）。
+   - 缺陷事实：3 处均使用 `(doviProf == 7 || (doviProf == 8 && !hlg) || (demuxer.isHDR10 && !hlg))`，导致 `SilkColorArbitration` 已判为 `.sdr`（`isHDR10 = false`）的 DV Profile 8.2 与未知 Profile 8 子类被强制置为 `renderView.isHDR10 = true`，误走 [SilkMetalRenderView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkMetalRenderView.swift#L1020) 的 `hdr10PipelineState`（PQ 着色器），同时使 `isSDREnhanceActive`（[L1013](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkMetalRenderView.swift#L1013)）失效。
+   - 拟修复：3 处统一改为直接读取 `demuxer.isHDR10`。
+
+2. **[P0] `HDR-02`：`SilkMediaTrack` 缺失 `isHDR10` 导致 `PlayerCore.detectMetadata` 将纯 HDR10 误判为 SDR**
+   - 核实位置：[SilkPlayerLayer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerLayer.swift#L73-L127)、[SilkCoreKitMock.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkCoreKitMock/SilkCoreKitMock.swift#L391-L442)、[SilkDemuxer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkDemuxer.swift#L251-L270)、[PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L2614-L2663)。
+   - 缺陷事实：`SilkMediaTrack` 无 `isHDR10` 属性，且 `SilkDemuxer.open(url:)` 构造视频轨时未传 `isHDR10` 且 `formatDescription` 恒为 `nil`。纯标准 HDR10（非 DV、非 HDR10+）在 `detectMetadata(for:)` 中必然落入 `else` 分支被标为 `"SDR (BT.709)"`（`isHDRContent = false`），连带影响 HUD 徽章（[PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift#L417-L421)）、媒体属性抽屉（[SilkUnifiedDrawerView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkUnifiedDrawerView.swift#L779-L784)）、九宫格海报元数据（[PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L1877-L1878)）以及画质增强 OSD 文案（[PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L1441-L1447) 漏掉“原生 HDR 细节锐化”）。此外 `formatDescription` 兜底分支仅凭 `ColorPrimaries == ITU_R_2020` 判断 HDR10，未核对传递函数。
+   - 核实补充：
+     - `PlayerCore.detectMetadata(for:)`（[L2622-L2630](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L2622-L2630)）在 `dovi.dv_profile == 8` 时仅凭 `dv_compatibility_id == 2` 才判 SDR；若遇 `dv_compatibility_id == 0` 但原色为 BT.709 的伪 Profile 8（仲裁器已判为 8.2 SDR），UI 仍会误标为 `Dolby Vision Profile 8.1 (HDR10)`。建议 `SilkMediaTrack` 同步透传 `isHDR10` 与 `dynamicRangeBadge`（直接源自 `SilkColorRoutingResult.osdBadge`）。
+     - `SilkDemuxer.open(url:)` 仅对首条视频轨赋值色彩字段，且 `detectMetadata(for:)` 取 `tracks(mediaType: .video).first` 而非 `isEnabled` 激活轨，需一并按轨仲裁并选激活轨。
+
+3. **[P1] `HDR-03`：缺少解码首帧 `AVFrame.color_trc` 兜底二次仲裁**
+   - 核实位置：[SilkVideoDecoder.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkVideoDecoder.swift#L429-L485)（全文对 `color_trc` 读取为 0 处）。
+   - 缺陷事实：目前仅 `SilkDemuxer.applyVideoStreamMetadata` 在容器层读取 `par.color_trc`。对于容器头为 `AVCOL_TRC_UNSPECIFIED`、仅在码流 VUI/SPS 含 PQ/HLG 信息的片源，会按 SDR 渲染。
+   - 核实补充：仅普通 Metal 解码路径经过 `SilkVideoDecoder`（容器未标 HDR 时最初也正处于 Metal 路径）。走 VideoToolbox 硬解（`AV_PIX_FMT_VIDEOTOOLBOX`）时，少数码流在 `AVFrame.color_trc` 上仍可能保持 `UNSPECIFIED`，而真实传递函数/原色/矩阵已由 VideoToolbox 回填至 `CVPixelBuffer` 色彩附件（`kCVImageBufferTransferFunctionKey`、`kCVImageBufferColorPrimariesKey`、`kCVImageBufferYCbCrMatrixKey`）；软解路径则依赖 `AVFrame.color_trc`。因此首帧二次仲裁应**同时检查 `AVFrame` 色彩字段与 `CVPixelBuffer` 色彩附件**（仅在容器 `color_trc == UNSPECIFIED` 时触发），并通过 `SilkPlayerEngineDelegate` 回调通知 `PlayerCore` 刷新 `detectMetadata()` 与 Telemetry，避免渲染升级但 UI 徽章滞后。
+
+4. **[P1] `HDR-04`：远端（SMB / NAS）SEI 级 HDR10+ 运行时提权为死路径**
+   - 核实位置：[SilkDemuxer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkDemuxer.swift#L805-L812)、[SilkPlayerEngine.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerEngine.swift#L3255-L3258)、[SilkDynamicVisionPackager.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkDynamicVisionPackager.swift#L126-L130)。
+   - 缺陷事实：远端源在起播探测阶段因 `!self.isRemoteSource` 跳过 SEI 探测；若 HDR10+ 信息位于 HEVC `ITUT_T35` SEI 中，起播时 `demuxer.isHDR10Plus == false`，`resolvePassthroughMode` 返回 `.none`，播放走普通 Metal 解码循环（[SilkPlayerEngine.swift L2705-L2714](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerEngine.swift#L2705-L2714)），永远不会进入 `packageAndEnqueuePassthroughPacket`（[L3255](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkPlayerEngine.swift#L3255)），致使该提权分支成为死路径。
+   - 核实补充：`SilkDemuxer.promoteHDR10PlusIfDetected()`（[L679-L683](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkDemuxer.swift#L679-L683)）目前只修改自身属性而未更新 `mediaTracks` 中对应视频轨的 `isHDR10Plus`（当前为 `let`）及触发 UI 刷新；此外应尽量在 `showFirstFramePreview()` 及前 8 个视频包早期完成探测，避免起播后二次 `reconfigureDynamicVisionPipeline()` 触发 `requestSeek` 造成音画跳闪。
+
+5. **[P1] `HDR-05`：媒体库 `probeStreamHeaders` 绕过统一仲裁且缺少细粒度格式区分**
+   - 核实位置：[SilkMediaLibraryEngine.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaLibraryEngine.swift#L3832-L3849)、[SilkProModels.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkProModels.swift#L220-L221)、[SilkMediaDetailView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L490-L494)、[SilkProLibraryView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkProLibraryView.swift#L2334-L2337)。
+   - 缺陷事实：`probeStreamHeaders(path:)` 见 `AV_PKT_DATA_DOVI_CONF` 即直接置 `isDolbyVision = true, isHDR = true`，未解析 `dv_profile` / `dv_bl_signal_compatibility_id` 且未调用 `SilkColorArbitration.resolve`（伪造 BT.709 DV P5 与 DV P8.2 均会误标）；`ProbedMediaSpecs` 与 `media_items` 仅有 `is_hdr` / `is_dolby_vision` 两个布尔位，`SilkMediaDetailView` 只要 `isHDR == true` 就硬编码展示 `"HDR10"`（无法区分 `HLG`、`HDR10`、`HDR10+`）。
+   - 拟修复：抽离 `AV_PKT_DATA_DOVI_CONF` 解析 helper 并接入 `SilkColorArbitration.resolve`，按需扩展 `hdr_format_tag` 字段并同步详情页与列表视图展示。
+
+### 3. 修复落地与回归验证状态（2026-12-08 已收口）
+- **状态**：已修复并收口归档（`2.4.0`）。2026-12-07 实机播放 `HDR10 (BT.2020)` 片源色彩与徽章显示正常，`2.4.0` 通用镜像打包及依赖/签名校验通过。
+- **核心改动**：
+  - `HDR-01`：`SilkPlayerEngine` 中 `open(url:)`、`openAsync`、`selectTrack(.video)` 3 处统一直接透传 `demuxer.isHDR10`，移除 `doviProf == 8 && !hlg` 误判。
+  - `HDR-02`：`SilkMediaTrack` / `MediaPlayerTrack` 与 `SilkDemuxer` 按轨透传 `isHDR10` 与 `dynamicRangeBadge`；`PlayerCore.resolveColorMetadata(for:)` 优先识别激活轨与传递函数，禁止单凭 `ColorPrimaries == BT.2020` 猜测 HDR10；`selectTrack(.video)` 同步触发 `engineDidUpdateVideoColorMetadata()`。
+  - `HDR-03`：`SilkVideoDecoder` 首帧同时提取 `AVFrame` 色彩字段与 `CVPixelBuffer` 色彩附件，`SilkDemuxer.refineUnspecifiedTransferFromFirstFrame(...)` 对容器 `AVCOL_TRC_UNSPECIFIED` 流执行一次重仲裁；`startVideoRenderLoop()` 首帧命中时先同步更新 `SilkMetalRenderView` 管线状态（`CATransaction` 无动画提交）再渲染首帧，消除自动起播第 1 帧闪灰竞态。
+  - `HDR-04`：`SilkPlayerEngine` 在 `showFirstFramePreview()`（`demuxQueue` 内先关闭解码器后再异步切换直通层）与 `startVideoRenderLoop()` 前 8 个视频包内完成远端 SEI 级 HDR10+ 探测与提权；`reconfigureDynamicVisionPipeline()` 新增 `newMode != prevMode` 守卫，关闭硬件直通或直通回退时不触发多余 `videoDecoder` 重建与远端 Seek。
+  - `HDR-05`：`SilkMediaLibraryEngine.probeStreamHeaders` 接入 `SilkDemuxer.parseDoviConfig` 与 `SilkColorArbitration.resolve`，数据库表 `media_items` 扩展 `hdr_format_tag`；`SilkMediaLibraryEngine.needsSpecEnrichment(for:force:)` 覆盖存量 `isHDR || isDolbyVision` 且 `hdrFormatTag` 为空的旧库记录回填。
+- **回归验证**：重建双架构 `SilkCoreKit.xcframework`（`arm64` + `x86_64`）并同步至 `SilkPlayer/Packages`，执行 `Scripts/run_tests.sh`（本地二进制框架与模拟 CI Mock 双轨）全部通过。
+
+---
+
+## ISSUE-034: 顶栏 `topBar` 左侧规格胶囊与居中片名胶囊横向重叠遮挡
+
+### 1. 缺陷现象（2026-12-07 实机截图复现）
+- 窗口模式下播放带长动态范围标签的视频（如 `HDR10 (BT.2020)` + `4K UHD` + `AV1` + `METAL`）且片名较长时，左上角规格徽章栏向右延伸越过窗口中线，与居中显示的片名胶囊发生重叠（`4K` 胶囊被片名胶囊左缘压住一半，`AV1` / `METAL` 被完全遮挡）。
+
+### 2. 源码根因定位
+- [PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift#L262-L355) 中 `topBar(tier:isHUDActive:)` 使用 `ZStack(alignment: .center)` 将居中片名胶囊直接叠在底层 `HStack` 之上，缺少横向碰撞避让约束；
+- `ISSUE-033` 修复后，左侧增加了完整的 `HDR10 (BT.2020)`（或 `Dolby Vision Profile ...`）胶囊，叠加窗口模式下 `.padding(.leading, 70)`，标准窗口宽度（`>= 860pt` 命中 `.expanded` 档位）下左侧 `specBadgesRow` 占用宽度进入中线区域，直接与居中 `Text(sanitized.headerTitle)` 胶囊碰撞。
+
+### 3. 修复落地与验证状态（2026-12-08 已收口）
+- 已在 [PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift) 引入 `HUDTopBarLayoutEngine` 与 `HUDTopBarLayout` 替换原 `ZStack` 叠层布局，按优先级收敛次级胶囊并约束居中片名宽度避免碰撞；
+- [Issue034And035Tests.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Tests/SilkPlayerTests/Issue034And035Tests.swift) 与全量 `Scripts/run_tests.sh` 双轨通过，已完成 `2.4.0` 通用镜像打包并归档收口。
+
+---
+
+## ISSUE-035: 系统语言与应用内语言设置不一致时顶部菜单栏双向混杂中英文
+
+### 1. 核实结论与缺陷现象（2026-12-07 源码查实）
+- **双向均存在中英文混杂**：
+  1. **系统英文 + SilkPlayer 中文**：顶部菜单栏左侧功能区中，AppKit/SwiftUI 托管的菜单标题与标准系统项保持英文（如 `SilkPlayer` 应用菜单下的 `Services` / `Hide SilkPlayer` / `Hide Others` / `Show All` / `Quit SilkPlayer`，`File` 顶层标题，`Edit` / `View` 菜单，`Window` 顶层标题与 `Minimize` / `Zoom` / `Bring All to Front` 等系统项，`Help` 顶层标题与 `Search` 搜索框），而由 `L10n` 注入的自定义菜单与菜单项显示中文（如 `设置...`、`新建窗口`、`打开文件...`、`关闭窗口`、`播放`、`音频`、`字幕`、`视频`、`媒体属性`、`播放列表`、`置顶浮动`、`键盘快捷键速查表...`、`关于 SilkPlayer`）。
+  2. **系统中文 + SilkPlayer 英文（反之亦然）**：上述两部分语言位置互换——系统托管的顶层菜单名与标准系统项显示中文（如 `文件`、`编辑`、`窗口`、`帮助`、应用菜单下的 `服务`/`隐藏`/`退出`，窗口菜单下的 `最小化`/`缩放`/`前置全部窗口` 等），而 `L10n` 控制的 `Playback`/`Audio`/`Subtitle`/`Video` 与注入子项显示英文（`Settings...`、`New Window`、`Open File...`、`Media Properties`、`Playlist`、`Float on Top` 等）。
+  3. **运行期切换语言不同步**：在设置中切换 `appLanguage` 后，顶部菜单栏不会同步完整切换。
+
+### 2. 源码根因定位
+1. **`AppleLanguages` 未与应用内 `appLanguage` 同步**：
+   - [AppSettings.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/AppSettings.swift#L184-L190) 与 [L10n.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Shared/L10n.swift#L33-L41) 仅通过 `UserDefaults` 的 `"appLanguage"` 键控制自定义 `L10n.tr(...)` 字符串，[SilkPlayerApp.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/SilkPlayerApp.swift#L9-L40) 与 [AppDelegate.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/AppDelegate.swift#L51-L79) 未在进程早期及切换时同步 `"AppleLanguages"`，导致 AppKit 按操作系统默认语言加载系统菜单、文件选择面板与系统托管菜单项。
+2. **`PlayerCommands` 菜单组混合注入系统宿主菜单且缺少运行期刷新联动**：
+   - [PlayerCommands.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/PlayerCommands.swift#L27-L61) 与 [L396-L440](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/PlayerCommands.swift#L396-L440) 通过 `CommandGroup(replacing: .appSettings)`、`CommandGroup(replacing: .newItem)`、`CommandGroup(before: .windowList)`、`CommandGroup(replacing: .help)` 向系统原生菜单注入 `L10n` 子项，但顶层菜单标题（`File`、`Window`、`Help`）及同菜单内其余系统项仍由 AppKit 依据 `AppleLanguages` 渲染。
+   - [AppSettings.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/AppSettings.swift#L184-L190) 的 `appLanguage.didSet` 未调用 `PlayerWindowManager.shared.syncCommandState()`，未触发 [PlayerCommands.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/PlayerCommands.swift#L25) 的 `commandSyncToken` 刷新；且 AppKit 已挂载的 `NSApp.mainMenu` 顶层标题与系统菜单项也不会因 `L10n` 变更而自动重新翻译。
+3. **辅助语种名称回退依赖 `Locale.current`**：
+   - [SilkLanguageHelper.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Shared/SilkLanguageHelper.swift#L52)（及 `SilkCoreKit` 同名实现）在静态映射未命中时回退调用 `Locale.current.localizedString(forLanguageCode:)`，随系统语言而非 `appLanguage` 输出。
+
+### 3. 修复落地与验证状态（2026-12-08 已收口）
+1. 已在 [SilkPlayerApp.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/SilkPlayerApp.swift)、[AppSettings.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/AppSettings.swift)、[AppDelegate.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/AppDelegate.swift) 接入进程早期 `AppleLanguages` 同步与 `appLanguage.didSet` 刷新联动；
+2. 已新增 [SilkMainMenuLocalizer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/SilkMainMenuLocalizer.swift) 双向对齐顶层宿主菜单与 AppKit 标准菜单项；
+3. 已同步对齐 `SilkPlayer` 与 `SilkCoreKit` 两处 `SilkLanguageHelper.localizedLanguageName(for:)` 未知语种 `Locale` 回退并重建 `SilkCoreKit.xcframework`；
+4. `Scripts/run_tests.sh`（含 `Issue034And035Tests`）双轨全绿，已完成 `2.4.0` 通用镜像打包并归档收口。
+
+---
+
+## ISSUE-036: 全屏转场与 Metal 并发状态锁定/几何竞态加固（`FS-01` / `FS-02` / `FS-03`）
+
+> 注：本项属 `2.4.0` 周期内针对播放窗口全屏转场稳定性的临时工程加固，按约定**不写入 `RELEASE_NOTES_2.4.0.md`**，在此独立建档留痕。
+
+### 1. 问题点与改动清单（2026-12-07）
+1. **`FS-01` 全屏转场锁定时序收敛**：
+   - 位置：[PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift#L2038-L2050) `toggleFullscreen()`。
+   - 改动：移除 `0.8s` 无条件强制复位，保留 `0.18s` 的 `!delegateTransitioning` 防呆释放，转场解锁对齐 `PlayerWindowDelegate` 真实生命周期回调，避免系统全屏动画未完成时提前解锁引发二次重入。
+2. **`FS-02` 转场期 Metal Drawable 尺寸冻结与退出补刷**：
+   - 位置：[SilkMetalRenderView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkMetalRenderView.swift#L734-L756) `updateMetalGeometry()`、[PlayerWindowManager.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/PlayerWindowManager.swift#L1227-L1242) `endFullscreenTransition`。
+   - 改动：在 `isFullscreenTransitioning` 期间冻结 `metalLayer.drawableSize` 改写，避免转场抖动期频繁重建交换链纹理；并在 `endFullscreenTransition` 补充播放态 `applyRenderViewLayout()` 刷新，确保最终视口几何一致。
+3. **`FS-03` 窗口双击事件异步出栈**：
+   - 位置：[VideoView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/VideoView.swift#L150-L169) `setupWindowDoubleClickMonitorIfNeeded()`。
+   - 改动：将双击触发的 `toggleFullscreen()`、`toggleMaximize(window:)` 与 `handleDoubleClickAction()` 移至 `DispatchQueue.main.async` 异步出栈执行，避免在 AppKit `NSEvent` 本地监视器回调栈内直接触发布局与窗口样式变更。
+
+### 2. 验证与部署状态（2026-12-08 已收口）
+- 已执行 `SilkCoreKit/build_framework.sh` 重编双架构 `SilkCoreKit.xcframework` 并同步至 `SilkPlayer/Packages`，`Scripts/run_tests.sh` 双轨测试全绿，已完成 `2.4.0` 通用镜像打包并归档收口（本项不写入 `RELEASE_NOTES_2.4.0.md`）。
+
+---
+
+## ISSUE-037: 媒体库详情页大海报融合、多主题适配与响应式布局优化
+
+> 注：本项属 `2.4.0` 周期内针对 `SilkMediaDetailView` 的临时 UI 整改方案（原评估方案位于 `/Users/seoigor/Desktop/Gemini专用/02_UI与产品设计方案/SilkPlayer_媒体库详情页大海报与多主题适配_评估与优化方案.md`），按约定**不写入 `RELEASE_NOTES_2.4.0.md`**，在此独立建档留痕。
+
+### 1. 现象与根因
+1. **亮色主题顶部发脏、底部泛白雾**：`heroBackdropSection` 顶部遮罩对亮色主题仍叠加黑色渐隐，且底部融合过早起雾（`0.18` 起雾、`0.52` 达 `48%`），削弱了 `暖白`/`青瓷` 主题下大海报通透感。
+2. **超宽/全屏右侧海报虚化边与中段空洞**：`SilkDetailHeroArtworkView` 的 `preserveIntegrity` 分支在 `0.92 → 1.0` 对右边缘做了 `.clear` 淡出，且 `heroHeight` 上限锁死在 `680pt`，超宽屏下画面中段易留空。
+3. **信息架构与控件一致性缺口**：剧情简介置于演职员下方且未限宽；ClearLogo 仅靠单均值亮度判断导致双色 Logo 在暗色下局部融底；技术参数胶囊在亮色下过艳、进度条底轨硬编码暗色；原生全屏下返回按钮仍保留 `78pt` 交通灯左偏移；电影详情页 ClearLogo 下方保留了冗余原始文件名。
+
+### 2. 改动清单（2026-12-07）
+- 定位文件：[SilkMediaDetailView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift)
+1. **分主题三向遮罩与返回按钮材质**：亮色主题弃用顶部黑遮罩，改为 `theme.solidBackgroundBase`（`0.55 → 0`，高 `76pt`）并延后底部起雾（`0.54` 后起雾），收紧左侧遮罩半径；[SilkDetailBackButton](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1318-L1354) 改用 `.ultraThinMaterial` + 轻量底色与 `theme.borderColor` 描边。
+2. **ClearLogo 双阈值对比度保护**：[foregroundLuminanceStats](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1664-L1705) 升级为 `32×32` 采样与暗/亮像素占比（`< 0.22` / `> 0.78`，阈值 `22%`）双检测，[SilkDetailClearLogoTitleView](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1801-L1904) 分别施加双层浅色柔光或深炭投影，双色高跨度 Logo 叠加自适应椭圆柔光托底。
+3. **信息架构重组与控件主题统一**：合并「导演 · 年份 · 时长/集数 · 评分」摘要行；移除电影详情页标题下方原始文件名（剧集保留季集与单集标题）；将剧情简介内嵌至大海报左侧信息区（窄窗 2 行 / 其余 3 行，[SilkDetailTextHelper](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1481-L1504) 精确测算截断并支持「展开全部 / 收起简介」），移除下方独立超长简介区；接入 [SilkDetailFlowLayout](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1433-L1479) 自动折行，统一亮/暗主题规格胶囊与播放进度底轨（含剧集卡片进度条）。
+4. **右边缘全出血与四档响应式/全屏感知**：[SilkDetailHeroArtworkView](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1715-L1799) 取消右侧 `.clear` 淡出并放宽超宽横向占比至 `min(W * 0.72, H * aspect * 1.28)`；新增 [SilkDetailLayoutMetrics](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1358-L1431) 四档断点（最高 `heroHeight = 740pt`）及 [SilkDetailWindowFullscreenObserver](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift#L1506-L1559)，原生全屏下返回按钮自动与内容左边距齐平。
+
+### 3. 验证与部署状态（2026-12-08 已收口）
+- 已重编双架构 `SilkCoreKit.xcframework` 并同步至 `SilkPlayer/Packages`，`Scripts/run_tests.sh` 双轨全绿，已完成 `2.4.0` 通用镜像打包并归档收口（本项不写入 `RELEASE_NOTES_2.4.0.md`）。

@@ -5,6 +5,24 @@ All notable changes to **SilkPlayer** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-08
+
+### Added
+- **特效字幕引擎与内嵌字体栈 (提案 054)**：升级底层依赖至 FFmpeg `n8.1.4` (LGPL) 并集成 `libass 0.17.5`、`freetype 2.15.0`、`harfbuzz 15.2.0` 与 `fribidi 1.0.18`（`@rpath` 动态隔离），支持 ASS/SSA 特效排版、动画及视频内嵌字体（`AVMEDIA_TYPE_ATTACHMENT`）自动加载；同步扩展 `SilkSubtitleModel` 支持 `smb://` 挂载卷本地映射自动探测外挂字幕，并在 HUD 新增连续微调 Popover。
+- **M 系列 Mac 原生 AV1 硬件加速与动态视界增强 (提案 045)**：基于 FFmpeg 8.1.4 启用 M3/M4+ 原生 AV1 VideoToolbox 硬解，并强化杜比视界与高规格 HDR 片源的动态范围探测及播放管线。
+- **Pro 专属海报截图 (提案 051)**：新增一键生成智能九宫格剧照海报截图，自动筛选清晰帧并附带影片规格信息。
+- **单集导入自动关联全集 (提案 047)**：打开单个剧集或系列影片时自动识别并导入同文件夹下的同系列全部剧集。
+
+### Changed
+- **画质增强 Pro 单一管线重构 (提案 052)**：全面重构并升级 Pro 画质增强管线，提升画面清晰度、细节表现与整体通透感，兼顾自然肤色还原与纯白硬字幕保护。
+- **Pro 媒体库详情页视觉与布局升级**：新增影片大海报、ClearLogo 艺术标题与演职员肖像列表展示。
+- **底部播控栏布局整改与精简 (提案 050)**：清理冗余低频按钮、重新划分三段式功能分区并微调贴底边距。
+
+### Fixed
+- **HDR 识别与渲染路由对齐 (ISSUE-033)**：统一 `SilkColorArbitration` 单一信源，修复 `SilkPlayerEngine` 覆写 `isHDR10`、`SilkMediaTrack` 缺失动态范围标记、首帧 `AVCOL_TRC_UNSPECIFIED` 兜底二次仲裁、远端 SEI 级 HDR10+ 探测与媒体库 `probeStreamHeaders` 绕过仲裁等 5 项缺陷。
+- **顶栏标签防碰撞布局 (ISSUE-034)**：引入 `HUDTopBarLayoutEngine` 替换原 `ZStack` 叠层布局，解决长动态范围标签与居中片名胶囊横向重叠遮挡问题。
+- **顶部菜单栏多语一致性 (ISSUE-035)**：进程早期及运行期同步 `AppleLanguages`，新增 `SilkMainMenuLocalizer` 并统一 `SilkLanguageHelper` 回退逻辑，解决系统语言与应用内语言不一致时的中英文混杂问题。
+
 ## [2.3.1] - 2026-12-06
 
 ### Changed

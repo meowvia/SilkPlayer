@@ -194,7 +194,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public var isActiveSubtitleBitmapBased: Bool {
         guard hasActiveSoftSubtitleTrack else { return false }
-        if subtitleModel.parts.contains(where: { $0.image != nil }) {
+        if subtitleModel.parts.contains(where: { $0.image != nil && $0.canvasSize == nil }) {
             return true
         }
         if let active = subtitleTracks.first(where: { $0.id == selectedSubtitleTrackId }) {
@@ -211,9 +211,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     @Published public var isHDREnabled: Bool = false
     @Published public var isDolbyVision: Bool = false
     @Published public var hdrFormatString: String = ""
-    @Published public var sharpen: Double = 0.0
-    @Published public var contrast: Double = 0.0
-    @Published public var brightness: Double = 0.0
+    @Published public var enhanceTrialRemainingSeconds: Int? = nil
+    @Published public var isEnhanceTrialCountdownVisible: Bool = false
+    @Published public var isEnhanceTrialUpsellVisible: Bool = false
+    @Published public var shouldHideFormatBadgesForEnhanceTrial: Bool = false
     @Published public var speed: Double = 1.0
 
     // MARK: - Delays & Scales
@@ -221,11 +222,18 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     @Published public var subtitleDelay: Double = 0.0 {
         didSet {
             subtitleModel.subtitleDelay = subtitleDelay
+            subtitleModel.updateActiveSubtitles()
         }
     }
-    @Published public var subtitleScale: Double = 1.0
+    @Published public var subtitleScale: Double = 1.0 {
+        didSet {
+            subtitleModel.subtitleScale = subtitleScale
+            subtitleModel.updateActiveSubtitles()
+        }
+    }
     @Published public var isFastForwarding2x: Bool = false
     @Published public var isVolumeHUDVisible: Bool = false
+    @Published public var isSubtitlePopoverVisible: Bool = false
     private var volumeHideTask: Task<Void, Never>? = nil
 
     // MARK: - Window & Environment
@@ -248,6 +256,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     weak var renderContainer: MetalPlayerContainerView?
     private var hudAutoHideTimer: Timer?
     private var osdDismissTimer: Timer?
+    private var enhanceUpsellDismissTask: Task<Void, Never>? = nil
+    private var enhanceBadgeRestoreTask: Task<Void, Never>? = nil
     private var pre2xSpeed: Double = 1.0
     private var hasHandledNaturalEOF: Bool = false
     private var shouldAutoPlayOnReady: Bool = true
@@ -325,6 +335,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             self.volume = 100.0
         }
         self.subtitleScale = settings.defaultSubtitleScale
+        self.subtitleModel.subtitleScale = settings.defaultSubtitleScale
         setupOptions()
         setupSleepObservation()
         subtitleModel.onExternalSubtitlesLoaded = { [weak self] in
@@ -497,11 +508,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         newLayer.player.playbackVolume = fadeInOnStart ? 0.0 : targetVolume
         newLayer.player.isMuted = self.isMuted
         newLayer.player.playbackRate = Float(self.speed)
-        newLayer.isQualityEnhancementEnabled = self.isHDREnabled
-        newLayer.isQualityEnhanceProEnabled = self.isHDREnabled && SilkProLicenseEngine.shared.isProActive
         newLayer.isSpatialAudioEnabled = AppSettings.shared.spatialAudioEnabled
         newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
         newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
+        newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled
 
         self.subtitleModel.url = resolvedURL
 
@@ -518,6 +528,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 self.releasePlaybackActivity()
                 self.statusMessage = "Failed to load media"
                 return
+            }
+            if self.isHDREnabled && SilkProLicenseEngine.shared.isProActive {
+                layer.setQualityEnhancementEnabled(true, animated: false)
+            } else if !SilkProLicenseEngine.shared.isProActive && self.isHDREnabled {
+                self.isHDREnabled = false
             }
             if shouldAutoPlay {
                 layer.play()
@@ -638,6 +653,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         cachedDuration = 0.0
         subtitleModel.url = nil
         subtitleModel.selectedSubtitleInfo = nil
+        subtitleModel.fontAttachments.removeAll()
         subtitleModel.parts.removeAll()
         isSubtitleDisabledByUser = false
         lastSelectedSubtitleTrackId = nil
@@ -657,6 +673,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         isDolbyVision = false
         isHDRContent = false
         hdrFormatString = "SDR (BT.709)"
+        resetEnhanceTrialHUDState()
+        if !SilkProLicenseEngine.shared.isProActive {
+            isHDREnabled = false
+        }
         self.transform = VideoTransform()
         self.videoRotation = 0
         self.videoWidth = 0
@@ -707,13 +727,21 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     // MARK: - Seeking & Scrubbing
     private var pendingSeekTarget: Double? = nil
+    private var pendingSeekTolerance: Double = 0.6
 
-    public func seek(to seconds: Double) {
+    public func seek(to seconds: Double, exact: Bool = true) {
         guard let layer = playerLayer else { return }
         let clamped = max(0.0, min(duration > 0 ? duration : seconds, seconds))
         self.pendingSeekTarget = clamped
         self.currentTime = clamped
-        layer.seek(time: clamped, autoPlay: isPlaying, completion: { _ in })
+        if exact {
+            layer.seek(time: clamped, autoPlay: isPlaying, completion: { _ in })
+        } else {
+            layer.requestSeek(time: clamped, exact: false)
+            if isPlaying {
+                layer.play()
+            }
+        }
         _ = self.subtitleModel.subtitle(currentTime: clamped)
         if let path = currentFilePath, clamped > 0 {
             onProgressUpdate?(path, clamped, duration)
@@ -725,8 +753,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         guard duration > 0 else { return }
         let base = pendingSeekTarget ?? currentTime
         let target = max(0.0, min(duration, base + seconds))
-        seek(to: target)
-        showSeekOSD(targetTime: target, offset: seconds, duration: duration)
+        let isMicroStep = abs(seconds) < 3.0
+        self.pendingSeekTolerance = isMicroStep ? min(0.25, max(0.03, abs(seconds) * 0.35)) : 0.6
+        seek(to: target, exact: true)
+        showSeekOSD(targetTime: target, offset: seconds, duration: duration, isFrameStep: false)
     }
 
     public func stepFrame(forward: Bool) {
@@ -738,7 +768,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let delta = forward ? (1.0 / fps) : (-1.0 / fps)
         let newEstimatedTime = max(0.0, min(duration, currentTime + delta))
         self.currentTime = newEstimatedTime
-        showSeekOSD(targetTime: newEstimatedTime, offset: delta, duration: duration)
+        showSeekOSD(targetTime: newEstimatedTime, offset: delta, duration: duration, isFrameStep: true)
         reportUserActivity()
     }
 
@@ -1380,30 +1410,101 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         detectMetadata()
     }
 
-    public func applyQualityEnhancement() {
-        let isProActive = SilkProLicenseEngine.shared.isProActive
-        playerLayer?.isQualityEnhancementEnabled = isHDREnabled
-        playerLayer?.isQualityEnhanceProEnabled = isHDREnabled && isProActive
-        if let renderView = (renderContainer?.metalRenderView ?? (playerLayer?.player.view as? SilkMetalRenderView)) {
-            renderView.isQualityEnhancementEnabled = isHDREnabled
-            renderView.isQualityEnhanceProEnabled = isHDREnabled && isProActive
-            renderView.renderCurrentFrameImmediately()
+    public func applyQualityEnhancement(animated: Bool = true) {
+        playerLayer?.setQualityEnhancementEnabled(isHDREnabled, animated: animated)
+        if let layer = playerLayer, isHDREnabled && !layer.isQualityEnhancementEnabled && !layer.isHardwareDynamicVisionActive {
+            isHDREnabled = false
         }
     }
 
     public func toggleHDR() {
-        isHDREnabled.toggle()
-        applyQualityEnhancement()
-        let valStr = isHDREnabled ? L10n.tr("Enabled", "开启") : L10n.tr("Disabled", "关闭")
-        let featureName = SilkProLicenseEngine.shared.isProActive
-            ? L10n.tr("Quality Enhance Pro", "画质增强 Pro")
-            : L10n.tr("HDR Remastering", "画质增强")
+        let featureName = L10n.tr("Picture Enhance Pro", "画质增强 Pro")
+        if playerLayer?.isHardwareDynamicVisionActive == true {
+            showOSD(.pictureAdjustment(
+                name: featureName,
+                value: L10n.tr("Bypassed (Dynamic Vision)", "硬件动态视界直通中（已旁路）")
+            ))
+            return
+        }
+
+        let targetEnable = !isHDREnabled
+        if targetEnable && !SilkProLicenseEngine.shared.isProActive,
+           let layer = playerLayer, layer.isQualityEnhanceTrialExhausted {
+            isHDREnabled = false
+            triggerEnhanceTrialUpsellBanner()
+            return
+        }
+
+        isHDREnabled = targetEnable
+        applyQualityEnhancement(animated: true)
+
+        if targetEnable && !isHDREnabled {
+            triggerEnhanceTrialUpsellBanner()
+            return
+        }
+
+        let valStr: String
+        if isHDREnabled {
+            if isHDRContent || isDolbyVision {
+                valStr = L10n.tr("Native HDR Detail Sharpening", "原生 HDR 细节锐化")
+            } else if !SilkProLicenseEngine.shared.isProActive {
+                valStr = L10n.tr("Preview Enabled", "试看已开启")
+            } else {
+                valStr = L10n.tr("Enabled", "开启")
+            }
+        } else {
+            valStr = L10n.tr("Disabled", "关闭")
+        }
         showOSD(.pictureAdjustment(name: featureName, value: valStr))
     }
 
     public func setHDREnabled(_ enabled: Bool) {
         isHDREnabled = enabled
-        applyQualityEnhancement()
+        applyQualityEnhancement(animated: false)
+    }
+
+    public func dismissEnhanceTrialUpsellAndRestoreBadgesAfterDelay() {
+        enhanceUpsellDismissTask?.cancel()
+        enhanceUpsellDismissTask = nil
+        isEnhanceTrialUpsellVisible = false
+        scheduleFormatBadgeRestoreAfterUpsell()
+    }
+
+    private func resetEnhanceTrialHUDState() {
+        enhanceUpsellDismissTask?.cancel()
+        enhanceUpsellDismissTask = nil
+        enhanceBadgeRestoreTask?.cancel()
+        enhanceBadgeRestoreTask = nil
+        enhanceTrialRemainingSeconds = nil
+        isEnhanceTrialCountdownVisible = false
+        isEnhanceTrialUpsellVisible = false
+        shouldHideFormatBadgesForEnhanceTrial = false
+    }
+
+    private func triggerEnhanceTrialUpsellBanner() {
+        enhanceUpsellDismissTask?.cancel()
+        enhanceBadgeRestoreTask?.cancel()
+        isEnhanceTrialCountdownVisible = false
+        enhanceTrialRemainingSeconds = nil
+        shouldHideFormatBadgesForEnhanceTrial = true
+        isEnhanceTrialUpsellVisible = true
+
+        enhanceUpsellDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.isEnhanceTrialUpsellVisible = false
+            self.scheduleFormatBadgeRestoreAfterUpsell()
+        }
+    }
+
+    private func scheduleFormatBadgeRestoreAfterUpsell() {
+        enhanceBadgeRestoreTask?.cancel()
+        enhanceBadgeRestoreTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard !self.isEnhanceTrialCountdownVisible, !self.isEnhanceTrialUpsellVisible else { return }
+            self.shouldHideFormatBadgesForEnhanceTrial = false
+        }
     }
 
     public func setSpatialAudioEnabled(_ enabled: Bool) {
@@ -1422,6 +1523,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             renderView.isAmbientLetterboxEnabled = effective
             renderView.updateMetalGeometryAndRedraw()
         }
+    }
+
+    public func setHardwareDynamicVisionEnabled(_ enabled: Bool) {
+        playerLayer?.isHardwareDynamicVisionEnabled = enabled
+        renderContainer?.applyRenderViewLayout()
     }
 
     public func toggleDeband() {
@@ -1500,30 +1606,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         applyRotationWindowAdaptation(isOrientationChange: isOrientationChange)
     }
 
-
-
-    public func adjustSharpen(by delta: Double) {
-        sharpen = max(-1.0, min(1.0, sharpen + delta))
-        showOSD(.pictureAdjustment(name: "Sharpen", value: String(format: "%+.1f", sharpen)))
-    }
-
-    public func adjustContrast(by delta: Double) {
-        contrast = max(-1.0, min(1.0, contrast + delta))
-        showOSD(.pictureAdjustment(name: "Contrast", value: String(format: "%+.1f", contrast)))
-    }
-
-    public func adjustBrightness(by delta: Double) {
-        brightness = max(-1.0, min(1.0, brightness + delta))
-        showOSD(.pictureAdjustment(name: "Brightness", value: String(format: "%+.1f", brightness)))
-    }
-
-    public func resetPictureAdjustments() {
-        sharpen = 0.0
-        contrast = 0.0
-        brightness = 0.0
-        showOSD(.pictureAdjustment(name: "Picture", value: "Reset"))
-    }
-
     public func adjustAudioDelay(by delta: Double) {
         audioDelay += delta
         showOSD(.pictureAdjustment(name: "Audio Delay", value: String(format: "%+.2fs", audioDelay)))
@@ -1539,7 +1621,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func adjustSubtitleDelay(by delta: Double) {
-        subtitleDelay += delta
+        let next = subtitleDelay + delta
+        subtitleDelay = abs(next) < 0.001 ? 0.0 : next
         showOSD(.pictureAdjustment(name: "Subtitle Delay", value: String(format: "%+.2fs", subtitleDelay)))
     }
 
@@ -1575,25 +1658,17 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     // MARK: - Screenshot Capture
+    private var isCapturingPoster = false
+
     public func takeScreenshot() {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
-            let dir = AppSettings.shared.screenshotDirectory
-            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyyMMdd_HHmmss"
-            let timestamp = formatter.string(from: Date())
-            let isJPEG = AppSettings.shared.screenshotFormat.lowercased() == "jpeg"
-            let ext = isJPEG ? "jpg" : "png"
-            let filename = "SilkPlayer_\(timestamp).\(ext)"
-            let fileURL = URL(fileURLWithPath: dir).appendingPathComponent(filename)
-
             // Frame capture pipeline:
             var finalCGImage: CGImage? = nil
 
-            // 1. Dolby Vision (Profile 5 etc.): Priority to SilkThumbnailEngine for true-color tone-mapped rendering (COLOR-002)
-            if self.isDolbyVision, let path = self.currentFilePath, !path.isEmpty {
+            // 1. Dolby Vision / Hardware Dynamic Vision Passthrough: Priority to SilkThumbnailEngine for true-color tone-mapped rendering (COLOR-002)
+            if (self.isDolbyVision || (self.isHDRContent && self.playerLayer?.isHardwareDynamicVisionActive == true)),
+               let path = self.currentFilePath, !path.isEmpty {
                 finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: max(0, self.currentTime))
             }
 
@@ -1632,45 +1707,285 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 }
             }
 
-            guard var image = finalCGImage else { return }
+            guard let rawImage = finalCGImage else { return }
+            let transformed = SilkPosterScreenshotBuilder.applyingTransform(
+                to: rawImage,
+                rotationDegrees: self.transform.userRotation,
+                flipH: self.transform.flipH,
+                flipV: self.transform.flipV
+            )
+            self.saveAndPresentScreenshot(transformed, filenamePrefix: "SilkPlayer")
+        }
+    }
 
-            if self.transform.userRotation != 0 || self.transform.flipH || self.transform.flipV {
-                let ci = CIImage(cgImage: image)
-                var xform = CGAffineTransform.identity
-                if self.transform.userRotation != 0 {
-                    let rad = -CGFloat(self.transform.userRotation) * .pi / 180.0
-                    xform = xform.rotated(by: rad)
+    public func takePosterScreenshot() {
+        let isPro = SilkProLicenseEngine.shared.isProActive
+        guard AppSettings.shared.hasPosterAccess(isProActive: isPro) else {
+            showOSD(.pictureAdjustment(
+                name: L10n.tr("Poster Screenshot", "海报截图"),
+                value: L10n.tr("Pro Exclusive", "Pro 专属")
+            ))
+            return
+        }
+        guard !isCapturingPoster, !isAudioOnly else { return }
+        isCapturingPoster = true
+
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            defer { self.isCapturingPoster = false }
+
+            let centerTime = max(0, self.currentTime)
+            let totalDuration = max(0, self.duration)
+            let path = self.currentFilePath
+
+            // 1. Capture high-resolution current frame as Hero (COLOR-002: prioritize SilkThumbnailEngine for Dolby Vision / Hardware Dynamic Vision)
+            var heroImage: CGImage?
+            if (self.isDolbyVision || (self.isHDRContent && self.playerLayer?.isHardwareDynamicVisionActive == true)),
+               let path, !path.isEmpty {
+                heroImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: centerTime)
+            }
+            if heroImage == nil, let current = await self.playerLayer?.player.thumbnailImageAtCurrentTime() {
+                if !SilkPosterScreenshotBuilder.evaluateFrameMetrics(current).isBlackOrFlat {
+                    heroImage = current
                 }
-                if self.transform.flipH {
-                    xform = xform.scaledBy(x: -1, y: 1)
+            }
+            if heroImage == nil, let path, !path.isEmpty {
+                heroImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: centerTime)
+            }
+            if heroImage == nil,
+               let view = self.renderContainer ?? self.playerLayer?.player.view,
+               view.bounds.width > 0, view.bounds.height > 0,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds),
+               let snap = {
+                   view.cacheDisplay(in: view.bounds, to: rep)
+                   return rep.cgImage
+               }() {
+                heroImage = snap
+            }
+
+            // 2. Sample 10 sparse keyframes across the same scene (±40s) for triptych candidates
+            var candidates: [SilkPosterCandidateFrame] = []
+            if let path, !path.isEmpty {
+                let timestamps = SilkPosterScreenshotBuilder.sparseSampleTimestamps(
+                    centerTime: centerTime,
+                    duration: totalDuration
+                )
+                let sparse = await SilkThumbnailEngine.shared.captureSparseFramesCGImage(
+                    for: path,
+                    timestamps: timestamps,
+                    targetWidth: 800
+                )
+                candidates = sparse.map { SilkPosterCandidateFrame(time: $0.time, image: $0.image) }
+
+                if candidates.count < 3 {
+                    let burst = await SilkThumbnailEngine.shared.captureBurstFramesCGImage(
+                        for: path,
+                        around: centerTime,
+                        windowRadius: 15.0,
+                        targetCount: 15,
+                        targetWidth: 800,
+                        maxDuration: totalDuration
+                    )
+                    if burst.count > candidates.count {
+                        candidates = burst.map { SilkPosterCandidateFrame(time: $0.time, image: $0.image) }
+                    }
                 }
-                if self.transform.flipV {
-                    xform = xform.scaledBy(x: 1, y: -1)
-                }
-                let transformedCi = ci.transformed(by: xform)
-                let ctx = CIContext()
-                if let rotatedCg = ctx.createCGImage(transformedCi, from: transformedCi.extent) {
-                    image = rotatedCg
+
+                if candidates.count < 3 {
+                    let avCandidates = await self.extractAVAssetSparseCandidates(
+                        path: path,
+                        timestamps: timestamps
+                    )
+                    if avCandidates.count > candidates.count {
+                        candidates = avCandidates
+                    } else if !avCandidates.isEmpty {
+                        candidates.append(contentsOf: avCandidates)
+                    }
                 }
             }
 
-            let rep = NSBitmapImageRep(cgImage: image)
-            let fileType: NSBitmapImageRep.FileType = isJPEG ? .jpeg : .png
-            let props: [NSBitmapImageRep.PropertyKey: Any] = isJPEG ? [.compressionFactor: 0.92] : [:]
-            if let data = rep.representation(using: fileType, properties: props) {
-                do {
-                    try data.write(to: fileURL)
+            if heroImage == nil {
+                heroImage = candidates.min(by: { abs($0.time - centerTime) < abs($1.time - centerTime) })?.image
+            }
+            guard let resolvedHero = heroImage else { return }
 
-                    // Also copy image to macOS General Pasteboard for immediate pasting (Cmd+V)
-                    let pasteboard = NSPasteboard.general
-                    pasteboard.clearContents()
-                    let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-                    pasteboard.writeObjects([nsImage])
+            let heroCandidate = SilkPosterCandidateFrame(time: centerTime, image: resolvedHero)
+            let selection = SilkPosterScreenshotBuilder.selectStoryFrames(
+                hero: heroCandidate,
+                candidates: candidates
+            )
 
-                    self.showOSD(.screenshot(filename: filename))
-                } catch {
-                    // silently ignore write errors
-                }
+            let transformedHero = SilkPosterScreenshotBuilder.applyingTransform(
+                to: selection.hero.image,
+                rotationDegrees: self.transform.userRotation,
+                flipH: self.transform.flipH,
+                flipV: self.transform.flipV
+            )
+            let transformedTriptych = selection.triptych.map {
+                SilkPosterScreenshotBuilder.applyingTransform(
+                    to: $0.image,
+                    rotationDegrees: self.transform.userRotation,
+                    flipH: self.transform.flipH,
+                    flipV: self.transform.flipV
+                )
+            }
+
+            let metadata = self.buildPosterMetadata(
+                captureTime: centerTime,
+                subtitleLines: [],
+                matStyle: AppSettings.shared.posterMatStyle,
+                layoutMode: AppSettings.shared.posterLayoutMode
+            )
+            let targetAspect = self.displayVideoWidth > 0 && self.displayVideoHeight > 0
+                ? Double(self.displayVideoWidth) / Double(self.displayVideoHeight)
+                : nil
+
+            guard let posterImage = SilkPosterScreenshotBuilder.renderGalleryPoster(
+                hero: transformedHero,
+                triptych: transformedTriptych,
+                metadata: metadata,
+                displayAspectRatio: targetAspect
+            ) else {
+                return
+            }
+
+            if !isPro {
+                AppSettings.shared.posterFreeTrialUsedCount = min(
+                    AppSettings.posterFreeTrialLimit,
+                    AppSettings.shared.posterFreeTrialUsedCount + 1
+                )
+            }
+            self.saveAndPresentScreenshot(posterImage, filenamePrefix: "SilkPlayer_Poster")
+        }
+    }
+
+    private func extractAVAssetSparseCandidates(
+        path: String,
+        timestamps: [Double]
+    ) async -> [SilkPosterCandidateFrame] {
+        let url = path.contains("://") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 800, height: 800)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+
+        var results: [SilkPosterCandidateFrame] = []
+        results.reserveCapacity(timestamps.count)
+
+        for t in timestamps {
+            let cmTime = CMTime(seconds: max(0.0, t), preferredTimescale: 600)
+            if let (img, actual) = try? await generator.image(at: cmTime) {
+                results.append(SilkPosterCandidateFrame(time: CMTimeGetSeconds(actual), image: img))
+            }
+        }
+        return results
+    }
+
+    private func buildPosterMetadata(
+        captureTime: Double,
+        subtitleLines: [String] = [],
+        matStyle: SilkPosterMatStyle = .adaptiveMist,
+        layoutMode: SilkPosterLayoutMode = .storyboard
+    ) -> SilkPosterMetadata {
+        let rawTitle: String
+        if !mediaTitle.isEmpty {
+            rawTitle = mediaTitle
+        } else if let path = currentFilePath, !path.isEmpty {
+            let url = path.contains("://") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+            rawTitle = url.deletingPathExtension().lastPathComponent
+        } else {
+            rawTitle = "SilkPlayer"
+        }
+        let sanitized = MediaFilenameSanitizer.sanitize(rawTitle).cleanTitle
+        let finalTitle = sanitized.isEmpty ? rawTitle : sanitized
+
+        let w = videoWidth > 0 ? videoWidth : displayVideoWidth
+        let h = videoHeight > 0 ? videoHeight : displayVideoHeight
+        let badge = SilkMediaFormatHelper.resolutionBadge(width: w, height: h)
+        let resolutionText: String
+        if let badge {
+            resolutionText = badge
+        } else if w > 0, h > 0 {
+            resolutionText = "\(w)×\(h)"
+        } else {
+            resolutionText = ""
+        }
+
+        var formatParts: [String] = []
+        let upperCodec = videoCodec.uppercased()
+        if !upperCodec.isEmpty && upperCodec != "UNKNOWN" {
+            if upperCodec.contains("HEVC") || upperCodec.contains("H265") || upperCodec.contains("H.265") {
+                formatParts.append("HEVC")
+            } else if upperCodec.contains("H264") || upperCodec.contains("AVC") || upperCodec.contains("H.264") {
+                formatParts.append("H.264")
+            } else if upperCodec.contains("AV1") {
+                formatParts.append("AV1")
+            } else if upperCodec.contains("PRORES") {
+                formatParts.append("ProRes")
+            } else if upperCodec.contains("VP9") {
+                formatParts.append("VP9")
+            } else {
+                formatParts.append(upperCodec.components(separatedBy: " ").first ?? upperCodec)
+            }
+        }
+
+        if isDolbyVision {
+            formatParts.append("DOLBY VISION")
+        } else if isHDRContent {
+            formatParts.append(hdrFormatString.isEmpty ? "HDR10" : hdrFormatString.uppercased())
+        } else {
+            formatParts.append("SDR")
+        }
+
+        let totalSec = max(0, Int(captureTime.rounded()))
+        let hrs = totalSec / 3600
+        let mins = (totalSec % 3600) / 60
+        let secs = totalSec % 60
+        let timeStr = String(format: "%02d:%02d:%02d", hrs, mins, secs)
+
+        let isPro = SilkProLicenseEngine.shared.isProActive
+        return SilkPosterMetadata(
+            title: finalTitle,
+            resolutionText: resolutionText,
+            formatSummary: formatParts.joined(separator: " · "),
+            captureTimestampText: timeStr,
+            isProActive: isPro,
+            logoImage: SilkProIconManager.currentDisplayIcon(isProActive: true),
+            subtitleLines: subtitleLines,
+            matStyle: matStyle,
+            layoutMode: layoutMode
+        )
+    }
+
+    private func saveAndPresentScreenshot(_ image: CGImage, filenamePrefix: String) {
+        let dir = AppSettings.shared.screenshotDirectory
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let timestamp = formatter.string(from: Date())
+        let isJPEG = AppSettings.shared.screenshotFormat.lowercased() == "jpeg"
+        let ext = isJPEG ? "jpg" : "png"
+        let filename = "\(filenamePrefix)_\(timestamp).\(ext)"
+        let fileURL = URL(fileURLWithPath: dir).appendingPathComponent(filename)
+
+        let rep = NSBitmapImageRep(cgImage: image)
+        let fileType: NSBitmapImageRep.FileType = isJPEG ? .jpeg : .png
+        let props: [NSBitmapImageRep.PropertyKey: Any] = isJPEG ? [.compressionFactor: 0.92] : [:]
+        if let data = rep.representation(using: fileType, properties: props) {
+            do {
+                try data.write(to: fileURL)
+
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+                pasteboard.writeObjects([nsImage])
+
+                self.showOSD(.screenshot(filename: filename))
+            } catch {
+                // silently ignore write errors
             }
         }
     }
@@ -1729,11 +2044,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 self.isFullscreenTransitioning = false
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            if self?.isFullscreenTransitioning == true {
-                self?.isFullscreenTransitioning = false
-            }
-        }
 
         if !PlayerWindowManager.isRunningTests {
             window.toggleFullScreen(nil)
@@ -1753,6 +2063,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             isPlaylistDrawerVisible = false
         }
         updateTrafficLightsVisibility()
+        renderContainer?.applyRenderViewLayout()
+        if !isPlaying {
+            renderCurrentFrameImmediately()
+        }
     }
 
     public func refreshMediaTelemetry() {
@@ -1811,7 +2125,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func isMouseInProtectedHUDZone() -> Bool {
-        if isPlaylistDrawerVisible || isInspectorVisible || isVolumeHUDVisible {
+        if isPlaylistDrawerVisible || isInspectorVisible || isVolumeHUDVisible || isSubtitlePopoverVisible {
             return true
         }
         guard let window = hostWindow, window.isKeyWindow,
@@ -1960,8 +2274,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         triggerVolumeHUD()
     }
 
-    public func showSeekOSD(targetTime: Double, offset: Double, duration: Double) {
-        showOSD(.seek(targetTime: targetTime, offset: offset, duration: duration))
+    public func showSeekOSD(targetTime: Double, offset: Double, duration: Double, isFrameStep: Bool = false) {
+        showOSD(.seek(targetTime: targetTime, offset: offset, duration: duration, isFrameStep: isFrameStep))
     }
 
     public func closePlaybackOrReturnToEmpty() {
@@ -2115,6 +2429,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     // MARK: - SilkPlayerLayerDelegate Callbacks
+    public func playerDidUpdateVideoColorMetadata(layer: SilkPlayerLayer) {
+        self.detectMetadata(for: layer)
+    }
+
     public func player(layer: SilkPlayerLayer, state: SilkPlayerState) {
         switch state {
         case .readyToPlay:
@@ -2175,8 +2493,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     public func player(layer: SilkPlayerLayer, currentTime: TimeInterval, totalTime: TimeInterval) {
         if !self.isScrubbing {
             if let pending = self.pendingSeekTarget {
-                if abs(currentTime - pending) <= 0.6 {
+                if abs(currentTime - pending) <= self.pendingSeekTolerance {
                     self.pendingSeekTarget = nil
+                    self.pendingSeekTolerance = 0.6
                     self.lastClockPublishTime = CFAbsoluteTimeGetCurrent()
                     self.currentTime = currentTime
                 }
@@ -2251,6 +2570,95 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.subtitleModel.clearLiveBitmapCues(at: time)
     }
 
+    public func player(layer: SilkPlayerLayer, didReceiveASSPacket packet: SilkASSPacket) {
+        self.subtitleModel.appendLiveASSPacket(packet)
+    }
+
+    public func player(layer: SilkPlayerLayer, didUpdateQualityEnhanceTrialStatus status: SilkQualityEnhanceTrialStatus) {
+        if status.isProActive || status.isBypassedByDynamicVision {
+            resetEnhanceTrialHUDState()
+            return
+        }
+
+        if status.justExpired {
+            isHDREnabled = false
+            triggerEnhanceTrialUpsellBanner()
+            return
+        }
+
+        if status.isTrialActive {
+            let rem = status.remainingSeconds
+            if rem <= 11.0 && rem > 0.0 {
+                enhanceBadgeRestoreTask?.cancel()
+                shouldHideFormatBadgesForEnhanceTrial = true
+            } else if !isEnhanceTrialUpsellVisible {
+                shouldHideFormatBadgesForEnhanceTrial = false
+            }
+
+            if rem <= 10.0 && rem > 0.0 {
+                isEnhanceTrialCountdownVisible = true
+                enhanceTrialRemainingSeconds = max(1, min(10, Int(ceil(rem))))
+            } else {
+                isEnhanceTrialCountdownVisible = false
+                enhanceTrialRemainingSeconds = nil
+            }
+        } else {
+            isEnhanceTrialCountdownVisible = false
+            enhanceTrialRemainingSeconds = nil
+            if !isEnhanceTrialUpsellVisible {
+                shouldHideFormatBadgesForEnhanceTrial = false
+            }
+        }
+    }
+
+    nonisolated internal static func resolveColorMetadata(for vTrack: SilkMediaTrack?) -> (isDolbyVision: Bool, isHDRContent: Bool, hdrFormatString: String) {
+        guard let vTrack else {
+            return (false, false, "SDR (BT.709)")
+        }
+        if !vTrack.dynamicRangeBadge.isEmpty {
+            let isDV = (vTrack.dovi != nil) || vTrack.isDoviProfile5
+            let isHDR = vTrack.isDoviProfile5 || vTrack.isDoviProfile84 || vTrack.isHDR10 || vTrack.isHDR10Plus || vTrack.isHLG
+            return (isDV, isHDR, vTrack.dynamicRangeBadge)
+        }
+        if let dovi = vTrack.dovi {
+            if dovi.dv_profile == 8 {
+                if vTrack.isDoviProfile84 || vTrack.isHLG || dovi.dv_compatibility_id == 4 {
+                    return (true, true, "Dolby Vision Profile 8.4 (HLG)")
+                } else if dovi.dv_compatibility_id == 2 || (!vTrack.isHDR10 && dovi.dv_compatibility_id != 1) {
+                    return (true, false, "Dolby Vision Profile 8.2 (SDR)")
+                } else {
+                    return (true, true, "Dolby Vision Profile 8.1 (HDR10)")
+                }
+            }
+            return (true, true, "Dolby Vision Profile \(dovi.dv_profile)")
+        }
+        if vTrack.isDoviProfile5 {
+            return (true, true, "Dolby Vision Profile 5")
+        }
+        if vTrack.isHDR10Plus {
+            return (false, true, "HDR10+ (BT.2020)")
+        }
+        if vTrack.isHLG {
+            return (false, true, "HLG (BT.2020)")
+        }
+        if vTrack.isHDR10 {
+            return (false, true, "HDR10 (BT.2020)")
+        }
+        if let desc = vTrack.formatDescription {
+            let extensions = CMFormatDescriptionGetExtensions(desc) as? [String: Any] ?? [:]
+            let primaries = extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String
+            let transfer = extensions[kCMFormatDescriptionExtension_TransferFunction as String] as? String
+            if transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) {
+                return (false, true, "HLG (BT.2020)")
+            }
+            if transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String),
+               primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String) {
+                return (false, true, "HDR10 (BT.2020)")
+            }
+        }
+        return (false, false, "SDR (BT.709)")
+    }
+
     // MARK: - Media Metadata Detection
     private func detectMetadata(for layer: SilkPlayerLayer? = nil) {
         guard let player = layer?.player ?? playerLayer?.player else { return }
@@ -2297,57 +2705,25 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.videoHeight = Int(size.height)
         self.displayVideoWidth = Int(size.width)
         self.displayVideoHeight = Int(size.height)
+        if size.width > 0 && size.height > 0 {
+            self.subtitleModel.videoRenderSize = size
+        }
+        let attachments = layer?.fontAttachments ?? player.fontAttachments
+        if !attachments.isEmpty {
+            self.subtitleModel.fontAttachments = attachments
+        }
 
-        if let vTrack = player.tracks(mediaType: .video).first {
+        let activeVideoTrack = player.tracks(mediaType: .video).first(where: { $0.isEnabled }) ?? player.tracks(mediaType: .video).first
+        if let vTrack = activeVideoTrack {
             let intrinsicRot = Int(vTrack.rotation)
             self.transform = VideoTransform(intrinsicRotation: intrinsicRot, userRotation: 0)
             self.videoRotation = transform.effectiveRotation
             renderContainer?.applyRenderViewLayout()
-            if let dovi = vTrack.dovi {
-                self.isDolbyVision = true
-                self.isHDRContent = true
-                if dovi.dv_profile == 8 {
-                    if vTrack.isDoviProfile84 || vTrack.isHLG || dovi.dv_compatibility_id == 4 {
-                        self.hdrFormatString = "Dolby Vision Profile 8.4 (HLG)"
-                    } else if dovi.dv_compatibility_id == 2 {
-                        self.isHDRContent = false
-                        self.hdrFormatString = "Dolby Vision Profile 8.2 (SDR)"
-                    } else {
-                        self.hdrFormatString = "Dolby Vision Profile 8.1 (HDR10)"
-                    }
-                } else {
-                    self.hdrFormatString = "Dolby Vision Profile \(dovi.dv_profile)"
-                }
-            } else if vTrack.isDoviProfile5 {
-                self.isDolbyVision = true
-                self.isHDRContent = true
-                self.hdrFormatString = "Dolby Vision Profile 5"
-            } else if vTrack.isHLG {
-                self.isDolbyVision = false
-                self.isHDRContent = true
-                self.hdrFormatString = "HLG (BT.2020)"
-            } else if let desc = vTrack.formatDescription {
-                let extensions = CMFormatDescriptionGetExtensions(desc) as? [String: Any] ?? [:]
-                if let primaries = extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] as? String,
-                   primaries == (kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String) {
-                    self.isDolbyVision = false
-                    self.isHDRContent = true
-                    self.hdrFormatString = "HDR10 (BT.2020)"
-                } else {
-                    self.isDolbyVision = false
-                    self.isHDRContent = false
-                    self.hdrFormatString = "SDR (BT.709)"
-                }
-            } else {
-                self.isDolbyVision = false
-                self.isHDRContent = false
-                self.hdrFormatString = "SDR (BT.709)"
-            }
-        } else {
-            self.isDolbyVision = false
-            self.isHDRContent = false
-            self.hdrFormatString = "SDR (BT.709)"
         }
+        let resolvedColor = Self.resolveColorMetadata(for: activeVideoTrack)
+        self.isDolbyVision = resolvedColor.isDolbyVision
+        self.isHDRContent = resolvedColor.isHDRContent
+        self.hdrFormatString = resolvedColor.hdrFormatString
 
         // Universal Agile Dynamic Pipeline (Rule #6: Universal across all formats & resolutions)
         self.options.preferredForwardBufferDuration = 1.5

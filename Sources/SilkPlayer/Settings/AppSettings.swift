@@ -184,8 +184,42 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
     public var appLanguage: AppLanguage {
         didSet {
             UserDefaults.standard.set(appLanguage.rawValue, forKey: "appLanguage")
+            Self.syncProcessAppleLanguages(userDefaults: .standard)
             L10n.invalidateLanguageCache()
             NotificationCenter.default.post(name: .silkLanguageDidChange, object: nil)
+            PlayerWindowManager.shared.syncCommandState()
+            SilkMainMenuLocalizer.synchronizeMainMenu()
+            DispatchQueue.main.async {
+                SilkMainMenuLocalizer.synchronizeMainMenu()
+            }
+        }
+    }
+
+    public nonisolated static func resolveEffectiveLanguage(
+        userDefaults: UserDefaults = .standard,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> AppLanguage {
+        if let rawLang = userDefaults.string(forKey: "appLanguage"),
+           let lang = AppLanguage(rawValue: rawLang) {
+            return lang
+        }
+        if let preferred = preferredLanguages.first {
+            return preferred.hasPrefix("zh") ? .zhHans : .en
+        }
+        return .zhHans
+    }
+
+    public nonisolated static func syncProcessAppleLanguages(
+        userDefaults: UserDefaults = .standard,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) {
+        if let rawLang = userDefaults.string(forKey: "appLanguage"),
+           let lang = AppLanguage(rawValue: rawLang) {
+            userDefaults.set([lang.rawValue], forKey: "AppleLanguages")
+        } else if let preferred = preferredLanguages.first, !preferred.hasPrefix("zh"), !preferred.hasPrefix("en") {
+            userDefaults.set([AppLanguage.en.rawValue], forKey: "AppleLanguages")
+        } else {
+            userDefaults.removeObject(forKey: "AppleLanguages")
         }
     }
     /// Anonymous launch measurement used to compare first-seen and returning installations.
@@ -229,6 +263,28 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         didSet {
             UserDefaults.standard.set(screenshotFormat, forKey: "screenshotFormat")
         }
+    }
+    public var posterLayoutMode: SilkPosterLayoutMode {
+        didSet {
+            UserDefaults.standard.set(posterLayoutMode.rawValue, forKey: "posterLayoutMode")
+        }
+    }
+    public var posterMatStyle: SilkPosterMatStyle {
+        didSet {
+            UserDefaults.standard.set(posterMatStyle.rawValue, forKey: "posterMatStyle")
+        }
+    }
+    public static let posterFreeTrialLimit = 3
+    public var posterFreeTrialUsedCount: Int {
+        didSet {
+            UserDefaults.standard.set(posterFreeTrialUsedCount, forKey: "posterFreeTrialUsedCount")
+        }
+    }
+    public var posterFreeTrialRemaining: Int {
+        max(0, Self.posterFreeTrialLimit - posterFreeTrialUsedCount)
+    }
+    public func hasPosterAccess(isProActive: Bool) -> Bool {
+        isProActive || posterFreeTrialRemaining > 0
     }
 
     // Window management strategy (Single-window vs Dual-window capped at 2)
@@ -290,9 +346,23 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
             }
         }
     }
+    public static let seekStepMin: Double = 0.1
+    public static let seekStepMax: Double = 60.0
+
+    public static func normalizedSeekStep(_ value: Double) -> Double {
+        guard value.isFinite else { return 5.0 }
+        let clamped = min(seekStepMax, max(seekStepMin, value))
+        return (clamped * 10.0).rounded() / 10.0
+    }
+
     public var shortSeekStep: Double {
         didSet {
-            UserDefaults.standard.set(shortSeekStep, forKey: "shortSeekStep")
+            let normalized = Self.normalizedSeekStep(shortSeekStep)
+            if abs(normalized - shortSeekStep) > 1e-9 {
+                shortSeekStep = normalized
+                return
+            }
+            UserDefaults.standard.set(normalized, forKey: "shortSeekStep")
         }
     }
     public var longSeekStep: Double {
@@ -316,6 +386,12 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         didSet {
             UserDefaults.standard.set(ambientLetterboxFill, forKey: "ambientLetterboxFill")
             PlayerWindowManager.shared.applyAmbientLetterboxFill(ambientLetterboxFill)
+        }
+    }
+    public var hardwareDynamicVisionEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(hardwareDynamicVisionEnabled, forKey: "hardwareDynamicVisionEnabled")
+            PlayerWindowManager.shared.applyHardwareDynamicVision(hardwareDynamicVisionEnabled)
         }
     }
     public var autoScanSubfolders: Bool {
@@ -473,13 +549,8 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         // 1. General
         let rawAppearance = UserDefaults.standard.string(forKey: "appearanceMode") ?? AppearanceMode.system.rawValue
         self.appearanceMode = AppearanceMode(rawValue: rawAppearance) ?? .system
-        let rawLang = UserDefaults.standard.string(forKey: "appLanguage")
-        if let rawLang = rawLang, let lang = AppLanguage(rawValue: rawLang) {
-            self.appLanguage = lang
-        } else {
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? true
-            self.appLanguage = isZh ? .zhHans : .en
-        }
+        Self.syncProcessAppleLanguages(userDefaults: .standard)
+        self.appLanguage = Self.resolveEffectiveLanguage(userDefaults: .standard)
         self.anonymousUsageAnalyticsEnabled = UserDefaults.standard.object(forKey: "anonymousUsageAnalyticsEnabled") as? Bool ?? true
         self.keepWindowOnTop = UserDefaults.standard.bool(forKey: "keepWindowOnTop")
         self.autoResizeWindow = UserDefaults.standard.object(forKey: "autoResizeWindow") as? Bool ?? true
@@ -490,6 +561,11 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         let defaultPicturesDir = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first?.appendingPathComponent("SilkPlayer").path ?? (NSHomeDirectory() + "/Pictures/SilkPlayer")
         self.screenshotDirectory = UserDefaults.standard.string(forKey: "screenshotDirectory") ?? defaultPicturesDir
         self.screenshotFormat = UserDefaults.standard.string(forKey: "screenshotFormat") ?? "png"
+        let rawPosterLayout = UserDefaults.standard.string(forKey: "posterLayoutMode") ?? SilkPosterLayoutMode.storyboard.rawValue
+        self.posterLayoutMode = SilkPosterLayoutMode(rawValue: rawPosterLayout) ?? .storyboard
+        let rawPosterMat = UserDefaults.standard.string(forKey: "posterMatStyle") ?? SilkPosterMatStyle.adaptiveMist.rawValue
+        self.posterMatStyle = SilkPosterMatStyle(rawValue: rawPosterMat) ?? .adaptiveMist
+        self.posterFreeTrialUsedCount = max(0, UserDefaults.standard.integer(forKey: "posterFreeTrialUsedCount"))
 
         self.singleWindowMode = UserDefaults.standard.object(forKey: "singleWindowMode") as? Bool ?? true
 
@@ -500,11 +576,13 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         self.autoPlayNextItem = UserDefaults.standard.object(forKey: "autoPlayNextItem") as? Bool ?? true
         self.autoSkipIntro = UserDefaults.standard.object(forKey: "autoSkipIntro") as? Bool ?? true
         self.dualPlaylistMode = UserDefaults.standard.object(forKey: "dualPlaylistMode") as? Bool ?? true
-        self.shortSeekStep = UserDefaults.standard.object(forKey: "shortSeekStep") as? Double ?? 5.0
+        let storedShortStep = UserDefaults.standard.object(forKey: "shortSeekStep") as? Double ?? 5.0
+        self.shortSeekStep = Self.normalizedSeekStep(storedShortStep)
         self.longSeekStep = UserDefaults.standard.object(forKey: "longSeekStep") as? Double ?? 30.0
         self.autoEnhanceQuality = UserDefaults.standard.object(forKey: "autoEnhanceQuality") as? Bool ?? false
         self.hdrToneMappingEnabled = UserDefaults.standard.object(forKey: "hdrToneMappingEnabled") as? Bool ?? true
         self.ambientLetterboxFill = UserDefaults.standard.object(forKey: "ambientLetterboxFill") as? Bool ?? false
+        self.hardwareDynamicVisionEnabled = UserDefaults.standard.object(forKey: "hardwareDynamicVisionEnabled") as? Bool ?? true
         self.autoScanSubfolders = UserDefaults.standard.object(forKey: "autoScanSubfolders") as? Bool ?? true
         self.keepRecentHistory = UserDefaults.standard.object(forKey: "keepRecentHistory") as? Bool ?? true
 

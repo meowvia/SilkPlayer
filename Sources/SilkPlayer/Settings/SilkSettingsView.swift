@@ -22,6 +22,58 @@ public struct SilkSettingsView: View {
     @State private var posterCacheBytes: Int64 = 0
     @State private var licenseKeyInput: String = ""
     @State private var showPurchasePendingAlert: Bool = false
+    @State private var isCustomSeekStepMode: Bool = false
+    @State private var customSeekStepText: String = "5.0"
+    @FocusState private var isCustomSeekStepFocused: Bool
+
+    private static let seekStepPresets: [Double] = [5.0, 10.0, 15.0, 30.0]
+
+    private var isCustomSeekStepExpanded: Bool {
+        isCustomSeekStepMode || !Self.seekStepPresets.contains(where: { abs($0 - settings.shortSeekStep) < 0.01 })
+    }
+
+    private var seekStepPickerBinding: Binding<Double> {
+        Binding(
+            get: {
+                if isCustomSeekStepExpanded {
+                    return -1.0
+                }
+                return Self.seekStepPresets.first(where: { abs($0 - settings.shortSeekStep) < 0.01 }) ?? -1.0
+            },
+            set: { newValue in
+                if newValue < 0 {
+                    isCustomSeekStepMode = true
+                    customSeekStepText = String(format: "%.1f", settings.shortSeekStep)
+                } else {
+                    isCustomSeekStepMode = false
+                    settings.shortSeekStep = AppSettings.normalizedSeekStep(newValue)
+                    customSeekStepText = String(format: "%.1f", settings.shortSeekStep)
+                }
+            }
+        )
+    }
+
+    private var customSeekStepStepperBinding: Binding<Double> {
+        Binding(
+            get: { settings.shortSeekStep },
+            set: { newValue in
+                let normalized = AppSettings.normalizedSeekStep(newValue)
+                settings.shortSeekStep = normalized
+                customSeekStepText = String(format: "%.1f", normalized)
+            }
+        )
+    }
+
+    private func commitCustomSeekStepText() {
+        let trimmed = customSeekStepText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsed = Double(trimmed) {
+            let normalized = AppSettings.normalizedSeekStep(parsed)
+            settings.shortSeekStep = normalized
+            customSeekStepText = String(format: "%.1f", normalized)
+        } else {
+            customSeekStepText = String(format: "%.1f", settings.shortSeekStep)
+        }
+    }
 
     // Unified Settings Layout Constants
     private let sectionOuterSpacing: CGFloat = 12
@@ -402,6 +454,61 @@ public struct SilkSettingsView: View {
                 }
             }
 
+            // Group 2.5: 海报截图 (PRO)
+            VStack(spacing: sectionHeaderSpacing) {
+                HStack(spacing: 6) {
+                    sectionTitle(L10n.tr("Poster Screenshot", "海报截图"))
+                    proThemeBadge(isUnlocked: licenseEngine.isProActive)
+                    Spacer()
+                }
+                settingsFormCard {
+                    VStack(spacing: 10) {
+                        HStack {
+                            Text(L10n.tr("Layout Mode", "海报排版模式"))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(primaryTextColor)
+                            Spacer()
+                            Picker("", selection: $settings.posterLayoutMode) {
+                                ForEach(SilkPosterLayoutMode.allCases) { mode in
+                                    Text(mode.displayName).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .controlSize(.small)
+                            .frame(width: 210)
+                        }
+                        .frame(height: 28)
+
+                        cardRowDivider
+
+                        HStack {
+                            Text(L10n.tr("Mat Style", "海报卡纸风格"))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(primaryTextColor)
+                            Spacer()
+                            Picker("", selection: $settings.posterMatStyle) {
+                                ForEach(SilkPosterMatStyle.allCases) { style in
+                                    Text(style.displayName).tag(style)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .controlSize(.small)
+                            .frame(width: 210)
+                        }
+                        .frame(height: 28)
+                    }
+                    .disabled(!licenseEngine.isProActive)
+                    .opacity(licenseEngine.isProActive ? 1.0 : 0.58)
+                    .help(
+                        licenseEngine.isProActive
+                            ? ""
+                            : L10n.tr("Activate SilkPlayer Pro in About to unlock Poster Screenshot", "请在「设置 → 关于」激活 SilkPlayer Pro 解锁海报截图")
+                    )
+                }
+            }
+
             // Group 3: 隐私与诊断
             VStack(spacing: sectionHeaderSpacing) {
                 sectionTitle(L10n.tr("Privacy & Diagnostics", "隐私与诊断"))
@@ -628,6 +735,17 @@ public struct SilkSettingsView: View {
                     cardRowDivider
 
                     settingsToggleRow(
+                        title: L10n.tr("Hardware Dynamic Vision Passthrough", "原生硬件动态视界直通"),
+                        subtitle: L10n.tr(
+                            "Direct AVSampleBufferDisplayLayer passthrough for Dolby Vision P5/P8.1/P8.4 & HDR10+ (bypasses Metal enhancement & ambient fill)",
+                            "通过系统硬件层直通渲染杜比视界 P5/P8.1/P8.4 与 HDR10+（直通激活时自动旁路画质增强与环境光）"
+                        ),
+                        isOn: $settings.hardwareDynamicVisionEnabled
+                    )
+
+                    cardRowDivider
+
+                    settingsToggleRow(
                         title: L10n.tr("Spatial Audio (DD+ Atmos)", "空间音频 (DD+ Atmos)"),
                         subtitle: L10n.tr("Native E-AC-3 JOC passthrough to Apple Spatial Audio / Dolby MAT", "E-AC-3 JOC 音轨直通系统渲染器，支持 AirPods 空间音频与 Atmos 回音壁"),
                         isOn: $settings.spatialAudioEnabled
@@ -649,17 +767,59 @@ public struct SilkSettingsView: View {
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(primaryTextColor)
                         Spacer()
-                        Picker("", selection: $settings.shortSeekStep) {
+                        Picker("", selection: seekStepPickerBinding) {
                             Text("5 " + L10n.tr("Seconds", "秒")).tag(5.0)
                             Text("10 " + L10n.tr("Seconds", "秒")).tag(10.0)
                             Text("15 " + L10n.tr("Seconds", "秒")).tag(15.0)
                             Text("30 " + L10n.tr("Seconds", "秒")).tag(30.0)
+                            Text(L10n.tr("Custom...", "自定义...")).tag(-1.0)
                         }
                         .labelsHidden()
                         .controlSize(.small)
                         .frame(width: uniformPickerWidth)
                     }
                     .frame(height: 28)
+
+                    if isCustomSeekStepExpanded {
+                        HStack(spacing: 8) {
+                            Text(L10n.tr("Custom Step (0.1–60.0s)", "自定义步长 (0.1–60.0 秒)"))
+                                .font(.system(size: 11.5))
+                                .foregroundColor(secondaryTextColor)
+                            Spacer()
+                            HStack(spacing: 5) {
+                                TextField("", text: $customSeekStepText)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(width: 56)
+                                    .focused($isCustomSeekStepFocused)
+                                    .onSubmit {
+                                        commitCustomSeekStepText()
+                                    }
+                                    .onChange(of: isCustomSeekStepFocused) { _, focused in
+                                        if !focused {
+                                            commitCustomSeekStepText()
+                                        }
+                                    }
+                                Text(L10n.tr("s", "秒"))
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(secondaryTextColor)
+                                Stepper(
+                                    "",
+                                    value: customSeekStepStepperBinding,
+                                    in: AppSettings.seekStepMin...AppSettings.seekStepMax,
+                                    step: 0.1
+                                )
+                                .labelsHidden()
+                                .controlSize(.small)
+                            }
+                        }
+                        .frame(height: 28)
+                        .onAppear {
+                            isCustomSeekStepMode = !Self.seekStepPresets.contains(where: { abs($0 - settings.shortSeekStep) < 0.01 })
+                            customSeekStepText = String(format: "%.1f", settings.shortSeekStep)
+                        }
+                    }
 
                     cardRowDivider
 
@@ -709,7 +869,7 @@ public struct SilkSettingsView: View {
     // MARK: - 3. LAN Tab (局域网)
     private var missingPosterRecords: [SilkMediaLibraryRecord] {
         libraryEngine.items.filter { record in
-            record.kind != .audio && !record.hasValidLocalPoster
+            record.kind != .audio && (!record.hasValidLocalPoster || record.credits.isEmpty)
         }
     }
 

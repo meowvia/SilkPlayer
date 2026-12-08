@@ -156,6 +156,14 @@ public struct PlayerScrubberView: View {
         Color.cyan.opacity(0.95),
         Color.blue.opacity(0.80)
     ])
+    private static let videoRestingPlayedGradient = Gradient(colors: [
+        Color(red: 0.38, green: 0.72, blue: 0.84).opacity(0.56),
+        Color(red: 0.26, green: 0.54, blue: 0.78).opacity(0.48)
+    ])
+    private static let videoActivePlayedGradient = Gradient(colors: [
+        Color(red: 0.38, green: 0.82, blue: 0.94).opacity(0.90),
+        Color(red: 0.24, green: 0.62, blue: 0.88).opacity(0.84)
+    ])
     private static let warmPlayedGradient = Gradient(colors: [
         Color(red: 0.88, green: 0.48, blue: 0.20),
         Color(red: 0.78, green: 0.40, blue: 0.18)
@@ -178,11 +186,12 @@ public struct PlayerScrubberView: View {
             let totalWidth = geometry.size.width
             let progress = currentProgress(totalWidth: totalWidth)
             let isExpanded = isHovered || player.isScrubbing
-            let trackHeight: CGFloat = isExpanded ? 7.5 : 4.5
-            let currentKnobSize = knobSize(isExpanded: isExpanded)
-            let currentKnobRadius = knobRadius(isExpanded: isExpanded)
-            let currentTravelSpan = travelSpan(totalWidth: totalWidth, isExpanded: isExpanded)
-            let currentKnobX = knobCenterX(progress: progress, totalWidth: totalWidth, isExpanded: isExpanded)
+            let isAudio = player.isAudioOnly
+            let trackHeight: CGFloat = isAudio ? (isExpanded ? 7.5 : 4.5) : (isExpanded ? 5.5 : 3.0)
+            let currentKnobWidth = knobWidth(isExpanded: isExpanded, isAudio: isAudio)
+            let currentKnobRadius = knobRadius(isExpanded: isExpanded, isAudio: isAudio)
+            let currentTravelSpan = travelSpan(totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
+            let currentKnobX = knobCenterX(progress: progress, totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
 
             let bufferWidth: CGFloat = {
                 guard clock.duration > 0, player.cachedDuration > 2.0 else { return 0 }
@@ -213,9 +222,12 @@ public struct PlayerScrubberView: View {
                     if isLightMusicMode {
                         let lightTrackColor = activeTheme == .qingci ? Color(red: 0.863, green: 0.906, blue: 0.894) : Color(red: 0.894, green: 0.827, blue: 0.749)
                         graphics.fill(basePath, with: .color(lightTrackColor))
-                    } else {
+                    } else if isAudio {
                         graphics.fill(basePath, with: .color(Color.black.opacity(0.35)))
                         graphics.fill(basePath, with: .color(Color.white.opacity(0.24)))
+                    } else {
+                        graphics.fill(basePath, with: .color(Color.black.opacity(isExpanded ? 0.34 : 0.24)))
+                        graphics.fill(basePath, with: .color(Color.white.opacity(isExpanded ? 0.24 : 0.14)))
                     }
 
                     if bufferWidth > 0 {
@@ -267,10 +279,13 @@ public struct PlayerScrubberView: View {
                             activeTheme.accentColor.opacity(0.82),
                             activeTheme.accentColor
                         ])
+                        let activeGradient: Gradient = isLightMusicMode
+                            ? lightPlayedGradient
+                            : (isAudio ? Self.playedGradient : (isExpanded ? Self.videoActivePlayedGradient : Self.videoRestingPlayedGradient))
                         graphics.fill(
                             Path(roundedRect: rect, cornerRadius: min(trackHeight, playedWidth) * 0.5),
                             with: .linearGradient(
-                                isLightMusicMode ? lightPlayedGradient : Self.playedGradient,
+                                activeGradient,
                                 startPoint: CGPoint(x: rect.minX, y: rect.midY),
                                 endPoint: CGPoint(x: rect.maxX, y: rect.midY)
                             )
@@ -295,21 +310,34 @@ public struct PlayerScrubberView: View {
                 }
                 .frame(width: totalWidth, height: geometry.size.height)
 
-                // 6. Scrub Knob (Centered at knobCenterX)
-                Circle()
-                    .fill(Color.white)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(isLightMusicMode ? activeTheme.accentColor.opacity(0.85) : Color.cyan.opacity(0.85), lineWidth: isExpanded ? 1.0 : 0.5)
-                    )
-                    .shadow(color: Color.black.opacity(0.35), radius: isExpanded ? 4 : 2, x: 0, y: 1)
-                    .frame(width: currentKnobSize, height: currentKnobSize)
-                    .position(x: currentKnobX, y: geometry.size.height / 2.0)
+                // 6. Scrub Knob (Centered at knobCenterX: vertical bar in video mode, circle in music mode)
+                if isAudio {
+                    Circle()
+                        .fill(Color.white)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(isLightMusicMode ? activeTheme.accentColor.opacity(0.85) : Color.cyan.opacity(0.85), lineWidth: isExpanded ? 1.0 : 0.5)
+                        )
+                        .shadow(color: Color.black.opacity(0.35), radius: isExpanded ? 4 : 2, x: 0, y: 1)
+                        .frame(width: currentKnobWidth, height: currentKnobWidth)
+                        .position(x: currentKnobX, y: geometry.size.height / 2.0)
+                } else {
+                    let thumbHeight: CGFloat = isExpanded ? 14.0 : 10.0
+                    RoundedRectangle(cornerRadius: currentKnobWidth * 0.5, style: .continuous)
+                        .fill(Color.white.opacity(isExpanded ? 0.96 : 0.78))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: currentKnobWidth * 0.5, style: .continuous)
+                                .strokeBorder(Color.cyan.opacity(isExpanded ? 0.55 : 0.0), lineWidth: 0.6)
+                        )
+                        .shadow(color: Color.black.opacity(isExpanded ? 0.42 : 0.25), radius: isExpanded ? 3 : 1.5, x: 0, y: 1)
+                        .frame(width: currentKnobWidth, height: thumbHeight)
+                        .position(x: currentKnobX, y: geometry.size.height / 2.0)
+                }
 
                 // 7. Hover / Scrub Floating Preview Card with I-Frame Thumbnail & High-Precision Timestamp
                 if showsHoverPreview, clock.duration > 0, (isHovered || player.isScrubbing) {
                     let activeAnchorX = player.isScrubbing ? currentKnobX : (hoverLocationX != nil ? max(currentKnobRadius, min(totalWidth - currentKnobRadius, hoverLocationX!)) : currentKnobX)
-                    let activeFraction = fraction(for: activeAnchorX, totalWidth: totalWidth, isExpanded: isExpanded)
+                    let activeFraction = fraction(for: activeAnchorX, totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
                     let rawTime = player.isScrubbing ? player.scrubTime : (activeFraction * clock.duration)
                     let activeChapter = player.chapters.last(where: { $0.time <= rawTime })
                     let chapterTitle: String? = activeChapter?.title
@@ -326,7 +354,7 @@ public struct PlayerScrubberView: View {
                         transform: player.transform,
                         isVertical: isVertical
                     )
-                    .position(x: clampedCenterX, y: (isVertical || player.transform.isPerpendicular) ? -82 : -68)
+                    .position(x: clampedCenterX, y: (isVertical || player.transform.isPerpendicular) ? -86 : -72)
                     .transition(.opacity.combined(with: .scale(scale: 0.94)))
                 }
             }
@@ -340,7 +368,7 @@ public struct PlayerScrubberView: View {
                         hoverLocationX = location.x
                     }
                     if showsHoverPreview, clock.duration > 0 {
-                        let activeFraction = fraction(for: location.x, totalWidth: geometry.size.width, isExpanded: true)
+                        let activeFraction = fraction(for: location.x, totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let rawTargetTime = max(0.0, min(clock.duration, activeFraction * clock.duration))
                         if abs(rawTargetTime - lastHoverRequestedTime) >= 0.05 {
                             let isInitialLanding = (lastHoverRequestedTime < 0)
@@ -376,7 +404,7 @@ public struct PlayerScrubberView: View {
                         if !player.isScrubbing {
                             player.startScrubbing()
                         }
-                        let dragFraction = fraction(for: value.location.x, totalWidth: geometry.size.width, isExpanded: true)
+                        let dragFraction = fraction(for: value.location.x, totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let rawTime = max(0.0, min(clock.duration, dragFraction * clock.duration))
                         let targetTime = Self.snapTime(rawTime, duration: clock.duration, chapters: player.chapters)
                         player.updateScrubbing(to: targetTime)
@@ -399,7 +427,7 @@ public struct PlayerScrubberView: View {
                         hoverDebounceTask?.cancel()
                         hoverDebounceTask = nil
                         lastHoverRequestedTime = -1.0
-                        let dragFraction = fraction(for: value.location.x, totalWidth: geometry.size.width, isExpanded: true)
+                        let dragFraction = fraction(for: value.location.x, totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let rawTime = max(0.0, min(clock.duration, dragFraction * clock.duration))
                         let targetTime = Self.snapTime(rawTime, duration: clock.duration, chapters: player.chapters)
                         player.finishScrubbing(to: targetTime)
@@ -410,30 +438,33 @@ public struct PlayerScrubberView: View {
             )
             .animation(.spring(response: 0.22, dampingFraction: 0.75), value: isExpanded)
         }
-        .frame(height: compactHeight ?? 32)
+        .frame(height: compactHeight ?? (player.isAudioOnly ? 32 : 22))
     }
 
     // MARK: - Knob Geometry and Physical Center Kinematics
-    private func knobSize(isExpanded: Bool) -> CGFloat {
-        isExpanded ? 15.0 : 9.5
+    private func knobWidth(isExpanded: Bool, isAudio: Bool) -> CGFloat {
+        if isAudio {
+            return isExpanded ? 15.0 : 9.5
+        }
+        return isExpanded ? 4.0 : 2.5
     }
 
-    private func knobRadius(isExpanded: Bool) -> CGFloat {
-        knobSize(isExpanded: isExpanded) / 2.0
+    private func knobRadius(isExpanded: Bool, isAudio: Bool) -> CGFloat {
+        knobWidth(isExpanded: isExpanded, isAudio: isAudio) / 2.0
     }
 
-    private func travelSpan(totalWidth: CGFloat, isExpanded: Bool) -> CGFloat {
-        max(1.0, totalWidth - knobSize(isExpanded: isExpanded))
+    private func travelSpan(totalWidth: CGFloat, isExpanded: Bool, isAudio: Bool) -> CGFloat {
+        max(1.0, totalWidth - knobWidth(isExpanded: isExpanded, isAudio: isAudio))
     }
 
-    private func knobCenterX(progress: CGFloat, totalWidth: CGFloat, isExpanded: Bool) -> CGFloat {
-        let r = knobRadius(isExpanded: isExpanded)
-        return r + progress * travelSpan(totalWidth: totalWidth, isExpanded: isExpanded)
+    private func knobCenterX(progress: CGFloat, totalWidth: CGFloat, isExpanded: Bool, isAudio: Bool) -> CGFloat {
+        let r = knobRadius(isExpanded: isExpanded, isAudio: isAudio)
+        return r + progress * travelSpan(totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
     }
 
-    private func fraction(for locationX: CGFloat, totalWidth: CGFloat, isExpanded: Bool) -> CGFloat {
-        let r = knobRadius(isExpanded: isExpanded)
-        let span = travelSpan(totalWidth: totalWidth, isExpanded: isExpanded)
+    private func fraction(for locationX: CGFloat, totalWidth: CGFloat, isExpanded: Bool, isAudio: Bool) -> CGFloat {
+        let r = knobRadius(isExpanded: isExpanded, isAudio: isAudio)
+        let span = travelSpan(totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
         let clampedX = max(r, min(totalWidth - r, locationX))
         return max(0.0, min(1.0, (clampedX - r) / span))
     }

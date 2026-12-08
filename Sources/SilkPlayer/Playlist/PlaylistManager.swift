@@ -836,19 +836,53 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
         probeMissingDurations()
     }
 
+    private static func normalizedPathKey(for path: String) -> String {
+        if let resolved = realpath(path, nil) {
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     @discardableResult
-    public func appendItems(_ newItems: [PlaylistItem]) -> PlaylistItem? {
+    public func appendItems(
+        _ newItems: [PlaylistItem],
+        deduplicatingPaths: Bool = false,
+        sortVideoNaturally: Bool = false
+    ) -> PlaylistItem? {
         guard !newItems.isEmpty else { return currentItem }
+
+        var existingVideoKeys = deduplicatingPaths
+            ? Set(videoItems.map { Self.normalizedPathKey(for: $0.path) })
+            : []
+        var existingAudioKeys = deduplicatingPaths
+            ? Set(audioItems.map { Self.normalizedPathKey(for: $0.path) })
+            : []
 
         var videoToAdd: [PlaylistItem] = []
         var audioToAdd: [PlaylistItem] = []
 
         for item in newItems {
             if category(for: item.url) == .audio {
+                if deduplicatingPaths {
+                    let key = Self.normalizedPathKey(for: item.path)
+                    guard existingAudioKeys.insert(key).inserted else { continue }
+                }
                 audioToAdd.append(item)
             } else {
+                if deduplicatingPaths {
+                    let key = Self.normalizedPathKey(for: item.path)
+                    guard existingVideoKeys.insert(key).inserted else { continue }
+                }
                 videoToAdd.append(item)
             }
+        }
+
+        if videoToAdd.isEmpty && audioToAdd.isEmpty {
+            if sortVideoNaturally && videoItems.count > 1 {
+                sortVideoItemsInNaturalOrder()
+            }
+            return currentItem
         }
 
         if activeCategory == .video && videoItems.isEmpty && !audioToAdd.isEmpty && videoToAdd.isEmpty {
@@ -917,6 +951,11 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
         syncUnifiedItems()
         syncUnifiedCurrentIndex()
 
+        if sortVideoNaturally && videoItems.count > 1 {
+            sortVideoItemsInNaturalOrder()
+            return currentItem
+        }
+
         if isDualPlaylistMode && playbackMode == .shuffle {
             if playbackCategory == .video, let range = videoNewRange {
                 if !videoShuffleQueue.isEmpty {
@@ -936,6 +975,25 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
         saveToStorage()
         probeMissingDurations()
         return currentItem
+    }
+
+    private func sortVideoItemsInNaturalOrder() {
+        guard videoItems.count > 1 else { return }
+        let previousVideoItems = videoItems
+        let previousUnifiedItems = unifiedItems
+        let playingId: UUID? = (videoCurrentIndex >= 0 && videoCurrentIndex < videoItems.count)
+            ? videoItems[videoCurrentIndex].id
+            : nil
+
+        videoItems.sort { lhs, rhs in
+            MediaFilenameSanitizer.compareNaturalOrder(path1: lhs.path, path2: rhs.path)
+        }
+        finalizeCategoryReorder(
+            for: .video,
+            previousCategoryItems: previousVideoItems,
+            previousUnifiedItems: previousUnifiedItems,
+            playingId: playingId
+        )
     }
 
     /// Evaluates previous track action against the 3.0s threshold:
@@ -1338,21 +1396,36 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    private func finalizeAudioReorder(
-        previousAudioItems: [PlaylistItem],
+    private func finalizeCategoryReorder(
+        for category: MediaCategory,
+        previousCategoryItems: [PlaylistItem],
         previousUnifiedItems: [PlaylistItem],
         playingId: UUID?
     ) {
+        let currentList = (category == .video) ? videoItems : audioItems
+        let updatedCurrentIndex: Int
         if let playingId = playingId,
-           let newIdx = audioItems.firstIndex(where: { $0.id == playingId }) {
-            audioCurrentIndex = newIdx
+           let newIdx = currentList.firstIndex(where: { $0.id == playingId }) {
+            updatedCurrentIndex = newIdx
+        } else {
+            updatedCurrentIndex = (category == .video) ? videoCurrentIndex : audioCurrentIndex
         }
-        let audioIDMap = Dictionary(
-            uniqueKeysWithValues: audioItems.enumerated().map { ($0.element.id, $0.offset) }
+
+        let categoryIDMap = Dictionary(
+            uniqueKeysWithValues: currentList.enumerated().map { ($0.element.id, $0.offset) }
         )
-        audioPlayHistory = remapIndexSequence(audioPlayHistory, from: previousAudioItems, to: audioIDMap)
-        audioShuffleQueue = remapIndexSequence(audioShuffleQueue, from: previousAudioItems, to: audioIDMap)
-            .filter { $0 != audioCurrentIndex }
+
+        if category == .video {
+            videoCurrentIndex = updatedCurrentIndex
+            videoPlayHistory = remapIndexSequence(videoPlayHistory, from: previousCategoryItems, to: categoryIDMap)
+            videoShuffleQueue = remapIndexSequence(videoShuffleQueue, from: previousCategoryItems, to: categoryIDMap)
+                .filter { $0 != videoCurrentIndex }
+        } else {
+            audioCurrentIndex = updatedCurrentIndex
+            audioPlayHistory = remapIndexSequence(audioPlayHistory, from: previousCategoryItems, to: categoryIDMap)
+            audioShuffleQueue = remapIndexSequence(audioShuffleQueue, from: previousCategoryItems, to: categoryIDMap)
+                .filter { $0 != audioCurrentIndex }
+        }
 
         if playbackCategory == .video && videoItems.isEmpty && !audioItems.isEmpty {
             playbackCategory = .audio
@@ -1370,13 +1443,14 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
         unifiedShuffleQueue = remapIndexSequence(unifiedShuffleQueue, from: previousUnifiedItems, to: unifiedIDMap)
             .filter { $0 != unifiedCurrentIndex }
 
-        if activeCategory == .audio || !isDualPlaylistMode {
+        if activeCategory == category || !isDualPlaylistMode {
             nextShuffleIndex = nil
             if playbackMode == .shuffle {
                 ensureShuffleCandidate()
             }
         }
         saveToStorage()
+        probeMissingDurations()
     }
 
     /// Sorts the audio track queue in-place while keeping the currently playing item tracked cleanly.
@@ -1414,8 +1488,9 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
                 return comparison == .orderedDescending
             }
         }
-        finalizeAudioReorder(
-            previousAudioItems: previousAudioItems,
+        finalizeCategoryReorder(
+            for: .audio,
+            previousCategoryItems: previousAudioItems,
             previousUnifiedItems: previousUnifiedItems,
             playingId: playingId
         )
@@ -1440,8 +1515,9 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
 
         audioSortOrder = .manual
         audioItems = updated
-        finalizeAudioReorder(
-            previousAudioItems: previousAudioItems,
+        finalizeCategoryReorder(
+            for: .audio,
+            previousCategoryItems: previousAudioItems,
             previousUnifiedItems: previousUnifiedItems,
             playingId: playingId
         )

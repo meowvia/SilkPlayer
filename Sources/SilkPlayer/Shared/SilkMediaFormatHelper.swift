@@ -105,7 +105,10 @@ public enum SilkMediaFormatHelper {
             lines.append("• \(L10n.tr("Dynamic Range", "动态范围")): SDR (Standard Dynamic Range)")
         }
 
-        lines.append("• \(L10n.tr("Rendering Pipeline", "渲染管线")): Metal Hardware Direct (Zero-Copy)")
+        let pipelineText = (telemetry?.videoDecoderMode.contains("AVSampleBufferDisplayLayer") == true)
+            ? "AVSampleBufferDisplayLayer (Hardware Passthrough)"
+            : "Metal Hardware Direct (Zero-Copy)"
+        lines.append("• \(L10n.tr("Rendering Pipeline", "渲染管线")): \(pipelineText)")
 
         if !videoAspectRatio.isEmpty && videoAspectRatio != "auto" {
             lines.append("• \(L10n.tr("Aspect Ratio", "画面比例")): \(videoAspectRatio)")

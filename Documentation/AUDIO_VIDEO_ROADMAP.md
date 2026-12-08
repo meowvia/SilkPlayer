@@ -57,7 +57,8 @@
 - **用户感知**：外接支持 HDR10+ 的显示器或电视时，保留片源逐帧动态亮度元数据输出，替代静态 HDR10 PQ 渲染。
 - **技术路径**：依赖候选 3 的 `AVSampleBufferDisplayLayer` 通道，在封装 `CMSampleBuffer` 时保留 `ITUT_T35` SEI 动态元数据。
 
-### 候选 5：Dolby Vision Profile 7（蓝光原盘）转 Profile 8.1 原生输出
+### 候选 5：Dolby Vision Profile 7（蓝光原盘）转 Profile 8.1 原生输出 [暂时搁置 · 无时间表 · 不销项]
+- **搁置原因（2026-12-06 确认）**：主动解析并改写 RPU 比特流结构在商业闭源发行场景下存在专利合规敏感度；对标 Infuse / Movist Pro 行业基线，遇到 Profile 7 维持安全回退 HDR10 基础层策略，暂不排入时间表但保留在候选池。
 - **用户感知**：外接杜比视界显示设备播放 UHD 原盘 REMUX 时，同样可触发原生 Dolby Vision 信号（剥离双层 FEL 后保留 RPU 动态元数据）。
 - **技术路径**：依赖候选 3 通道，在送帧前于解复用/包过滤阶段实时剥离 P7 增强层并重写 RPU NAL 为 P8.1。
 
@@ -111,16 +112,21 @@
   - NAS / WebDAV / SMB 弱网断流静默自愈；
   - 字幕缺失字体无感知优雅回退。
 
-### `SilkPlayer 2.4.0`（预留主题大版本）
-- **原生硬件动态视界渲染引擎（三项强关联打包）**：
-  - 候选 3：原生 Dolby Vision P5 / P8.1 / P8.4 硬件直通渲染（`AVSampleBufferDisplayLayer` 双引擎）；
-  - 候选 4：HDR10+ 动态元数据输出（Apple Silicon Mac）；
-  - 候选 5：Dolby Vision Profile 7（蓝光原盘）剥离增强层转 Profile 8.1 原生输出。
+### `SilkPlayer 2.4.0`（macOS 独立推进，不改动 tvOS）
+- **原生硬件动态视界渲染引擎（推进 候选 3 + 候选 4；候选 5 暂时搁置不销项）**：
+  - 候选 3：原生 Dolby Vision P5 / P8.1 / P8.4 硬件直通渲染（`AVSampleBufferDisplayLayer` 双引擎，不触碰自研解码与 RPU 改写；启用直通时自动旁路 Metal 画质增强与环境光）——**已落地**；
+  - 候选 4：HDR10+ 动态元数据输出（Apple Silicon Mac）——**已落地**；
+  - 候选 5（Dolby Vision Profile 7 剥离增强层转 Profile 8.1）：**暂时搁置，无时间表，不销项**，遇到 P7 继续回退 HDR10 基础层；
+  - 验收基准：M4 + INNOCN 40C1R（DisplayHDR 400 / HDR10 兼容，无硬件 DV/HDR10+ 认证）下保证编码封装单元测试全绿、直通 HDR 输出色彩与稳定性无异常。
+- **`2.3.0` 遗留音视频底层技术债补齐（任务 7 落地）**：
+  - **`SwsContext` 4:2:2 / 4:4:4 软解兜底**：`SilkVideoDecoder` 为非 4:2:0/非 LE 软解帧补齐缓存 `SwsContext` 转换至 `P010` / `NV12` `CVPixelBuffer`；
+  - **DV P5 MMR（多元回归）Metal 与缩略图兜底**：`DolbyVisionReshape`、`kernel.metal` 与 `SilkThumbnailEngine` 补齐 1–3 阶 MMR 系数解析与求值。
+- **`提案 054`（`libass` 特效字幕引擎集成与系统字体栈构建）[2026-12-07 提升至 2.4.0 · 待实施]**：
+  - 在 `SilkPlayer_LGPL_Build` 交叉编译 `libass` + `freetype` + `harfbuzz` + `fribidi` 双架构依赖，对接字幕渲染层并同步更新 `THIRD_PARTY.md` 许可证披露，待后续推进实施。
 
-### 后续备忘池（不进 2.3.0，保留于 `FEATURE_PROPOSALS.md`）
-- `提案 042`（媒体库画报级详情页与双端视觉语言统一，待设计排期）；
+### 后续备忘池（不进 2.4.0，保留于 `FEATURE_PROPOSALS.md`）
 - **macOS 端多语言扩展**（将 `L10n` / `SilkCoreL10n` 中英双语迁移对齐至 `Localizable.xcstrings`，扩展繁中/日/韩/德/法/意/西等语种；短期中英已够用，非紧迫）；
-- **`SilkVideoDecoder` 软解回退拷贝 SIMD 向量化优化**（将 `convertSoftwareFrameToPixelBuffer` 中 10-bit P010 逐像素 `<< 6` 与 8-bit UV 交错循环替换为 `SIMD8<UInt16>` `&<< 6` / `SIMD16<UInt8>` 或 `vImage`，显著降低 4K 10-bit AV1/VP9 软解 CPU 占用与发热；注：`CVPixelBuffer` `takeUnretainedValue()` 生命周期与 `decode()` `NSLock` 粒度经核查均安全合理，无需改动）；
+- ~~**`SilkVideoDecoder` 软解回退拷贝 SIMD 向量化优化**~~：**已于 2.3.x / 2.4.0 核实落地**（`convertSoftwareFrameToPixelBuffer` 已实装 `SIMD16<UInt8>` 8-bit 交错与 `SIMD8<UInt16>` `&<< 6` 10-bit P010 向量化，并新增 `SwsContext` 非 4:2:0 兜底）；
 - 搁置/封存项：`提案 012`（剧集片头跳过）、`提案 028`（全局强调色）、`提案 036`（剧集缺集雷达）、`提案 039`（原生 WebDAV 点播）、`提案 010`（私人增强分支）。
 
 

@@ -17,8 +17,8 @@ public struct PlayerOSDView: View {
             case .volume:
                 // Volume is now exclusively and elegantly displayed on the right-side vertical HUD
                 EmptyView()
-            case .seek(let target, let offset, let duration):
-                seekHUD(target: target, offset: offset, duration: duration)
+            case .seek(let target, let offset, let duration, let isFrameStep):
+                seekHUD(target: target, offset: offset, duration: duration, isFrameStep: isFrameStep)
             case .playPause(let isPlaying):
                 playPauseHUD(isPlaying: isPlaying)
             case .track(let type, let title):
@@ -72,12 +72,22 @@ public struct PlayerOSDView: View {
     }
 
     // MARK: - Seek OSD HUD
-    private func seekHUD(target: Double, offset: Double, duration: Double) -> some View {
+    public static func formatSeekOffset(_ offset: Double) -> String {
+        let rounded = (offset * 10.0).rounded() / 10.0
+        let normalized = abs(rounded) < 0.05 ? 0.0 : rounded
+        let sign = normalized >= 0 ? "+" : ""
+        if abs(normalized - normalized.rounded()) < 0.05 {
+            return String(format: "%@%.0fs", sign, normalized)
+        }
+        return String(format: "%@%.1fs", sign, normalized)
+    }
+
+    private func seekHUD(target: Double, offset: Double, duration: Double, isFrameStep: Bool) -> some View {
         HStack(alignment: .center, spacing: 9) {
             SilkGlassSystemIcon(offset >= 0 ? "forward.fill" : "backward.fill", size: 15, tint: .cyan)
 
-            if abs(offset) >= 0.5 {
-                Text(String(format: "%@%.1fs", offset >= 0 ? "+" : "", offset))
+            if isFrameStep {
+                Text(offset >= 0 ? L10n.tr("+1 Frame", "+1 帧") : L10n.tr("-1 Frame", "-1 帧"))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundColor(.cyan)
@@ -89,7 +99,7 @@ public struct PlayerOSDView: View {
                     .frame(height: 12)
                     .background(Color.white.opacity(0.25))
             } else if abs(offset) > 0.0001 {
-                Text(offset >= 0 ? L10n.tr("+1 Frame", "+1 帧") : L10n.tr("-1 Frame", "-1 帧"))
+                Text(Self.formatSeekOffset(offset))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundColor(.cyan)

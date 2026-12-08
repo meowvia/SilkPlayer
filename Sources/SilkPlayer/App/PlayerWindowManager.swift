@@ -21,6 +21,7 @@ extension Notification.Name {
     public var isSecondaryWindow: Bool = false
 
     public var openPathHandler: (@MainActor (String) -> Void)?
+    public var openPathsHandler: (@MainActor ([String], String?, Bool) -> Void)?
     public var appendPlaylistHandler: (@MainActor ([String]) -> Void)?
     public var openFilePickerHandler: (@MainActor () -> Void)?
     public var onKeyDownHandler: (@MainActor (NSEvent) -> NSEvent?)?
@@ -52,6 +53,18 @@ extension Notification.Name {
 
     public func openPath(_ path: String) {
         openPathHandler?(path)
+    }
+
+    public func openPaths(_ paths: [String], preferredPlayPath: String?, didExpandSeries: Bool) {
+        if let openPathsHandler {
+            openPathsHandler(paths, preferredPlayPath, didExpandSeries)
+        } else if let first = preferredPlayPath ?? paths.first {
+            openPathHandler?(first)
+            let remaining = paths.filter { $0 != first }
+            if !remaining.isEmpty {
+                appendPlaylistHandler?(remaining)
+            }
+        }
     }
 
     public func appendPlaylistPaths(_ paths: [String]) {
@@ -86,7 +99,37 @@ public struct PreparedWindowLaunch: Sendable {
     public let sessionId: UUID
     public let isSecondaryWindow: Bool
     public let initialFiles: [String]
+    public let preferredPlayPath: String?
+    public let didExpandSeries: Bool
     public let createdUptime: TimeInterval
+
+    public init(
+        sessionId: UUID,
+        isSecondaryWindow: Bool,
+        initialFiles: [String],
+        preferredPlayPath: String? = nil,
+        didExpandSeries: Bool = false,
+        createdUptime: TimeInterval
+    ) {
+        self.sessionId = sessionId
+        self.isSecondaryWindow = isSecondaryWindow
+        self.initialFiles = initialFiles
+        self.preferredPlayPath = preferredPlayPath
+        self.didExpandSeries = didExpandSeries
+        self.createdUptime = createdUptime
+    }
+}
+
+public struct MediaImportExpansion: Equatable, Sendable {
+    public let paths: [String]
+    public let preferredPlayPath: String?
+    public let didExpandSeries: Bool
+
+    public init(paths: [String], preferredPlayPath: String?, didExpandSeries: Bool) {
+        self.paths = paths
+        self.preferredPlayPath = preferredPlayPath
+        self.didExpandSeries = didExpandSeries
+    }
 }
 
 /// Centralized coordinator for window lifecycle, single-window reuse, and multi-window scheduling.
@@ -627,6 +670,98 @@ public struct PreparedWindowLaunch: Sendable {
         }
     }
 
+    /// Expands user-selected or dropped paths into media file lists.
+    /// When given a single video file with an identifiable series/episode signature,
+    /// scans only its immediate parent directory for matching episodes of the same series (>= 2 episodes),
+    /// preserving the originally selected file as `preferredPlayPath`.
+    nonisolated public static func expandImportPaths(_ paths: [String]) -> MediaImportExpansion {
+        if paths.count == 1, let singlePath = paths.first {
+            let fileURL = URL(fileURLWithPath: singlePath)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: singlePath, isDirectory: &isDir),
+               !isDir.boolValue,
+               MediaFileClassifier.classify(url: fileURL) == .video {
+                if let matched = expandSingleSeriesVideo(fileURL: fileURL, originalPath: singlePath) {
+                    return MediaImportExpansion(
+                        paths: matched,
+                        preferredPlayPath: singlePath,
+                        didExpandSeries: true
+                    )
+                }
+                return MediaImportExpansion(
+                    paths: [singlePath],
+                    preferredPlayPath: singlePath,
+                    didExpandSeries: false
+                )
+            }
+        }
+
+        let expanded = expandFilesAndDirectories(paths)
+        return MediaImportExpansion(
+            paths: expanded,
+            preferredPlayPath: expanded.first,
+            didExpandSeries: false
+        )
+    }
+
+    nonisolated private static func expandSingleSeriesVideo(fileURL: URL, originalPath: String) -> [String]? {
+        guard let targetSig = MediaFilenameSanitizer.extractSeriesEpisodeSignature(from: fileURL.lastPathComponent) else {
+            return nil
+        }
+
+        let parentURL = fileURL.deletingLastPathComponent()
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: parentURL,
+            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+
+        let targetStdPath = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+        var seenStdPaths: Set<String> = []
+        var matchedPaths: [String] = []
+
+        for entryURL in entries {
+            let resourceValues = try? entryURL.resourceValues(forKeys: [.isDirectoryKey])
+            if resourceValues?.isDirectory == true {
+                continue
+            }
+            guard MediaFileClassifier.classify(url: entryURL) == .video else {
+                continue
+            }
+            guard let candidateSig = MediaFilenameSanitizer.extractSeriesEpisodeSignature(from: entryURL.lastPathComponent) else {
+                continue
+            }
+            guard candidateSig.seriesKey == targetSig.seriesKey else {
+                continue
+            }
+            if targetSig.seriesKey.isEmpty && !candidateSig.isExplicitMarker {
+                continue
+            }
+
+            let stdPath = entryURL.resolvingSymlinksInPath().standardizedFileURL.path
+            guard seenStdPaths.insert(stdPath).inserted else {
+                continue
+            }
+            let siblingPath = parentURL.appendingPathComponent(entryURL.lastPathComponent).path
+            matchedPaths.append(stdPath == targetStdPath ? originalPath : siblingPath)
+        }
+
+        if seenStdPaths.insert(targetStdPath).inserted {
+            matchedPaths.append(originalPath)
+        }
+
+        guard matchedPaths.count >= 2 else {
+            return nil
+        }
+
+        matchedPaths.sort { path1, path2 in
+            MediaFilenameSanitizer.compareNaturalOrder(path1: path1, path2: path2)
+        }
+        return matchedPaths
+    }
+
     /// Recursively expands folders and external disk volumes into contained video/audio paths,
     /// sorting all discovered media globally in intelligent natural semantic order.
     nonisolated public static func expandFilesAndDirectories(_ paths: [String]) -> [String] {
@@ -682,7 +817,13 @@ public struct PreparedWindowLaunch: Sendable {
         preparedWindowRequests.removeValue(forKey: sessionId)
     }
 
-    private func spawnPreparedWindow(isSecondary: Bool, initialFiles: [String]) {
+    private func spawnPreparedWindow(
+        isSecondary: Bool,
+        initialFiles: [String],
+        preferredPlayPath: String? = nil,
+        didExpandSeries: Bool = false,
+        rawFiles: [String]? = nil
+    ) {
         pruneStalePreparedLaunches()
         if let sessionAction = openSessionWindowAction {
             let newSessionId = UUID()
@@ -690,12 +831,15 @@ public struct PreparedWindowLaunch: Sendable {
                 sessionId: newSessionId,
                 isSecondaryWindow: isSecondary,
                 initialFiles: initialFiles,
+                preferredPlayPath: preferredPlayPath,
+                didExpandSeries: didExpandSeries,
                 createdUptime: ProcessInfo.processInfo.systemUptime
             )
             sessionAction(newSessionId)
         } else {
-            if !initialFiles.isEmpty {
-                enqueuePendingFiles(initialFiles)
+            let fallbackFiles = rawFiles ?? initialFiles
+            if !fallbackFiles.isEmpty {
+                enqueuePendingFiles(fallbackFiles)
             }
             openWindowAction?()
         }
@@ -727,13 +871,15 @@ public struct PreparedWindowLaunch: Sendable {
             SilkStatusBarManager.shared.exitBackgroundMode()
         }
 
-        let expanded = Self.expandFilesAndDirectories(files)
+        let expansion = Self.expandImportPaths(files)
+        let expanded = expansion.paths
         guard !expanded.isEmpty else { return }
+        let playTarget = expansion.preferredPlayPath ?? expanded[0]
 
         // If the primary session is already playing this exact file, focus window and return without opening duplicate window
         if let primarySession = sessions.first,
            let currentPath = (primarySession.player as? PlayerCore)?.currentFilePath,
-           currentPath == expanded[0] {
+           currentPath == playTarget {
             if !Self.isRunningTests {
                 if primarySession.window?.isMiniaturized == true {
                     primarySession.window?.deminiaturize(nil)
@@ -745,9 +891,14 @@ public struct PreparedWindowLaunch: Sendable {
         }
 
         func deliver(to session: PlayerWindowSession) {
-            session.openPath(expanded[0])
-            if expanded.count > 1 {
-                session.appendPlaylistPaths(Array(expanded.dropFirst()))
+            if session.openPathsHandler != nil {
+                session.openPaths(expanded, preferredPlayPath: expansion.preferredPlayPath, didExpandSeries: expansion.didExpandSeries)
+            } else {
+                session.openPath(playTarget)
+                let remaining = expanded.filter { $0 != playTarget }
+                if !remaining.isEmpty {
+                    session.appendPlaylistPaths(remaining)
+                }
             }
             if !Self.isRunningTests {
                 if session.window?.isMiniaturized == true {
@@ -759,7 +910,13 @@ public struct PreparedWindowLaunch: Sendable {
         }
 
         guard let primarySession = sessions.first else {
-            spawnPreparedWindow(isSecondary: false, initialFiles: expanded)
+            spawnPreparedWindow(
+                isSecondary: false,
+                initialFiles: expanded,
+                preferredPlayPath: expansion.preferredPlayPath,
+                didExpandSeries: expansion.didExpandSeries,
+                rawFiles: files
+            )
             return
         }
 
@@ -785,7 +942,13 @@ public struct PreparedWindowLaunch: Sendable {
             if sessions.count + preparedWindowRequests.count >= Self.maxConcurrentWindows {
                 return
             }
-            spawnPreparedWindow(isSecondary: true, initialFiles: expanded)
+            spawnPreparedWindow(
+                isSecondary: true,
+                initialFiles: expanded,
+                preferredPlayPath: expansion.preferredPlayPath,
+                didExpandSeries: expansion.didExpandSeries,
+                rawFiles: files
+            )
         }
     }
 
@@ -886,6 +1049,12 @@ public struct PreparedWindowLaunch: Sendable {
     public func applyAmbientLetterboxFill(_ enabled: Bool) {
         for s in sessions {
             s.player?.setAmbientLetterboxEnabled(enabled)
+        }
+    }
+
+    public func applyHardwareDynamicVision(_ enabled: Bool) {
+        for s in sessions {
+            s.player?.setHardwareDynamicVisionEnabled(enabled)
         }
     }
 
@@ -1063,8 +1232,11 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         player?.isFullscreenTransitioning = false
         FullscreenDiag.log("end \(reason)", window: window, player: player)
         DispatchQueue.main.async { [weak self] in
-            if let p = self?.player, !p.isPlaying {
+            guard let p = self?.player else { return }
+            if !p.isPlaying {
                 p.renderCurrentFrameImmediately()
+            } else if let core = p as? PlayerCore {
+                core.renderContainer?.applyRenderViewLayout()
             }
         }
     }

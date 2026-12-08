@@ -364,7 +364,11 @@ public struct AppShellView: View {
             registerSession()
             setupHooks()
             if let prepared = preparedLaunch, !prepared.initialFiles.isEmpty {
-                openExternalPaths(prepared.initialFiles)
+                applyExpandedExternalPaths(
+                    prepared.initialFiles,
+                    preferredPlayPath: prepared.preferredPlayPath,
+                    didExpandSeries: prepared.didExpandSeries
+                )
             } else if case .playing(let url) = navigationModel.state, player.currentFilePath == nil {
                 startPlayback(path: url.path, startTime: AppSettings.shared.getSavedPosition(for: url.path), autoPlay: true)
             } else {
@@ -874,7 +878,15 @@ public struct AppShellView: View {
     }
 
     public func openExternalPaths(_ paths: [String]) {
-        let expanded = PlayerWindowManager.expandFilesAndDirectories(paths)
+        let expansion = PlayerWindowManager.expandImportPaths(paths)
+        applyExpandedExternalPaths(
+            expansion.paths,
+            preferredPlayPath: expansion.preferredPlayPath,
+            didExpandSeries: expansion.didExpandSeries
+        )
+    }
+
+    private func applyExpandedExternalPaths(_ expanded: [String], preferredPlayPath: String?, didExpandSeries: Bool) {
         guard !expanded.isEmpty else { return }
 
         var newItems: [PlaylistItem] = []
@@ -892,6 +904,10 @@ public struct AppShellView: View {
         self.inFlightResolveTask = nil
         self.resolvingTargetPath = nil
         self.playRequestGeneration &+= 1
+
+        let targetStdPath = (preferredPlayPath ?? expanded.first).map {
+            URL(fileURLWithPath: $0).standardizedFileURL.path
+        }
 
         let isExternalNonLibrary = !self.isSecondaryWindow
             && self.isProLibraryActive
@@ -913,19 +929,36 @@ public struct AppShellView: View {
             self.isPlayingEphemeralExternalMedia = true
             self.libraryEngine.activeDetailPath = nil
             self.playlistManager.isPersistenceEnabled = false
-            self.playlistManager.setPlaylist(playlistItems: newItems, startingIndex: 0)
-            if let target = newItems.first {
-                self.playPlaylistItem(target)
-            }
+            let startIdx = newItems.firstIndex(where: {
+                URL(fileURLWithPath: $0.path).standardizedFileURL.path == targetStdPath
+            }) ?? 0
+            self.playlistManager.setPlaylist(playlistItems: newItems, startingIndex: startIdx)
+            self.playPlaylistItem(newItems[startIdx])
         } else {
             if !self.isSecondaryWindow {
                 self.playlistManager.isPersistenceEnabled = true
             }
             let wasEmpty = self.playlistManager.isEmpty
-            self.playlistManager.appendItems(newItems)
-            let itemToPlay = (wasEmpty && self.playlistManager.playbackMode == .shuffle)
-                ? (self.playlistManager.currentItem ?? newItems.first)
-                : newItems.first
+            self.playlistManager.appendItems(
+                newItems,
+                deduplicatingPaths: didExpandSeries,
+                sortVideoNaturally: didExpandSeries
+            )
+            let preferredItem: PlaylistItem? = targetStdPath.flatMap { stdTarget in
+                self.playlistManager.items.first(where: {
+                    URL(fileURLWithPath: $0.path).standardizedFileURL.path == stdTarget
+                }) ?? newItems.first(where: {
+                    URL(fileURLWithPath: $0.path).standardizedFileURL.path == stdTarget
+                })
+            }
+            let itemToPlay: PlaylistItem?
+            if let preferredItem, preferredPlayPath != nil {
+                itemToPlay = preferredItem
+            } else if wasEmpty && self.playlistManager.playbackMode == .shuffle {
+                itemToPlay = self.playlistManager.currentItem ?? newItems.first
+            } else {
+                itemToPlay = preferredItem ?? newItems.first
+            }
             if let target = itemToPlay {
                 self.playPlaylistItem(target)
             }
@@ -934,11 +967,11 @@ public struct AppShellView: View {
 
     public func appendPlaylistPaths(_ paths: [String]) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let expanded = PlayerWindowManager.expandFilesAndDirectories(paths)
-            guard !expanded.isEmpty else { return }
+            let expansion = PlayerWindowManager.expandImportPaths(paths)
+            guard !expansion.paths.isEmpty else { return }
 
             var newItems: [PlaylistItem] = []
-            for p in expanded {
+            for p in expansion.paths {
                 let url = URL(fileURLWithPath: p)
                 let title = url.deletingPathExtension().lastPathComponent
                 let size = (try? FileManager.default.attributesOfItem(atPath: p)[.size] as? Int64) ?? 0
@@ -949,7 +982,11 @@ public struct AppShellView: View {
             guard !newItems.isEmpty else { return }
 
             Task { @MainActor in
-                self.playlistManager.appendItems(newItems)
+                self.playlistManager.appendItems(
+                    newItems,
+                    deduplicatingPaths: expansion.didExpandSeries,
+                    sortVideoNaturally: expansion.didExpandSeries
+                )
             }
         }
     }
@@ -989,6 +1026,13 @@ public struct AppShellView: View {
         session.openPathHandler = { [self] path in
             self.openExternalPath(path)
         }
+        session.openPathsHandler = { [self] paths, preferredPlayPath, didExpandSeries in
+            self.applyExpandedExternalPaths(
+                paths,
+                preferredPlayPath: preferredPlayPath,
+                didExpandSeries: didExpandSeries
+            )
+        }
         session.appendPlaylistHandler = { [self] paths in
             self.appendPlaylistPaths(paths)
         }
@@ -1007,10 +1051,10 @@ public struct AppShellView: View {
         if AppSettings.shared.windowMode == .singleWindow {
             // Check if another window session already exists with an attached window
             if let existing = PlayerWindowManager.shared.sessions.first(where: { $0.id != sessionId && $0.window != nil }) {
-                var orphanedFiles = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)?.initialFiles ?? []
-                orphanedFiles.append(contentsOf: PlayerWindowManager.shared.dequeuePendingFiles())
+                let orphanedLaunch = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)
+                var orphanedPending = PlayerWindowManager.shared.dequeuePendingFiles()
                 if !AppDelegate.pendingFiles.isEmpty {
-                    orphanedFiles.append(contentsOf: AppDelegate.pendingFiles)
+                    orphanedPending.append(contentsOf: AppDelegate.pendingFiles)
                     AppDelegate.pendingFiles.removeAll()
                 }
                 window.orderOut(nil)
@@ -1018,10 +1062,20 @@ public struct AppShellView: View {
                 DispatchQueue.main.async {
                     self.isDiscardedDuplicateWindow = true
                     window.close()
-                    if !orphanedFiles.isEmpty {
-                        existing.openPath(orphanedFiles[0])
-                        if orphanedFiles.count > 1 {
-                            existing.appendPlaylistPaths(Array(orphanedFiles.dropFirst()))
+                    if let launch = orphanedLaunch, !launch.initialFiles.isEmpty {
+                        existing.openPaths(
+                            launch.initialFiles,
+                            preferredPlayPath: launch.preferredPlayPath,
+                            didExpandSeries: launch.didExpandSeries
+                        )
+                    } else if !orphanedPending.isEmpty {
+                        let expansion = PlayerWindowManager.expandImportPaths(orphanedPending)
+                        if !expansion.paths.isEmpty {
+                            existing.openPaths(
+                                expansion.paths,
+                                preferredPlayPath: expansion.preferredPlayPath,
+                                didExpandSeries: expansion.didExpandSeries
+                            )
                         }
                     }
                     if !PlayerWindowManager.isRunningTests {
@@ -1035,10 +1089,10 @@ public struct AppShellView: View {
             // Enforce strict maxConcurrentWindows (2) cap in Dual-Window mode (do NOT reject user-requested Cmd+N when primary is idle).
             let attachedOthers = PlayerWindowManager.shared.sessions.filter { $0.id != sessionId && $0.window != nil }
             if attachedOthers.count >= PlayerWindowManager.maxConcurrentWindows {
-                var orphanedFiles = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)?.initialFiles ?? []
-                orphanedFiles.append(contentsOf: PlayerWindowManager.shared.dequeuePendingFiles())
+                let orphanedLaunch = PlayerWindowManager.shared.consumePreparedWindowLaunch(for: sessionId)
+                var orphanedPending = PlayerWindowManager.shared.dequeuePendingFiles()
                 if !AppDelegate.pendingFiles.isEmpty {
-                    orphanedFiles.append(contentsOf: AppDelegate.pendingFiles)
+                    orphanedPending.append(contentsOf: AppDelegate.pendingFiles)
                     AppDelegate.pendingFiles.removeAll()
                 }
                 window.orderOut(nil)
@@ -1047,10 +1101,22 @@ public struct AppShellView: View {
                 DispatchQueue.main.async {
                     self.isDiscardedDuplicateWindow = true
                     window.close()
-                    if !orphanedFiles.isEmpty, let target = reuseTarget {
-                        target.openPath(orphanedFiles[0])
-                        if orphanedFiles.count > 1 {
-                            target.appendPlaylistPaths(Array(orphanedFiles.dropFirst()))
+                    if let target = reuseTarget {
+                        if let launch = orphanedLaunch, !launch.initialFiles.isEmpty {
+                            target.openPaths(
+                                launch.initialFiles,
+                                preferredPlayPath: launch.preferredPlayPath,
+                                didExpandSeries: launch.didExpandSeries
+                            )
+                        } else if !orphanedPending.isEmpty {
+                            let expansion = PlayerWindowManager.expandImportPaths(orphanedPending)
+                            if !expansion.paths.isEmpty {
+                                target.openPaths(
+                                    expansion.paths,
+                                    preferredPlayPath: expansion.preferredPlayPath,
+                                    didExpandSeries: expansion.didExpandSeries
+                                )
+                            }
                         }
                     }
                     if !PlayerWindowManager.isRunningTests {

@@ -32,6 +32,14 @@ let package = Package(
             name: "Libswscale",
             path: "Packages/Libswscale.xcframework"
         ),
+        .binaryTarget(
+            name: "Libfribidi",
+            path: "Packages/Libfribidi.xcframework"
+        ),
+        .binaryTarget(
+            name: "Libass",
+            path: "Packages/Libass.xcframework"
+        ),
         (ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true"
             && FileManager.default.fileExists(atPath: "Packages/SilkCoreKit.xcframework"))
             ? .binaryTarget(
@@ -55,6 +63,8 @@ let package = Package(
                     "Libavutil",
                     "Libswresample",
                     "Libswscale",
+                    "Libfribidi",
+                    "Libass",
                     "SilkCoreKit"
                 ]
                 : [
@@ -66,6 +76,7 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("Metal"),
+                .linkedFramework("MetalFX"),
                 .linkedFramework("QuartzCore"),
                 .linkedFramework("Cocoa"),
                 .linkedFramework("AVFoundation"),

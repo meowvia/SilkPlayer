@@ -49,6 +49,10 @@ public enum SilkLanguageHelper {
             "slv": "Slovenščina", "sl": "Slovenščina",
             "srp": "Srpski", "sr": "Srpski"
         ]
-        return map[clean] ?? Locale.current.localizedString(forLanguageCode: clean) ?? clean.uppercased()
+        if let mapped = map[clean] {
+            return mapped
+        }
+        let locale = Locale(identifier: L10n.isChinese ? "zh-Hans" : "en")
+        return locale.localizedString(forLanguageCode: clean) ?? clean.uppercased()
     }
 }

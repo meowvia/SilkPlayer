@@ -433,6 +433,49 @@ public struct SilkPlaylistDrawerView: View {
         }
     }
 
+    nonisolated private static func buildPlaylistItems(from paths: [String]) -> [PlaylistItem] {
+        paths.map { path in
+            let title = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
+            let item = MediaItem(path: path, title: title, fileSize: size)
+            return PlaylistItem(from: item)
+        }
+    }
+
+    private func applyImportedMedia(expansion: MediaImportExpansion, newItems: [PlaylistItem]) {
+        guard !newItems.isEmpty else { return }
+        let wasEmpty = playlist.isEmpty
+        let needsAutoPlay = wasEmpty || !player.isLoaded
+        playlist.appendItems(
+            newItems,
+            deduplicatingPaths: expansion.didExpandSeries,
+            sortVideoNaturally: expansion.didExpandSeries
+        )
+        if needsAutoPlay {
+            let preferredStdPath = expansion.preferredPlayPath.map {
+                URL(fileURLWithPath: $0).standardizedFileURL.path
+            }
+            let preferredItem = preferredStdPath.flatMap { stdTarget in
+                playlist.items.first(where: {
+                    URL(fileURLWithPath: $0.path).standardizedFileURL.path == stdTarget
+                }) ?? newItems.first(where: {
+                    URL(fileURLWithPath: $0.path).standardizedFileURL.path == stdTarget
+                })
+            }
+            let target: PlaylistItem?
+            if expansion.didExpandSeries, let preferredItem {
+                target = preferredItem
+            } else if wasEmpty && playlist.playbackMode == .shuffle {
+                target = playlist.currentItem ?? newItems.first
+            } else {
+                target = preferredItem ?? newItems.first
+            }
+            if let item = target {
+                onSelectPlaylistItem(item)
+            }
+        }
+    }
+
     private func addMediaViaPicker() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -442,27 +485,9 @@ public struct SilkPlaylistDrawerView: View {
         panel.prompt = L10n.tr("Add", "添加")
         if panel.runModal() == .OK {
             let paths = panel.urls.map(\.path)
-            let expanded = PlayerWindowManager.expandFilesAndDirectories(paths)
-            if !expanded.isEmpty {
-                var newItems: [PlaylistItem] = []
-                for path in expanded {
-                    let title = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-                    let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
-                    let item = MediaItem(path: path, title: title, fileSize: size)
-                    newItems.append(PlaylistItem(from: item))
-                }
-                let wasEmpty = playlist.isEmpty
-                let needsAutoPlay = wasEmpty || !player.isLoaded
-                playlist.appendItems(newItems)
-                if needsAutoPlay {
-                    let target = (wasEmpty && playlist.playbackMode == .shuffle)
-                        ? (playlist.currentItem ?? newItems.first)
-                        : newItems.first
-                    if let item = target {
-                        onSelectPlaylistItem(item)
-                    }
-                }
-            }
+            let expansion = PlayerWindowManager.expandImportPaths(paths)
+            let newItems = Self.buildPlaylistItems(from: expansion.paths)
+            applyImportedMedia(expansion: expansion, newItems: newItems)
         }
     }
 
@@ -484,29 +509,12 @@ public struct SilkPlaylistDrawerView: View {
             guard !paths.isEmpty else { return }
 
             Task.detached(priority: .userInitiated) {
-                let expanded = PlayerWindowManager.expandFilesAndDirectories(paths)
-                guard !expanded.isEmpty else { return }
-
-                var newItems: [PlaylistItem] = []
-                for path in expanded {
-                    let title = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-                    let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
-                    let item = MediaItem(path: path, title: title, fileSize: size)
-                    newItems.append(PlaylistItem(from: item))
-                }
+                let expansion = PlayerWindowManager.expandImportPaths(paths)
+                guard !expansion.paths.isEmpty else { return }
+                let newItems = Self.buildPlaylistItems(from: expansion.paths)
 
                 await MainActor.run {
-                    let wasEmpty = self.playlist.isEmpty
-                    let needsAutoPlay = wasEmpty || !self.player.isLoaded
-                    self.playlist.appendItems(newItems)
-                    if needsAutoPlay {
-                        let target = (wasEmpty && self.playlist.playbackMode == .shuffle)
-                            ? (self.playlist.currentItem ?? newItems.first)
-                            : newItems.first
-                        if let item = target {
-                            self.onSelectPlaylistItem(item)
-                        }
-                    }
+                    self.applyImportedMedia(expansion: expansion, newItems: newItems)
                 }
             }
         }

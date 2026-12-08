@@ -179,7 +179,7 @@ public func formatPlaybackTime(_ seconds: Double) -> String {
 
 public enum OSDNotification: Equatable, Sendable {
     case volume(Double, isMuted: Bool)
-    case seek(targetTime: Double, offset: Double, duration: Double)
+    case seek(targetTime: Double, offset: Double, duration: Double, isFrameStep: Bool = false)
     case playPause(isPlaying: Bool)
     case track(type: String, title: String)
     case pictureAdjustment(name: String, value: String)
@@ -218,9 +218,6 @@ public protocol PlayerControllable: AnyObject {
     var isHDREnabled: Bool { get }
     var isDolbyVision: Bool { get }
     var hdrFormatString: String { get }
-    var sharpen: Double { get }
-    var contrast: Double { get }
-    var brightness: Double { get }
     var speed: Double { get }
     var audioTracks: [TrackItem] { get }
     var subtitleTracks: [TrackItem] { get }
@@ -267,6 +264,7 @@ public protocol PlayerControllable: AnyObject {
     func adjustVolume(by delta: Double)
     func handleScrollWheelVolume(deltaY: Double)
     func takeScreenshot()
+    func takePosterScreenshot()
     func toggleMute()
     func cycleAudioTrack()
     func setAudioTrack(id: Int, notifyOSD: Bool)
@@ -279,12 +277,9 @@ public protocol PlayerControllable: AnyObject {
     func toggleHDR()
     func setHDREnabled(_ enabled: Bool)
     func setAmbientLetterboxEnabled(_ enabled: Bool)
+    func setHardwareDynamicVisionEnabled(_ enabled: Bool)
     func setSpatialAudioEnabled(_ enabled: Bool)
     func setBitstreamPassthroughEnabled(_ enabled: Bool)
-    func adjustSharpen(by delta: Double)
-    func adjustContrast(by delta: Double)
-    func adjustBrightness(by delta: Double)
-    func resetPictureAdjustments()
     func setSpeed(_ val: Double)
     func setAspectRatio(_ ratio: String)
     func adjustAudioDelay(by delta: Double)
@@ -350,6 +345,7 @@ public extension PlayerControllable {
         set {}
     }
     func renderCurrentFrameImmediately() {}
+    func takePosterScreenshot() {}
     func toggleMusicQueueCollapsed() {}
     func fitWindow(scale: Double) {}
     func resetWindowSize() {}
@@ -357,6 +353,7 @@ public extension PlayerControllable {
     func setFullscreenState(_ fullscreen: Bool) {}
     func setExactRotation(_ angle: Int) {}
     func setAmbientLetterboxEnabled(_ enabled: Bool) {}
+    func setHardwareDynamicVisionEnabled(_ enabled: Bool) {}
     func setSpatialAudioEnabled(_ enabled: Bool) {}
     func setBitstreamPassthroughEnabled(_ enabled: Bool) {}
     func resetVideoRotation() {}

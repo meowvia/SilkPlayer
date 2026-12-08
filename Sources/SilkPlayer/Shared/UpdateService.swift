@@ -19,7 +19,60 @@ public final class UpdateService {
     public private(set) var downloadProgress: Double = 0.0
     public var latestVersion: String? = nil
     public var latestDownloadURL: String? = nil
+    public struct PromoCampaignConfig: Sendable, Equatable {
+        public let id: String
+        public let deadlineDate: Date
+        public let eligibleVersions: [String]
+        public let titleEN: String
+        public let titleZH: String
+        public let messageEN: String
+        public let messageZH: String
+        public let linkDisplayText: String
+        public let linkURL: URL
+
+        public init(
+            id: String,
+            deadlineDate: Date,
+            eligibleVersions: [String] = [],
+            titleEN: String,
+            titleZH: String,
+            messageEN: String,
+            messageZH: String,
+            linkDisplayText: String = "silkplayer.com",
+            linkURL: URL = URL(string: "https://silkplayer.com/#pricing")!
+        ) {
+            self.id = id
+            self.deadlineDate = deadlineDate
+            self.eligibleVersions = eligibleVersions
+            self.titleEN = titleEN
+            self.titleZH = titleZH
+            self.messageEN = messageEN
+            self.messageZH = messageZH
+            self.linkDisplayText = linkDisplayText
+            self.linkURL = linkURL
+        }
+
+        public func isActive(at date: Date = Date()) -> Bool {
+            date < deadlineDate
+        }
+
+        public func applies(toVersion version: String, at date: Date = Date()) -> Bool {
+            guard isActive(at: date) else { return false }
+            guard !eligibleVersions.isEmpty else { return true }
+            return eligibleVersions.contains { UpdateService.compareVersions(version, $0) == .orderedSame }
+        }
+
+        public func localizedTitle() -> String {
+            L10n.tr(titleEN, titleZH)
+        }
+
+        public func localizedMessage() -> String {
+            L10n.tr(messageEN, messageZH)
+        }
+    }
+
     public var latestReleaseNotes: String? = nil
+    public var latestReleaseNotesExpiresAt: Date? = nil
 
     public var isShowingUpdateAlert: Bool = false
     public var isShowingUpToDateAlert: Bool = false
@@ -28,34 +81,12 @@ public final class UpdateService {
     private let userDefaultsLatestVersionKey = "SilkPlayer.Update.LatestVersion"
     private let userDefaultsLatestDownloadURLKey = "SilkPlayer.Update.LatestDownloadURL"
     private let userDefaultsLatestReleaseNotesKey = "SilkPlayer.Update.LatestReleaseNotes"
+    private let userDefaultsLatestReleaseNotesExpiresAtKey = "SilkPlayer.Update.LatestReleaseNotesExpiresAt"
     private let userDefaultsHasPendingUpdateKey = "SilkPlayer.Update.HasPendingUpdate"
     private let userDefaultsLastColdStartReminderKey = "SilkPlayer.Update.LastColdStartReminderDate"
-    private let userDefaultsPromo230ShownKey = "SilkPlayer.Promo.2_3_0.NoticeShown"
 
-    private nonisolated static var promo230DeadlineDate: Date {
-        DateComponents(
-            calendar: Calendar(identifier: .gregorian),
-            timeZone: TimeZone(secondsFromGMT: 0),
-            year: 2026, month: 12, day: 7, hour: 0, minute: 0, second: 0
-        ).date ?? Date(timeIntervalSince1970: 0)
-    }
-
-    private nonisolated static func promo230LocalizedMessage() -> String {
-        L10n.tr(
-            """
-            New Icons & UI, 15% Off Pro
-            1 Device Code: SILK15X1
-            3 Devices Code: SILK15X3
-            Visit silkplayer.com for details.
-            """,
-            """
-            全新图标与界面上线，Pro 解锁 85 折
-            1 设备优惠码：SILK15X1
-            3 设备优惠码：SILK15X3
-            活动详情请访问官网 silkplayer.com
-            """
-        )
-    }
+    /// Set to a `PromoCampaignConfig` when running a limited-time campaign; keep `nil` between campaigns.
+    public nonisolated static let activePromoCampaign: PromoCampaignConfig? = nil
 
     public var hasPendingUpdate: Bool {
         get {
@@ -78,12 +109,24 @@ public final class UpdateService {
             self.latestDownloadURL = savedURL
         }
         if let savedNotes = UserDefaults.standard.string(forKey: userDefaultsLatestReleaseNotesKey) {
-            self.latestReleaseNotes = savedNotes
+            let savedExpiryTs = UserDefaults.standard.double(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
+            if savedExpiryTs > 0 {
+                let expiryDate = Date(timeIntervalSince1970: savedExpiryTs)
+                if Date() < expiryDate {
+                    self.latestReleaseNotes = savedNotes
+                    self.latestReleaseNotesExpiresAt = expiryDate
+                } else {
+                    UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesKey)
+                    UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
+                }
+            } else {
+                self.latestReleaseNotes = savedNotes
+            }
         }
     }
 
     // MARK: - Semantic Version Comparison
-    public static func compareVersions(_ v1: String, _ v2: String) -> ComparisonResult {
+    public nonisolated static func compareVersions(_ v1: String, _ v2: String) -> ComparisonResult {
         let clean1 = v1.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
         let clean2 = v2.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
 
@@ -112,7 +155,7 @@ public final class UpdateService {
         if lastReminderTime > 0 && (now - lastReminderTime) < sevenDays {
             checkForUpdates(silent: true) { [weak self] hasUpdate, _ in
                 guard let self = self, !hasUpdate else { return }
-                self.present230PromoNoticeIfNeeded()
+                self.presentPromoNoticeIfNeeded()
             }
             return
         }
@@ -120,7 +163,7 @@ public final class UpdateService {
         checkForUpdates(silent: true) { [weak self] hasUpdate, version in
             guard let self = self else { return }
             guard hasUpdate, let version = version else {
-                self.present230PromoNoticeIfNeeded()
+                self.presentPromoNoticeIfNeeded()
                 return
             }
             self.latestVersion = version
@@ -134,13 +177,15 @@ public final class UpdateService {
         }
     }
 
-    private func present230PromoNoticeIfNeeded() {
+    private func presentPromoNoticeIfNeeded(
+        campaign: PromoCampaignConfig? = activePromoCampaign,
+        now: Date = Date()
+    ) {
         guard !PlayerWindowManager.isRunningTests else { return }
-        guard Self.compareVersions(currentAppVersion, "2.3.0") == .orderedSame
-            || Self.compareVersions(currentAppVersion, "2.3.1") == .orderedSame else { return }
-        guard Date() < Self.promo230DeadlineDate else { return }
+        guard let campaign, campaign.applies(toVersion: currentAppVersion, at: now) else { return }
         guard !SilkProLicenseEngine.shared.isProActive else { return }
-        guard !UserDefaults.standard.bool(forKey: userDefaultsPromo230ShownKey) else { return }
+        let shownKey = "SilkPlayer.Promo.\(campaign.id).NoticeShown"
+        guard !UserDefaults.standard.bool(forKey: shownKey) else { return }
         guard !isShowingUpdateAlert else { return }
 
         let hasActiveMedia = PlayerWindowManager.shared.sessions.contains {
@@ -148,15 +193,17 @@ public final class UpdateService {
         }
         guard !hasActiveMedia else { return }
 
-        UserDefaults.standard.set(true, forKey: userDefaultsPromo230ShownKey)
+        UserDefaults.standard.set(true, forKey: shownKey)
 
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = ""
         alert.informativeText = ""
         alert.accessoryView = Self.makePromoAccessoryTextView(
-            title: L10n.tr("SilkPlayer Limited Offer", "SilkPlayer 限时优惠"),
-            message: Self.promo230LocalizedMessage()
+            title: campaign.localizedTitle(),
+            message: campaign.localizedMessage(),
+            linkDisplayText: campaign.linkDisplayText,
+            linkURL: campaign.linkURL
         )
         alert.addButton(withTitle: L10n.tr("OK", "知道了"))
 
@@ -168,7 +215,12 @@ public final class UpdateService {
         }
     }
 
-    private static func makePromoAccessoryTextView(title: String, message: String) -> NSView {
+    private static func makePromoAccessoryTextView(
+        title: String,
+        message: String,
+        linkDisplayText: String = "silkplayer.com",
+        linkURL: URL = URL(string: "https://silkplayer.com/#pricing")!
+    ) -> NSView {
         let width: CGFloat = 350
         let titleParagraph = NSMutableParagraphStyle()
         titleParagraph.alignment = .center
@@ -206,10 +258,10 @@ public final class UpdateService {
         }
 
         let nsFull = fullText as NSString
-        let linkRange = nsFull.range(of: "silkplayer.com")
-        if linkRange.location != NSNotFound, let url = URL(string: "https://silkplayer.com/#pricing") {
+        let linkRange = nsFull.range(of: linkDisplayText)
+        if linkRange.location != NSNotFound {
             attr.addAttributes([
-                .link: url,
+                .link: linkURL,
                 .foregroundColor: NSColor.linkColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue
             ], range: linkRange)
@@ -310,6 +362,7 @@ public final class UpdateService {
                     remoteVersion: edgeResult.version,
                     resolvedDownloadURL: edgeResult.downloadURL,
                     releaseNotes: edgeResult.notes,
+                    notesExpiresAt: edgeResult.notesExpiresAt,
                     completion: completion
                 )
                 return
@@ -320,6 +373,7 @@ public final class UpdateService {
                     remoteVersion: ghResult.version,
                     resolvedDownloadURL: ghResult.downloadURL,
                     releaseNotes: ghResult.notes,
+                    notesExpiresAt: nil,
                     completion: completion
                 )
                 return
@@ -331,7 +385,15 @@ public final class UpdateService {
 
     /// Formats concise release notes + download guidance shown in both NSAlert and SwiftUI update dialogs.
     public func formattedAlertMessage(for version: String) -> String {
-        let notesText = resolvedNotesText(for: version)
+        formattedAlertMessage(for: version, campaign: Self.activePromoCampaign, now: Date())
+    }
+
+    internal func formattedAlertMessage(
+        for version: String,
+        campaign: PromoCampaignConfig?,
+        now: Date
+    ) -> String {
+        let notesText = resolvedNotesText(for: version, campaign: campaign, now: now)
         let actionNote = L10n.tr(
             "Click \"Yes\" to download and install automatically in the background.",
             "点击「是」即可在端内静默下载并无损替换升级。"
@@ -342,15 +404,26 @@ public final class UpdateService {
         return "\(notesText)\n\n\(actionNote)"
     }
 
-    private func resolvedNotesText(for version: String) -> String {
+    private func resolvedNotesText(
+        for version: String,
+        campaign: PromoCampaignConfig?,
+        now: Date
+    ) -> String {
         if let raw = latestReleaseNotes?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-            return raw
+            if let expiresAt = latestReleaseNotesExpiresAt, now >= expiresAt {
+                latestReleaseNotes = nil
+                latestReleaseNotesExpiresAt = nil
+                UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesKey)
+                UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
+            } else {
+                return raw
+            }
         }
         let cleanVer = version.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+        if let campaign, campaign.applies(toVersion: cleanVer, at: now) {
+            return campaign.localizedMessage()
+        }
         if cleanVer == "2.3.1" {
-            if Date() < Self.promo230DeadlineDate {
-                return Self.promo230LocalizedMessage()
-            }
             return L10n.tr(
                 """
                 What's New in 2.3.1:
@@ -365,9 +438,6 @@ public final class UpdateService {
             )
         }
         if cleanVer == "2.3.0" {
-            if Date() < Self.promo230DeadlineDate {
-                return Self.promo230LocalizedMessage()
-            }
             return L10n.tr(
                 """
                 What's New in 2.3.0:
@@ -410,6 +480,7 @@ public final class UpdateService {
         remoteVersion: String,
         resolvedDownloadURL: String,
         releaseNotes: String?,
+        notesExpiresAt: Date? = nil,
         completion: @escaping @MainActor (Bool, String?) -> Void
     ) {
         let comparison = Self.compareVersions(remoteVersion, currentAppVersion)
@@ -418,24 +489,47 @@ public final class UpdateService {
             latestDownloadURL = resolvedDownloadURL
             let trimmedNotes = releaseNotes?.trimmingCharacters(in: .whitespacesAndNewlines)
             latestReleaseNotes = (trimmedNotes?.isEmpty == false) ? trimmedNotes : nil
+            latestReleaseNotesExpiresAt = (latestReleaseNotes != nil) ? notesExpiresAt : nil
             hasPendingUpdate = true
             UserDefaults.standard.set(remoteVersion, forKey: userDefaultsLatestVersionKey)
             UserDefaults.standard.set(resolvedDownloadURL, forKey: userDefaultsLatestDownloadURLKey)
             if let notes = latestReleaseNotes {
                 UserDefaults.standard.set(notes, forKey: userDefaultsLatestReleaseNotesKey)
+                if let notesExpiresAt {
+                    UserDefaults.standard.set(notesExpiresAt.timeIntervalSince1970, forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
+                }
             } else {
                 UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesKey)
+                UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
             }
             completion(true, remoteVersion)
         } else {
             latestDownloadURL = nil
             latestReleaseNotes = nil
+            latestReleaseNotesExpiresAt = nil
             hasPendingUpdate = false
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestVersionKey)
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestDownloadURLKey)
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesKey)
+            UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
             completion(false, nil)
         }
+    }
+
+    private nonisolated static func parseNotesExpirationDate(from json: [String: Any]) -> Date? {
+        guard let raw = json["notes_expires_at"] as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let parsed = fractional.date(from: trimmed) {
+            return parsed
+        }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: trimmed)
     }
 
     private nonisolated static func selectLocalizedNotes(from json: [String: Any]) -> String? {
@@ -476,7 +570,7 @@ public final class UpdateService {
 
     private nonisolated static func fetchFromOfficialEdge(
         appVersion: String
-    ) async -> (version: String, downloadURL: String, notes: String?)? {
+    ) async -> (version: String, downloadURL: String, notes: String?, notesExpiresAt: Date?)? {
         guard let url = URL(string: officialVersionEndpoint) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 6.0
@@ -497,7 +591,8 @@ public final class UpdateService {
             let cleanVer = rawVer.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
             guard !cleanVer.isEmpty else { return nil }
             let notes = selectLocalizedNotes(from: json)
-            return (cleanVer, updaterDownloadURLString(), notes)
+            let notesExpiresAt = parseNotesExpirationDate(from: json)
+            return (cleanVer, updaterDownloadURLString(), notes, notesExpiresAt)
         } catch {
             return nil
         }

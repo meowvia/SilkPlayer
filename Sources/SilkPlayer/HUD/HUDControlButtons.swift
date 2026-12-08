@@ -294,7 +294,10 @@ struct HUDSpeedMenuButton: View {
         if player.speed != 1.0 {
             return isMusicMode ? currentTheme.accentColor : .cyan
         }
-        return isMusicMode ? currentTheme.primaryText : .white.opacity(0.88)
+        if isMusicMode {
+            return currentTheme.primaryText
+        }
+        return .white.opacity(isHovered ? 0.88 : 0.52)
     }
 
     private var pillBackgroundColor: Color {
@@ -304,14 +307,17 @@ struct HUDSpeedMenuButton: View {
             }
             return isHovered ? currentTheme.pillSurface : Color.clear
         }
-        return Color.white.opacity(isHovered ? 0.14 : (player.speed != 1.0 ? 0.12 : 0.06))
+        if player.speed != 1.0 {
+            return Color.cyan.opacity(isHovered ? 0.22 : 0.14)
+        }
+        return Color.white.opacity(isHovered ? 0.12 : 0.04)
     }
 
     private var pillBorderColor: Color {
         if isMusicMode {
             return player.speed != 1.0 ? currentTheme.accentColor.opacity(0.4) : currentTheme.borderColor
         }
-        return player.speed != 1.0 ? Color.cyan.opacity(0.4) : Color.white.opacity(0.15)
+        return player.speed != 1.0 ? Color.cyan.opacity(0.45) : Color.white.opacity(isHovered ? 0.22 : 0.10)
     }
 
     private var speedPillText: String {
@@ -408,5 +414,243 @@ struct HUDReturnCapsuleButton: View {
             isHovered = hovering
         }
         .hudTooltip(helpText.isEmpty ? L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)") : helpText, edge: .bottom)
+    }
+}
+
+@MainActor
+struct HUDSubtitlePopoverButton: View {
+    @ObservedObject var player: PlayerCore
+    @State private var isHovered = false
+    @State private var isPopoverPresented = false
+
+    private var hasSubtitles: Bool { !player.subtitleTracks.isEmpty }
+    private var isSubtitleActive: Bool { player.hasActiveSoftSubtitleTrack }
+
+    var body: some View {
+        Button {
+            isPopoverPresented.toggle()
+        } label: {
+            Image(nsImage: SilkGlassIconRenderer.renderedSystemNSImage(
+                "captions.bubble",
+                pointSize: 20,
+                tint: isSubtitleActive ? .cyan : (hasSubtitles ? .white.opacity(0.55) : .white.opacity(0.35)),
+                isActive: isSubtitleActive
+            ))
+            .frame(width: 30, height: 30)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity((isHovered || isPopoverPresented) ? 0.16 : (isSubtitleActive ? 0.12 : 0.0)))
+            )
+            .contentShape(Circle())
+        }
+        .buttonStyle(SilkFluidSpringButtonStyle(pressedScale: 0.93, pressedOpacity: 0.86))
+        .frame(width: 30, height: 30)
+        .fixedSize()
+        .opacity(isHovered || isSubtitleActive || isPopoverPresented ? 1.0 : 0.96)
+        .scaleEffect(isHovered ? 1.08 : 1.0)
+        .animation(.spring(response: 0.20, dampingFraction: 0.75), value: isHovered)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .hudTooltip(
+            isPopoverPresented ? "" : L10n.tr("Subtitle Track Selection (S)", "字幕选择 (S)"),
+            edge: .top,
+            horizontalAlignment: .center
+        )
+        .popover(isPresented: $isPopoverPresented, arrowEdge: .top) {
+            HUDSubtitlePopoverContent(player: player, isPresented: $isPopoverPresented)
+        }
+        .onChange(of: isPopoverPresented) { _, presented in
+            player.isSubtitlePopoverVisible = presented
+        }
+        .onDisappear {
+            isPopoverPresented = false
+            player.isSubtitlePopoverVisible = false
+        }
+    }
+}
+
+@MainActor
+private struct HUDSubtitlePopoverContent: View {
+    @ObservedObject var player: PlayerCore
+    @Binding var isPresented: Bool
+
+    private var hasSubtitles: Bool { !player.subtitleTracks.isEmpty }
+    private var isSubtitleActive: Bool { player.hasActiveSoftSubtitleTrack }
+    private var canAdjustScale: Bool { isSubtitleActive && !player.isActiveSubtitleBitmapBased }
+
+    private var delayText: String {
+        abs(player.subtitleDelay) < 0.05 ? "0.0s" : String(format: "%+.1fs", player.subtitleDelay)
+    }
+
+    private var scaleText: String {
+        if isSubtitleActive && player.isActiveSubtitleBitmapBased {
+            return L10n.tr("Bitmap", "图形字幕")
+        }
+        return "\(Int(round(player.subtitleScale * 100)))%"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(L10n.tr("Subtitles", "字幕"))
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if hasSubtitles {
+                    Button(isSubtitleActive ? L10n.turnOffSubtitles : L10n.turnOnSubtitles) {
+                        if isSubtitleActive {
+                            player.setSubtitleTrack(id: 0, notifyOSD: true)
+                        } else {
+                            player.enableSubtitles(notifyOSD: true)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                Button("＋ " + L10n.tr("Load", "载入")) {
+                    isPresented = false
+                    player.openSubtitleDialog()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            if hasSubtitles {
+                Divider()
+
+                // Continuous subtitle delay controls (popover stays open for rapid clicks)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(L10n.subtitleDelay)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(delayText)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(abs(player.subtitleDelay) >= 0.05 ? Color.accentColor : .primary)
+                        Button(L10n.tr("Reset", "重置")) {
+                            player.resetSubtitleDelay()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11))
+                        .disabled(abs(player.subtitleDelay) < 0.05)
+                    }
+
+                    HStack(spacing: 6) {
+                        ForEach([-0.5, -0.1, 0.1, 0.5], id: \.self) { delta in
+                            Button {
+                                player.adjustSubtitleDelay(by: delta)
+                            } label: {
+                                Text(delta > 0 ? String(format: "+%.1fs", delta) : String(format: "%.1fs", delta))
+                                    .font(.system(size: 11, weight: .medium))
+                                    .monospacedDigit()
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+                .disabled(!isSubtitleActive)
+                .opacity(isSubtitleActive ? 1.0 : 0.45)
+
+                // Continuous subtitle scale controls
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(L10n.subtitleScale)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(scaleText)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(abs(player.subtitleScale - 1.0) >= 0.04 ? Color.accentColor : .primary)
+                        Button(L10n.tr("Reset", "重置")) {
+                            player.resetSubtitleScale()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11))
+                        .disabled(!canAdjustScale || abs(player.subtitleScale - 1.0) < 0.04)
+                    }
+
+                    HStack(spacing: 6) {
+                        Button {
+                            player.adjustSubtitleScale(by: -0.05)
+                        } label: {
+                            Image(systemName: "minus")
+                                .frame(width: 18, height: 16)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Slider(
+                            value: Binding(
+                                get: { min(1.8, max(0.6, player.subtitleScale)) },
+                                set: { player.setSubtitleScale($0) }
+                            ),
+                            in: 0.6...1.8,
+                            step: 0.05
+                        )
+                        .controlSize(.small)
+
+                        Button {
+                            player.adjustSubtitleScale(by: 0.05)
+                        } label: {
+                            Image(systemName: "plus")
+                                .frame(width: 18, height: 16)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                .disabled(!canAdjustScale)
+                .opacity(canAdjustScale ? 1.0 : 0.45)
+
+                Divider()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(player.subtitleTracks) { track in
+                            let isSelected = track.id == player.selectedSubtitleTrackId
+                            Button {
+                                player.setSubtitleTrack(id: track.id, notifyOSD: true)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: isSelected ? "checkmark" : "")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .frame(width: 12)
+                                        .foregroundStyle(isSelected ? Color.accentColor : .clear)
+                                    Text(track.displayName)
+                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 150)
+            } else {
+                Divider()
+                Text(L10n.tr("No Embedded Subtitles", "无内封字幕"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 6)
+            }
+        }
+        .padding(12)
+        .frame(width: 276)
     }
 }

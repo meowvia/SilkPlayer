@@ -22,7 +22,7 @@ public enum HUDLayoutTier: Equatable {
     }
 
     public var showsStep5Buttons: Bool {
-        self == .expanded || self == .standard
+        false
     }
 
     public var retainsPrevNextButtons: Bool {
@@ -34,9 +34,9 @@ public enum HUDLayoutTier: Equatable {
         isAudioOnly || self != .minimal
     }
 
-    /// Whether the inline volume slider is shown on the bottom control bar.
+    /// Whether the inline volume slider is shown on the bottom control bar (music mode only).
     public func showsVolumeSlider(isAudioOnly: Bool) -> Bool {
-        isAudioOnly || self != .minimal
+        isAudioOnly
     }
 
     /// Whether the fullscreen toggle button is displayed on the bottom bar.
@@ -46,7 +46,7 @@ public enum HUDLayoutTier: Equatable {
 
     /// Whether the audio track selector menu is directly visible on the bottom bar.
     public func showsAudioTrackButton(isAudioOnly: Bool) -> Bool {
-        !isAudioOnly && (self == .expanded || self == .standard)
+        !isAudioOnly && self != .minimal
     }
 
     /// Whether the subtitle track selector menu is directly visible on the bottom bar.
@@ -54,14 +54,14 @@ public enum HUDLayoutTier: Equatable {
         !isAudioOnly && self != .minimal
     }
 
-    /// Whether the secondary "More" menu button is displayed on the bottom bar.
+    /// Whether the secondary "More" menu button is displayed on the bottom bar (ultra-narrow video fallback only).
     public func showsMoreMenuButton(isAudioOnly: Bool) -> Bool {
-        !isAudioOnly && self != .expanded
+        !isAudioOnly && self == .minimal
     }
 
-    /// Whether the Preferences button is directly displayed on the bottom bar.
+    /// Whether the Preferences button is directly displayed on the bottom bar (music mode only; video moves to context menu).
     public func showsDirectSettingsButton(isAudioOnly: Bool) -> Bool {
-        isAudioOnly || self == .expanded
+        isAudioOnly
     }
 
     /// Whether horizontal width permits inline leftward expansion of `HUDVolumeSlider`
@@ -90,6 +90,266 @@ public enum HUDLayoutTier: Equatable {
         case .minimal: return 6
         case .compact, .standard: return 8
         case .expanded: return 12
+        }
+    }
+}
+
+public struct HUDTopBarSpecVisibility: Equatable, Sendable {
+    public let showHDR: Bool
+    public let showResolution: Bool
+    public let showCodec: Bool
+    public let showMetal: Bool
+
+    public init(showHDR: Bool, showResolution: Bool, showCodec: Bool, showMetal: Bool) {
+        self.showHDR = showHDR
+        self.showResolution = showResolution
+        self.showCodec = showCodec
+        self.showMetal = showMetal
+    }
+}
+
+public struct HUDTopBarSolvedFrames: Equatable, Sendable {
+    public let leadingFrame: CGRect?
+    public let centerFrame: CGRect?
+    public let trailingFrame: CGRect
+
+    public init(leadingFrame: CGRect?, centerFrame: CGRect?, trailingFrame: CGRect) {
+        self.leadingFrame = leadingFrame
+        self.centerFrame = centerFrame
+        self.trailingFrame = trailingFrame
+    }
+}
+
+public enum HUDTopBarLayoutEngine {
+    public static let minimumInterGroupSpacing: CGFloat = 10
+    public static let minimumReadableCenterWidth: CGFloat = 72
+
+    public static func specVisibility(
+        topBarWidth: CGFloat,
+        tier: HUDLayoutTier,
+        isFullscreen: Bool,
+        isVertical: Bool,
+        isAudioOnly: Bool,
+        hasTitle: Bool,
+        hdrLabel: String?,
+        hasResolution: Bool,
+        hasCodec: Bool,
+        showClockInTrailing: Bool
+    ) -> HUDTopBarSpecVisibility {
+        guard !isVertical else {
+            return HUDTopBarSpecVisibility(showHDR: false, showResolution: false, showCodec: false, showMetal: false)
+        }
+
+        let trafficLightPadding: CGFloat = isFullscreen ? 0 : (tier == .minimal ? 54 : 70)
+        let clockWidth: CGFloat = (isFullscreen && showClockInTrailing) ? 72 : 0
+        let inspectorWidth: CGFloat = tier != .minimal ? 38 : 0
+        let estimatedTrailingWidth: CGFloat = clockWidth + 30 + inspectorWidth + 82
+
+        let trimmedHDR = hdrLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hdrWidth: CGFloat = trimmedHDR.isEmpty ? 0 : (ceil(CGFloat(trimmedHDR.count) * 7.2) + 40.0)
+        let resWidth: CGFloat = (hasResolution && tier != .minimal) ? 64 : 0
+        let codecWidth: CGFloat = (hasCodec && !isAudioOnly && tier != .minimal) ? 52 : 0
+        let metalWidth: CGFloat = (tier == .expanded) ? 64 : 0
+
+        let secondaryBudget: CGFloat
+        if hasTitle && !isAudioOnly {
+            let minTitleReserve: CGFloat = {
+                switch tier {
+                case .expanded, .standard: return 160
+                case .compact: return 120
+                case .minimal: return 84
+                }
+            }()
+            let totalGapBudget = max(0, topBarWidth - estimatedTrailingWidth - minTitleReserve - minimumInterGroupSpacing * 2)
+            let centeredHalfBudget = max(0, topBarWidth * 0.5 - 95)
+            secondaryBudget = min(totalGapBudget, max(centeredHalfBudget, min(totalGapBudget, 240)))
+        } else {
+            secondaryBudget = max(0, topBarWidth - estimatedTrailingWidth - minimumInterGroupSpacing)
+        }
+
+        var usedWidth = trafficLightPadding
+        let showHDR = !trimmedHDR.isEmpty
+        if showHDR {
+            usedWidth += hdrWidth
+        }
+
+        var showResolution = false
+        if resWidth > 0 && usedWidth + resWidth <= secondaryBudget {
+            usedWidth += resWidth
+            showResolution = true
+        }
+
+        var showCodec = false
+        if codecWidth > 0 && usedWidth + codecWidth <= secondaryBudget {
+            usedWidth += codecWidth
+            showCodec = true
+        }
+
+        var showMetal = false
+        if metalWidth > 0 && usedWidth + metalWidth <= secondaryBudget {
+            usedWidth += metalWidth
+            showMetal = true
+        }
+
+        return HUDTopBarSpecVisibility(
+            showHDR: showHDR,
+            showResolution: showResolution,
+            showCodec: showCodec,
+            showMetal: showMetal
+        )
+    }
+
+    public static func solveFrames(
+        bounds: CGRect,
+        leadingNatural: CGSize?,
+        centerNatural: CGSize?,
+        trailingNatural: CGSize,
+        maxCenterWidth: CGFloat,
+        minSpacing: CGFloat = minimumInterGroupSpacing,
+        minReadableCenterWidth: CGFloat = minimumReadableCenterWidth
+    ) -> HUDTopBarSolvedFrames {
+        let trailingW = min(max(0, trailingNatural.width), max(0, bounds.width))
+        let trailingH = max(0, trailingNatural.height)
+        let trailingX = bounds.maxX - trailingW
+        let trailingFrame = CGRect(
+            x: trailingX,
+            y: bounds.midY - trailingH / 2,
+            width: trailingW,
+            height: trailingH
+        )
+
+        let leftOfTrailingMaxX = trailingW > 0 ? (trailingX - minSpacing) : bounds.maxX
+        let hasCenterCandidate = (centerNatural?.width ?? 0) > 0
+
+        let leadingFrame: CGRect?
+        let centerMinX: CGFloat
+        if let leadingSize = leadingNatural, leadingSize.width > 0 {
+            let hardMaxLeadingW = max(0, leftOfTrailingMaxX - bounds.minX)
+            let resolvedLeadingW: CGFloat
+            if hasCenterCandidate {
+                let targetMaxLeading = hardMaxLeadingW - minSpacing - minReadableCenterWidth
+                if leadingSize.width <= targetMaxLeading {
+                    resolvedLeadingW = leadingSize.width
+                } else if targetMaxLeading >= 80 {
+                    resolvedLeadingW = targetMaxLeading
+                } else {
+                    resolvedLeadingW = min(leadingSize.width, hardMaxLeadingW)
+                }
+            } else {
+                resolvedLeadingW = min(leadingSize.width, hardMaxLeadingW)
+            }
+
+            let leadingH = max(0, leadingSize.height)
+            let frame = CGRect(
+                x: bounds.minX,
+                y: bounds.midY - leadingH / 2,
+                width: resolvedLeadingW,
+                height: leadingH
+            )
+            leadingFrame = frame
+            centerMinX = resolvedLeadingW > 0 ? (frame.maxX + minSpacing) : bounds.minX
+        } else {
+            leadingFrame = nil
+            centerMinX = bounds.minX
+        }
+
+        let centerFrame: CGRect?
+        if let centerSize = centerNatural, centerSize.width > 0 {
+            let availableGap = max(0, leftOfTrailingMaxX - centerMinX)
+            if availableGap >= minReadableCenterWidth {
+                let centerW = min(centerSize.width, min(maxCenterWidth, availableGap))
+                let centerH = max(0, centerSize.height)
+                let idealX = bounds.midX - centerW / 2
+                let maxCenterX = leftOfTrailingMaxX - centerW
+                let clampedX = min(max(idealX, centerMinX), maxCenterX)
+                centerFrame = CGRect(
+                    x: clampedX,
+                    y: bounds.midY - centerH / 2,
+                    width: centerW,
+                    height: centerH
+                )
+            } else {
+                centerFrame = nil
+            }
+        } else {
+            centerFrame = nil
+        }
+
+        return HUDTopBarSolvedFrames(
+            leadingFrame: leadingFrame,
+            centerFrame: centerFrame,
+            trailingFrame: trailingFrame
+        )
+    }
+}
+
+enum HUDTopBarSlot: Equatable {
+    case leading
+    case center
+    case trailing
+}
+
+struct HUDTopBarSlotKey: LayoutValueKey {
+    static let defaultValue: HUDTopBarSlot = .leading
+}
+
+struct HUDTopBarLayout: Layout {
+    let maxCenterWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxHeight = subviews.reduce(CGFloat(30)) { current, subview in
+            max(current, subview.sizeThatFits(.unspecified).height)
+        }
+        return CGSize(width: proposal.width ?? 800, height: maxHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let leadingView = subviews.first { $0[HUDTopBarSlotKey.self] == .leading }
+        let centerView = subviews.first { $0[HUDTopBarSlotKey.self] == .center }
+        let trailingView = subviews.first { $0[HUDTopBarSlotKey.self] == .trailing }
+
+        let leadingSize = leadingView?.sizeThatFits(.unspecified)
+        let centerSize = centerView?.sizeThatFits(.unspecified)
+        let trailingSize = trailingView?.sizeThatFits(.unspecified) ?? .zero
+
+        let frames = HUDTopBarLayoutEngine.solveFrames(
+            bounds: bounds,
+            leadingNatural: leadingSize,
+            centerNatural: centerSize,
+            trailingNatural: trailingSize,
+            maxCenterWidth: maxCenterWidth
+        )
+
+        if let leadingView, let leadingFrame = frames.leadingFrame {
+            leadingView.place(
+                at: CGPoint(x: leadingFrame.minX, y: leadingFrame.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: leadingFrame.width, height: leadingFrame.height)
+            )
+        }
+
+        if let centerView {
+            if let centerFrame = frames.centerFrame {
+                centerView.place(
+                    at: CGPoint(x: centerFrame.minX, y: centerFrame.midY),
+                    anchor: .leading,
+                    proposal: ProposedViewSize(width: centerFrame.width, height: centerFrame.height)
+                )
+            } else {
+                centerView.place(
+                    at: CGPoint(x: bounds.midX, y: bounds.midY),
+                    anchor: .center,
+                    proposal: ProposedViewSize(width: 0, height: 0)
+                )
+            }
+        }
+
+        if let trailingView {
+            trailingView.place(
+                at: CGPoint(x: frames.trailingFrame.maxX, y: frames.trailingFrame.midY),
+                anchor: .trailing,
+                proposal: ProposedViewSize(width: frames.trailingFrame.width, height: frames.trailingFrame.height)
+            )
         }
     }
 }
@@ -137,6 +397,8 @@ public struct PlayerHUDView: View {
     @State private var idleTask: Task<Void, Never>? = nil
     @State private var mouseMonitor: Any?
     @State private var isCursorHidden: Bool = false
+    @State private var showPosterProHint: Bool = false
+    @State private var posterProHintTask: Task<Void, Never>? = nil
 
     public init(
         player: PlayerCore,
@@ -190,17 +452,17 @@ public struct PlayerHUDView: View {
                         endPoint: .bottom
                     )
                     .frame(maxWidth: .infinity)
-                    .frame(height: tier == .minimal ? 112 : 136)
+                    .frame(height: tier == .minimal ? 92 : 108)
                 }
                 .edgesIgnoringSafeArea(.all)
                 .opacity(isHUDActive ? 1.0 : 0.0)
                 .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
-                    topBar(tier: tier, isHUDActive: isHUDActive)
+                    topBar(tier: tier, availableWidth: availableWidth, isHUDActive: isHUDActive)
                         .padding(.horizontal, 16)
                         .padding(.top, player.isFullscreen ? 16 : (player.isEffectiveVertical ? 12 : 40))
-                        .allowsHitTesting(isHUDActive)
+                        .allowsHitTesting(isHUDActive || player.isEnhanceTrialUpsellVisible)
                     Spacer()
                         .allowsHitTesting(false)
 
@@ -257,69 +519,53 @@ public struct PlayerHUDView: View {
     }
 
     // MARK: - Top Information Bar
-    private func topBar(tier: HUDLayoutTier, isHUDActive: Bool) -> some View {
+    private func topBar(tier: HUDLayoutTier, availableWidth: CGFloat, isHUDActive: Bool) -> some View {
         let isVertical = player.isEffectiveVertical
-        return ZStack(alignment: .center) {
-            // 1. Base Layer: Leading Spec Badges + Trailing Quick Actions
-            HStack(alignment: .center, spacing: 10) {
-                if !isVertical {
-                    specBadgesRow(tier: tier)
-                        .padding(.leading, player.isFullscreen ? 0 : (tier == .minimal ? 54 : 70)) // Avoid traffic lights in windowed mode
-                        .opacity(isHUDActive ? 1.0 : 0.0)
-                        .allowsHitTesting(false)
-                }
+        let hasCenterTitle = !isVertical && !player.mediaTitle.isEmpty && !player.isAudioOnly
+        let topBarWidth = max(0, availableWidth - (player.isFullscreen ? 0 : 16) - 32)
+        let effectiveHDRLabel: String? = (player.isHDRContent || player.isDolbyVision)
+            ? (player.hdrFormatString.isEmpty ? (player.isDolbyVision ? "Dolby Vision" : "HDR") : player.hdrFormatString)
+            : nil
+        let hasResolution = player.videoWidth > 0 && player.videoHeight > 0 && !player.isEffectiveVertical
+        let hasCodec = !player.isAudioOnly && !player.videoCodec.isEmpty && player.videoCodec != "Unknown"
+        let visibility = HUDTopBarLayoutEngine.specVisibility(
+            topBarWidth: topBarWidth,
+            tier: tier,
+            isFullscreen: player.isFullscreen,
+            isVertical: isVertical,
+            isAudioOnly: player.isAudioOnly,
+            hasTitle: hasCenterTitle,
+            hdrLabel: effectiveHDRLabel,
+            hasResolution: hasResolution,
+            hasCodec: hasCodec,
+            showClockInTrailing: settings.showLocalTimeInFullscreen
+        )
+        let hasSpecBadges = !player.shouldHideFormatBadgesForEnhanceTrial && (
+            visibility.showHDR || visibility.showResolution || visibility.showCodec || visibility.showMetal
+        )
+        let hasTrialCountdown = player.isEnhanceTrialCountdownVisible && player.enhanceTrialRemainingSeconds != nil
+        let showLeadingSlot = !isVertical && (hasSpecBadges || hasTrialCountdown)
+        let maxCenterWidth: CGFloat = max(160, tier == .expanded ? 460 : 280)
 
-                Spacer()
-                    .allowsHitTesting(false)
-
-                // Trailing: Optional Fullscreen Clock + Quick Action Buttons
-                HStack(spacing: 8) {
-                    if player.isFullscreen && settings.showLocalTimeInFullscreen {
-                        FullscreenClockView()
-                            .opacity(isHUDActive ? 1.0 : 0.60)
+        return HUDTopBarLayout(maxCenterWidth: maxCenterWidth) {
+            if showLeadingSlot {
+                ZStack(alignment: .leading) {
+                    if hasSpecBadges {
+                        specBadgesRow(tier: tier, visibility: visibility, effectiveHDRLabel: effectiveHDRLabel)
+                            .opacity(isHUDActive ? 1.0 : 0.0)
                             .allowsHitTesting(false)
                     }
 
-                    // Trailing Quick Action Buttons: Pin, Inspector, Close
-                    HStack(spacing: 8) {
-                        // Window Pin / Always on Top Button
-                        HUDCircleButton(
-                            icon: settings.keepWindowOnTop ? "pin.fill" : "pin",
-                            isActive: settings.keepWindowOnTop,
-                            helpText: settings.keepWindowOnTop ? L10n.tr("Unpin Window", "取消窗口置顶") : L10n.tr("Keep Window on Top", "保持窗口置顶")
-                        ) {
-                            PlayerWindowManager.shared.toggleAlwaysOnTop()
-                            let next = PlayerWindowManager.shared.isAlwaysOnTop
-                            player.showOSD(.pictureAdjustment(name: L10n.tr("Always on Top", "窗口置顶"), value: next ? L10n.tr("On", "开启") : L10n.tr("Off", "关闭")))
-                        }
-
-                        // Media Inspector Button
-                        if tier != .minimal && !isVertical {
-                            HUDCircleButton(
-                                icon: player.isInspectorVisible ? "info.circle.fill" : "info.circle",
-                                isActive: player.isInspectorVisible,
-                                helpText: L10n.tr("Media Properties (I)", "媒体属性 (I)")
-                            ) {
-                                player.toggleInspector()
-                            }
-                        }
-
-                        // Return / Exit Playback Capsule Button
-                        HUDReturnCapsuleButton(
-                            helpText: L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)")
-                        ) {
-                            player.isPlaylistDrawerVisible = false
-                            player.isInspectorVisible = false
-                            onClosePlayback?()
-                        }
-                    }
-                    .opacity(isHUDActive ? 1.0 : 0.0)
-                    .allowsHitTesting(isHUDActive)
+                    enhanceTrialTopLeftOverlay
                 }
+                .padding(.leading, player.isFullscreen ? 0 : (tier == .minimal ? 54 : 70)) // Avoid traffic lights in windowed mode
+                .animation(.easeInOut(duration: 0.22), value: player.shouldHideFormatBadgesForEnhanceTrial)
+                .animation(.easeInOut(duration: 0.22), value: player.isEnhanceTrialCountdownVisible)
+                .animation(.easeInOut(duration: 0.22), value: player.isEnhanceTrialUpsellVisible)
+                .layoutValue(key: HUDTopBarSlotKey.self, value: .leading)
             }
 
-            // 2. Center Overlay: Active Media Title (Hidden on vertical videos for clean zero-occlusion)
-            if !isVertical && !player.mediaTitle.isEmpty && !player.isAudioOnly {
+            if hasCenterTitle {
                 let sanitized = MediaFilenameSanitizer.sanitize(player.mediaTitle)
                 Text(sanitized.headerTitle)
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -338,24 +584,105 @@ public struct PlayerHUDView: View {
                         Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
                     )
                     .shadow(color: Color.black.opacity(0.30), radius: 6, x: 0, y: 2)
-                    .frame(maxWidth: max(160, tier == .expanded ? 460 : 280))
+                    .frame(maxWidth: maxCenterWidth)
                     .help(player.mediaTitle)
                     .opacity(isHUDActive ? 1.0 : 0.0)
                     .allowsHitTesting(false)
+                    .layoutValue(key: HUDTopBarSlotKey.self, value: .center)
             }
+
+            // Trailing: Optional Fullscreen Clock + Quick Action Buttons
+            HStack(spacing: 8) {
+                if player.isFullscreen && settings.showLocalTimeInFullscreen {
+                    FullscreenClockView()
+                        .opacity(isHUDActive ? 1.0 : 0.60)
+                        .allowsHitTesting(false)
+                }
+
+                // Trailing Quick Action Buttons: Pin, Inspector, Close
+                HStack(spacing: 8) {
+                    // Window Pin / Always on Top Button
+                    HUDCircleButton(
+                        icon: settings.keepWindowOnTop ? "pin.fill" : "pin",
+                        isActive: settings.keepWindowOnTop,
+                        helpText: settings.keepWindowOnTop ? L10n.tr("Unpin Window", "取消窗口置顶") : L10n.tr("Keep Window on Top", "保持窗口置顶")
+                    ) {
+                        PlayerWindowManager.shared.toggleAlwaysOnTop()
+                        let next = PlayerWindowManager.shared.isAlwaysOnTop
+                        player.showOSD(.pictureAdjustment(name: L10n.tr("Always on Top", "窗口置顶"), value: next ? L10n.tr("On", "开启") : L10n.tr("Off", "关闭")))
+                    }
+
+                    // Media Inspector Button
+                    if tier != .minimal && !isVertical {
+                        HUDCircleButton(
+                            icon: player.isInspectorVisible ? "info.circle.fill" : "info.circle",
+                            isActive: player.isInspectorVisible,
+                            helpText: L10n.tr("Media Properties (I)", "媒体属性 (I)")
+                        ) {
+                            player.toggleInspector()
+                        }
+                    }
+
+                    // Return / Exit Playback Capsule Button
+                    HUDReturnCapsuleButton(
+                        helpText: L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)")
+                    ) {
+                        player.isPlaylistDrawerVisible = false
+                        player.isInspectorVisible = false
+                        onClosePlayback?()
+                    }
+                }
+                .opacity(isHUDActive ? 1.0 : 0.0)
+                .allowsHitTesting(isHUDActive)
+            }
+            .fixedSize()
+            .layoutValue(key: HUDTopBarSlotKey.self, value: .trailing)
+        }
+    }
+
+    // MARK: - Top-Left Picture Enhance Pro Trial Countdown Pill (Zero-Modal)
+    @ViewBuilder
+    private var enhanceTrialTopLeftOverlay: some View {
+        if player.isEnhanceTrialCountdownVisible, let sec = player.enhanceTrialRemainingSeconds {
+            HStack(spacing: 5.5) {
+                SilkGlassSystemIcon("sparkles.tv.fill", size: 12.5, tint: .cyan)
+                Text(L10n.tr("Picture Enhance Pro Preview · \(sec)s", "画质增强 Pro 试看剩余 \(sec)s"))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundColor(.white.opacity(0.95))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(Color.black.opacity(0.34))
+                }
+            )
+            .overlay(
+                Capsule().strokeBorder(Color.cyan.opacity(0.35), lineWidth: 0.7)
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 2)
+            .allowsHitTesting(false)
+            .transition(.opacity)
         }
     }
 
     // MARK: - Real-time Media Spec Badges (HDR / 4K / Codec / Audio)
-    private func specBadgesRow(tier: HUDLayoutTier) -> some View {
+    private func specBadgesRow(
+        tier: HUDLayoutTier,
+        visibility: HUDTopBarSpecVisibility,
+        effectiveHDRLabel: String?
+    ) -> some View {
         HStack(spacing: 6) {
             // 1. Dynamic HDR / Dolby Vision Spec Badge (Read-only media specification indicator)
-            if player.isHDRContent || player.isDolbyVision {
+            if visibility.showHDR, let hdrLabel = effectiveHDRLabel {
                 HStack(spacing: 4.5) {
                     SilkGlassSystemIcon(player.isDolbyVision ? "sparkles.tv" : "sun.max.fill", size: 13.5, tint: .orange)
 
-                    Text(player.hdrFormatString.isEmpty ? (player.isDolbyVision ? "Dolby Vision" : "HDR") : player.hdrFormatString)
+                    Text(hdrLabel)
                         .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 8)
@@ -373,7 +700,7 @@ public struct PlayerHUDView: View {
             }
 
             // 2. Resolution Badge (e.g. 4K UHD, 1080p HD, 8K)
-            if player.videoWidth > 0 && player.videoHeight > 0 && tier != .minimal && !player.isEffectiveVertical {
+            if visibility.showResolution {
                 Text(resolutionText)
                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .lineLimit(1)
@@ -393,9 +720,11 @@ public struct PlayerHUDView: View {
             }
 
             // 3. Codec Badge (e.g. HEVC, H.264, AV1, ProRes)
-            if !player.isAudioOnly && tier != .minimal && !player.videoCodec.isEmpty && player.videoCodec != "Unknown" {
+            if visibility.showCodec {
                 Text(cleanCodecText)
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize()
                     .foregroundColor(.cyan.opacity(0.95))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4.5)
@@ -411,7 +740,7 @@ public struct PlayerHUDView: View {
             }
 
             // 4. Hardware Direct Zero-Copy Badge
-            if tier == .expanded {
+            if visibility.showMetal {
                 HStack(spacing: 3.5) {
                     Circle()
                         .fill(Color.green)
@@ -419,8 +748,10 @@ public struct PlayerHUDView: View {
                         .shadow(color: Color.green.opacity(0.8), radius: 3)
                     Text("METAL")
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
                         .foregroundColor(.green.opacity(0.95))
                 }
+                .fixedSize()
                 .padding(.horizontal, 6.5)
                 .padding(.vertical, 4.5)
                 .background(
@@ -460,10 +791,68 @@ public struct PlayerHUDView: View {
     // MARK: - Bottom Cinema-Embedded HUD Controls (No Clunky Physical Bar Box)
     @ViewBuilder
     private func bottomControls(tier: HUDLayoutTier, width: CGFloat) -> some View {
-        VStack(spacing: tier == .minimal ? 6 : 8) {
+        VStack(spacing: tier == .minimal ? 3 : 4) {
             // 1. Sleek Scrubber Progress Section (Directly embedded on video canvas)
             PlayerProgressSection(player: player, clock: player.clock, playlist: playlist, tier: tier)
                 .padding(.horizontal, tier == .minimal ? 6 : 16)
+                .overlay(alignment: .topLeading) {
+                    if showPosterProHint {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(Color(red: 0.86, green: 0.20, blue: 0.24))
+                                .frame(width: 6, height: 6)
+                            Text(L10n.tr("Poster Screenshot · Pro", "海报截图 · Pro 专属"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.white)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(Color.black.opacity(0.84))
+                                .overlay(
+                                    Capsule()
+                                        .stroke(Color(red: 0.86, green: 0.20, blue: 0.24).opacity(0.65), lineWidth: 1)
+                                )
+                        )
+                        .fixedSize()
+                        .offset(x: tier.wingHorizontalPadding + 14, y: -34)
+                        .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                    } else if player.isEnhanceTrialUpsellVisible {
+                        Button {
+                            player.dismissEnhanceTrialUpsellAndRestoreBadgesAfterDelay()
+                            PlayerWindowManager.shared.openSettings(initialTab: 3)
+                        } label: {
+                            HStack(spacing: 6) {
+                                SilkGlassSystemIcon("sparkles.tv.fill", size: 12.5, tint: .cyan)
+                                Text(L10n.tr("Unlock Pro to Continue Picture Enhance", "解锁 Pro，继续使用画质增强"))
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(.cyan.opacity(0.92))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                ZStack {
+                                    Capsule().fill(.ultraThinMaterial)
+                                    Capsule().fill(Color.black.opacity(0.72))
+                                }
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(Color.cyan.opacity(0.55), lineWidth: 0.8)
+                            )
+                            .shadow(color: Color.black.opacity(0.35), radius: 8, x: 0, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .offset(x: tier.wingHorizontalPadding + 48, y: -34)
+                        .allowsHitTesting(true)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
+                    }
+                }
 
             // 2. Cohesive Transport and Functional Controls
             ZStack(alignment: .center) {
@@ -481,18 +870,18 @@ public struct PlayerHUDView: View {
             .zIndex(20)
         }
         .padding(.horizontal, tier.outerBottomHorizontalPadding)
-        .padding(.top, 24)
-        .padding(.bottom, 14)
+        .padding(.top, 8)
+        .padding(.bottom, player.isFullscreen ? 8 : 4)
         .background(Color.clear)
         .shadow(color: .black.opacity(0.75), radius: 3.5, x: 0, y: 1.0)
     }
 
-    // MARK: - Center Transport Group (Symmetrical & Physically Centered)
+    // MARK: - Center Transport Group (Symmetrical & Physically Centered: 3 items)
     @ViewBuilder
     private func centerControls(tier: HUDLayoutTier, width: CGFloat) -> some View {
         let spacing: CGFloat = tier == .minimal ? 10 : 14
         HStack(spacing: spacing) {
-            // 1. 上一集 (常驻全部模式，最小/紧凑窗口首选保留)
+            // 1. 上一集
             HUDTransportButton(
                 icon: "backward.end.fill",
                 size: (tier == .minimal || tier == .compact) ? 12 : 13,
@@ -504,35 +893,7 @@ public struct PlayerHUDView: View {
             }
             .accessibilityLabel(L10n.previousTrack)
 
-            // 2. 快退 5 秒 (仅 expanded, standard 宽松模式直显，音频模式下隐藏)
-            if !player.isAudioOnly && (tier == .expanded || tier == .standard) {
-                let backStep = Int(settings.shortSeekStep)
-                let backIcon = backStep == 5 ? "gobackward.5" : (backStep == 10 ? "gobackward.10" : "gobackward")
-                HUDTransportButton(
-                    icon: backIcon,
-                    size: 13.5,
-                    weight: .medium,
-                    helpText: L10n.tr("Step backward \(backStep)s (←)", "快退 \(backStep) 秒 (←)")
-                ) {
-                    player.step(seconds: -Double(backStep))
-                }
-                .accessibilityLabel(L10n.tr("Step backward \(backStep)s", "快退 \(backStep) 秒"))
-            }
-
-            // 3. 上一帧 (仅 expanded 模式直显，音频模式下隐藏)
-            if !player.isAudioOnly && tier == .expanded {
-                HUDTransportButton(
-                    icon: "backward.frame",
-                    size: 13.5,
-                    weight: .medium,
-                    helpText: L10n.tr("Previous Frame ( [ )", "上一帧 / 逐帧微调 ( [ )")
-                ) {
-                    player.stepFrame(forward: false)
-                }
-                .accessibilityLabel(L10n.tr("Previous Frame", "上一帧"))
-            }
-
-            // 4. 播放 / 暂停 (核心大圆形播放键 - 任何模式永远常驻绝对中轴)
+            // 2. 播放 / 暂停 (核心大圆形播放键)
             Button(action: { player.togglePlayPause() }) {
                 ZStack {
                     Circle()
@@ -562,35 +923,7 @@ public struct PlayerHUDView: View {
             .accessibilityLabel(player.isPlaying ? L10n.pause : L10n.play)
             .hudTooltip("\(player.isPlaying ? L10n.pause : L10n.play) (Space)", edge: .top)
 
-            // 5. 下一帧 (仅 expanded 模式直显，音频模式下隐藏)
-            if !player.isAudioOnly && tier == .expanded {
-                HUDTransportButton(
-                    icon: "forward.frame",
-                    size: 13.5,
-                    weight: .medium,
-                    helpText: L10n.tr("Next Frame ( ] )", "下一帧 / 逐帧微调 ( ] )")
-                ) {
-                    player.stepFrame(forward: true)
-                }
-                .accessibilityLabel(L10n.tr("Next Frame", "下一帧"))
-            }
-
-            // 6. 快进 5 秒 (仅 expanded, standard 宽松模式直显，音频模式下隐藏)
-            if !player.isAudioOnly && (tier == .expanded || tier == .standard) {
-                let forwardStep = Int(settings.shortSeekStep)
-                let forwardIcon = forwardStep == 5 ? "goforward.5" : (forwardStep == 10 ? "goforward.10" : "goforward")
-                HUDTransportButton(
-                    icon: forwardIcon,
-                    size: 13.5,
-                    weight: .medium,
-                    helpText: L10n.tr("Step forward \(forwardStep)s (→)", "快进 \(forwardStep) 秒 (→)")
-                ) {
-                    player.step(seconds: Double(forwardStep))
-                }
-                .accessibilityLabel(L10n.tr("Step forward \(forwardStep)s", "快进 \(forwardStep) 秒"))
-            }
-
-            // 7. 下一集 (常驻全部模式，最小/紧凑窗口首选保留)
+            // 3. 下一集
             HUDTransportButton(
                 icon: "forward.end.fill",
                 size: (tier == .minimal || tier == .compact) ? 12 : 13,
@@ -606,37 +939,40 @@ public struct PlayerHUDView: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    // MARK: - Left Wing Controls (Playback Mode, Speed, Screenshot)
+    // MARK: - Left Wing Controls (Video: Speed, Screenshot, Picture Enhance; Music: PlaybackMode, Speed)
     @ViewBuilder
     private func leftWingControls(tier: HUDLayoutTier) -> some View {
         let isAudio = player.isAudioOnly
         HStack(spacing: tier.wingItemSpacing) {
-            // 0. 播放模式 (顺序播放 / 列表循环 / 单曲循环 / 随机播放)
-            PlaybackModeButton(playlist: playlist)
-
-            // 1. 播放倍速选择菜单 (纯音频模式全尺寸直显；视频模式在 expanded, standard, compact 模式直显)
-            if tier.showsSpeedButton(isAudioOnly: isAudio) {
+            if isAudio {
+                // 音乐模式保持现状：播放模式 + 倍速
+                PlaybackModeButton(playlist: playlist)
+                if tier.showsSpeedButton(isAudioOnly: true) {
+                    HUDSpeedMenuButton(player: player)
+                }
+            } else if tier.showsSpeedButton(isAudioOnly: false) {
+                // 1. 倍速 (1.0x 常态弱化次级色，非 1.0x 高亮)
                 HUDSpeedMenuButton(player: player)
-            }
 
-            // 2. 截屏 (仅在视频播放时于 expanded 和 standard 模式直显，纯音频回放自动隐藏)
-            if !isAudio && (tier == .expanded || tier == .standard) {
-                HUDTransportButton(
+                // 2. 截屏（单帧截图 / 海报截图双选项菜单）
+                HUDMenuButton(
                     icon: "camera",
                     size: 14,
                     weight: .medium,
                     color: .white.opacity(0.90),
-                    helpText: L10n.tr("Capture Screenshot (Cmd+S)", "截取画面 (Cmd+S)")
+                    helpText: L10n.tr("Screenshot", "截图")
                 ) {
-                    triggerScreenshot()
+                    Button(L10n.tr("Single Frame", "单帧截图")) {
+                        triggerScreenshot()
+                    }
+                    Button(posterMenuTitle(includeShortcut: false)) {
+                        triggerPosterScreenshot()
+                    }
                 }
-                .accessibilityLabel(L10n.tr("Capture Screenshot", "截取画面"))
+                .accessibilityLabel(L10n.tr("Screenshot", "截图"))
 
-                // 2.5 画质增强 / 画质增强 Pro（Pro 版原地替换，不增并列按钮）
-                let isProEnhance = SilkProLicenseEngine.shared.isProActive
-                let enhanceLabel = isProEnhance
-                    ? L10n.tr("Quality Enhance Pro", "画质增强 Pro")
-                    : L10n.tr("Quality Enhancement", "画质增强")
+                // 3. 画质增强 Pro
+                let enhanceLabel = L10n.tr("Picture Enhance Pro", "画质增强 Pro")
                 HUDTransportButton(
                     icon: player.isHDREnabled ? "sparkles.tv.fill" : "sparkles.tv",
                     size: 14,
@@ -651,7 +987,7 @@ public struct PlayerHUDView: View {
         }
     }
 
-    // MARK: - Right Wing Controls (Volume, Tracks, Subtitles, More, Settings, Fullscreen)
+    // MARK: - Right Wing Controls (Video: Audio, Subtitles, Fullscreen; Music: Volume, Settings)
     @ViewBuilder
     private func rightWingControls(tier: HUDLayoutTier, width: CGFloat) -> some View {
         let isAudio = player.isAudioOnly
@@ -660,12 +996,12 @@ public struct PlayerHUDView: View {
             isFullscreen: player.isFullscreen
         )
         HStack(spacing: tier.wingItemSpacing) {
-            // 0. 音量微调滑块 (窄窗口切换为向上垂直弹出，避免横向挤压居中“下一首”按钮；纯音频模式隐藏)
+            // 音乐模式保留音量滑块与偏好设置
             if tier.showsVolumeSlider(isAudioOnly: isAudio) {
                 HUDVolumeSlider(player: player, expandVertically: !inlineVolumeExpanded)
             }
 
-            // 1. 音轨选择原生菜单 (仅视频模式 expanded/standard 直显)
+            // 1. 音轨选择原生菜单
             if tier.showsAudioTrackButton(isAudioOnly: isAudio) {
                 HUDMenuButton(
                     icon: "waveform",
@@ -677,30 +1013,19 @@ public struct PlayerHUDView: View {
                 }
             }
 
-            // 3. 字幕选择原生菜单 (仅视频模式 non-minimal 直显)
+            // 2. 字幕选择与连续微调浮窗
             if tier.showsSubtitleTrackButton(isAudioOnly: isAudio) {
-                let hasSubtitles = !player.subtitleTracks.isEmpty
-                let isSubtitleActive = player.hasActiveSoftSubtitleTrack
-                HUDMenuButton(
-                    icon: "captions.bubble",
-                    size: 14,
-                    weight: .medium,
-                    color: hasSubtitles ? .white.opacity(0.55) : .white.opacity(0.35),
-                    isActive: isSubtitleActive,
-                    helpText: L10n.tr("Subtitle Track Selection (S)", "字幕选择 (S)")
-                ) {
-                    subtitleTracksMenuContent
-                }
+                HUDSubtitlePopoverButton(player: player)
             }
 
-            // 4. 更多控制菜单 (仅视频模式非 expanded 尺寸出现)
+            // 极窄窗口 (< 480pt) 更多控制兜底
             if tier.showsMoreMenuButton(isAudioOnly: isAudio) {
                 HUDMoreMenuButton {
                     moreMenuContent(tier: tier)
                 }
             }
 
-            // 5. 偏好设置 (纯音频模式全尺寸直显；视频模式仅 expanded 直显，其余模式收进“更多”菜单)
+            // 音乐模式偏好设置 (视频模式已移入右键菜单最后一列)
             if tier.showsDirectSettingsButton(isAudioOnly: isAudio) {
                 HUDTransportButton(
                     icon: "gearshape",
@@ -714,7 +1039,7 @@ public struct PlayerHUDView: View {
                 .accessibilityLabel(L10n.settings)
             }
 
-            // 6. 全屏切换 (音乐模式下隐藏，视频模式下常驻最右侧)
+            // 3. 全屏切换
             if tier.showsFullscreenButton(isAudioOnly: isAudio) {
                 HUDTransportButton(
                     icon: player.isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -889,16 +1214,18 @@ public struct PlayerHUDView: View {
 
             // 7. 截屏 (在 compact, minimal 模式)
             if tier == .compact || tier == .minimal {
-                Button(L10n.tr("Capture Screenshot (Cmd+S)", "截取画面 (Cmd+S)")) {
-                    triggerScreenshot()
+                Menu(L10n.tr("Screenshot", "截图")) {
+                    Button(L10n.tr("Single Frame (Cmd+S)", "单帧截图 (Cmd+S)")) {
+                        triggerScreenshot()
+                    }
+                    Button(posterMenuTitle(includeShortcut: true)) {
+                        triggerPosterScreenshot()
+                    }
                 }
             }
 
-            // 7.5 画质增强 / 画质增强 Pro（Pro 版原地替换）
-            let isProEnhanceMenu = SilkProLicenseEngine.shared.isProActive
-            let enhanceMenuTitle = isProEnhanceMenu
-                ? L10n.tr("Quality Enhance Pro (H)", "画质增强 Pro (H)")
-                : L10n.tr("HDR Remastering (H)", "画质增强 (H)")
+            // 7.5 画质增强 Pro（单一管线）
+            let enhanceMenuTitle = L10n.tr("Picture Enhance Pro (H)", "画质增强 Pro (H)")
             Button(enhanceMenuTitle + (player.isHDREnabled ? " ✓" : "")) {
                 player.toggleHDR()
             }
@@ -1051,6 +1378,38 @@ public struct PlayerHUDView: View {
 
     private func triggerScreenshot() {
         player.takeScreenshot()
+    }
+
+    private func posterMenuTitle(includeShortcut: Bool) -> String {
+        let isPro = SilkProLicenseEngine.shared.isProActive
+        let remaining = AppSettings.shared.posterFreeTrialRemaining
+        let shortcut = includeShortcut ? " (Cmd+Shift+S)" : ""
+        if isPro {
+            return L10n.tr("Poster Grid", "海报截图") + shortcut
+        } else if remaining > 0 {
+            return L10n.tr("Poster Grid (Trial \(remaining)/\(AppSettings.posterFreeTrialLimit))", "海报截图 (试用 \(remaining)/\(AppSettings.posterFreeTrialLimit))") + shortcut
+        } else {
+            return L10n.tr("Poster Grid (PRO)", "海报截图 (PRO)") + shortcut
+        }
+    }
+
+    private func triggerPosterScreenshot() {
+        let isPro = SilkProLicenseEngine.shared.isProActive
+        guard AppSettings.shared.hasPosterAccess(isProActive: isPro) else {
+            posterProHintTask?.cancel()
+            withAnimation(.easeOut(duration: 0.12)) {
+                showPosterProHint = true
+            }
+            posterProHintTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    showPosterProHint = false
+                }
+            }
+            return
+        }
+        player.takePosterScreenshot()
     }
 }
 

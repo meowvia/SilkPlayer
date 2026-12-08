@@ -54,6 +54,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.removeObject(forKey: "SilkAudioIntroCache")
         UserDefaults.standard.removeObject(forKey: "SilkGoldenIntroTemplates")
         SilkProIconManager.syncApplicationIcon(isProActive: SilkProLicenseEngine.shared.isProActive)
+        SilkMainMenuLocalizer.installTrackingObserverIfNeeded()
+        SilkMainMenuLocalizer.synchronizeMainMenu()
         NSApp?.activate(ignoringOtherApps: true)
         Task { @MainActor in
             await SilkUsageAnalytics.shared.recordLaunchIfEnabled()

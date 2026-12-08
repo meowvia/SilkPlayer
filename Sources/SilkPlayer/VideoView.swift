@@ -105,6 +105,9 @@ public final class MetalPlayerContainerView: NSView {
                 return event
             }
 
+            if player.isEnhanceTrialUpsellVisible && loc.y >= b.height - 96.0 && loc.x <= 360.0 {
+                return event
+            }
             // 3. HUD 激活时，排除右上角快捷按钮热区、左上角红绿灯热区、右侧抽屉拉手热区、以及底部实际控制按钮与进度条热区
             if player.isHUDVisible {
                 let topButtonsMinY = b.height - (isFullscreen ? 56.0 : 68.0)
@@ -145,17 +148,21 @@ public final class MetalPlayerContainerView: NSView {
             }
 
             let topBarHeight: CGFloat = isFullscreen ? 56.0 : (isMaximized ? 88.0 : 32.0)
-            if loc.y >= b.height - topBarHeight {
-                if isFullscreen {
-                    player.toggleFullscreen()
+            let isTopBarDoubleClick = (loc.y >= b.height - topBarHeight)
+            DispatchQueue.main.async { [weak self, weak window, weak player] in
+                guard let self = self, let window = window, let player = player else { return }
+                if isTopBarDoubleClick {
+                    if isFullscreen {
+                        player.toggleFullscreen()
+                    } else {
+                        PlayerWindowManager.shared.toggleMaximize(window: window)
+                    }
                 } else {
-                    PlayerWindowManager.shared.toggleMaximize(window: window)
-                }
-            } else {
-                if isFullscreen {
-                    player.toggleFullscreen()
-                } else {
-                    self.handleDoubleClickAction()
+                    if isFullscreen {
+                        player.toggleFullscreen()
+                    } else {
+                        self.handleDoubleClickAction()
+                    }
                 }
             }
             return nil
@@ -179,7 +186,7 @@ public final class MetalPlayerContainerView: NSView {
     }
 
     public func applyRenderViewLayout() {
-        let isFullscreen = playerCore?.isFullscreen == true
+        let isFullscreen = (playerCore?.isFullscreen == true) || (window?.styleMask.contains(.fullScreen) == true)
         if let p = playerCore, p.isAudioOnly {
             self.layer?.backgroundColor = NSColor.clear.cgColor
             metalRenderView?.isHidden = true
@@ -204,22 +211,6 @@ public final class MetalPlayerContainerView: NSView {
         view.layer?.masksToBounds = true
         view.layer?.contentsGravity = .resizeAspect
 
-        if let metalView = view as? SilkMetalRenderView, let p = playerCore {
-            metalView.transformUniforms = MetalTransformUniforms(
-                rotation: Int32(p.transform.effectiveRotation),
-                flipH: p.transform.flipH ? 1 : 0,
-                flipV: p.transform.flipV ? 1 : 0
-            )
-            metalView.targetAspect = p.transform.displayAspectRatio(
-                rawWidth: p.displayVideoWidth > 0 ? p.displayVideoWidth : p.videoWidth,
-                rawHeight: p.displayVideoHeight > 0 ? p.displayVideoHeight : p.videoHeight,
-                ratioSetting: p.videoAspectRatio
-            )
-            if !p.isPlaying {
-                metalView.updateMetalGeometryAndRedraw()
-            }
-        }
-
         // 精准计算保持视频原始比例的画面视口帧，居中悬浮于黑色底座之上：
         // 窗口模式下施加 1pt 安全内缩，确保四周完整露出系统 1pt 黑色边框底衬，彻底消除边缘溢出断层
         let inset: CGFloat = isFullscreen ? 0.0 : 1.0
@@ -230,8 +221,10 @@ public final class MetalPlayerContainerView: NSView {
             height: max(1.0, b.height - inset * 2.0)
         )
 
+        let isPassthroughActive = (view as? SilkMetalRenderView)?.isPassthroughActive == true
+        let useAmbientExpand = !isPassthroughActive && AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
         var videoFrame = safeBounds
-        if !(AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive), let p = playerCore, p.videoWidth > 0, p.videoHeight > 0 {
+        if !useAmbientExpand, let p = playerCore, p.videoWidth > 0, p.videoHeight > 0 {
             let aspect = p.transform.displayAspectRatio(
                 rawWidth: p.displayVideoWidth > 0 ? p.displayVideoWidth : p.videoWidth,
                 rawHeight: p.displayVideoHeight > 0 ? p.displayVideoHeight : p.videoHeight,
@@ -260,6 +253,24 @@ public final class MetalPlayerContainerView: NSView {
         view.autoresizingMask = []
         view.layer?.setAffineTransform(.identity)
         view.frame = videoFrame
+
+        if let metalView = view as? SilkMetalRenderView, let p = playerCore {
+            metalView.transformUniforms = MetalTransformUniforms(
+                rotation: Int32(p.transform.effectiveRotation),
+                flipH: p.transform.flipH ? 1 : 0,
+                flipV: p.transform.flipV ? 1 : 0
+            )
+            metalView.targetAspect = p.transform.displayAspectRatio(
+                rawWidth: p.displayVideoWidth > 0 ? p.displayVideoWidth : p.videoWidth,
+                rawHeight: p.displayVideoHeight > 0 ? p.displayVideoHeight : p.videoHeight,
+                ratioSetting: p.videoAspectRatio
+            )
+            if !p.isPlaying || metalView.isPassthroughActive {
+                metalView.updateMetalGeometryAndRedraw()
+            } else {
+                metalView.updateMetalGeometry()
+            }
+        }
     }
 
     // MARK: - Drag and Drop Destination
@@ -328,7 +339,7 @@ public final class MetalPlayerContainerView: NSView {
 
             case .changed:
                 let loc = self.convert(event.locationInWindow, from: nil)
-                let isBottomControlArea = (loc.y <= 112.0)
+                let isBottomControlArea = (loc.y <= 88.0)
 
                 if currentGestureAxis == .undefined {
                     let dx = abs(event.scrollingDeltaX)
@@ -589,6 +600,40 @@ public final class MetalPlayerContainerView: NSView {
         windowSizeItem.isEnabled = canScaleWindow
         menu.addItem(windowSizeItem)
 
+        menu.addItem(.separator())
+
+        let activePlaylist = PlayerWindowManager.shared.sessions.first(where: { $0.player === player })?.playlist ?? PlaylistManager.shared
+        let modeSubmenu = NSMenu()
+        modeSubmenu.autoenablesItems = false
+        for mode in PlaybackMode.allCases {
+            let modeItem = NSMenuItem(
+                title: mode.title,
+                action: #selector(handleSelectPlaybackMode(_:)),
+                keyEquivalent: ""
+            )
+            modeItem.target = self
+            modeItem.representedObject = mode.rawValue
+            modeItem.state = (activePlaylist.playbackMode == mode) ? .on : .off
+            modeSubmenu.addItem(modeItem)
+        }
+        let playbackModeMenuItem = NSMenuItem(
+            title: L10n.tr("Playback Mode", "播放模式"),
+            action: nil,
+            keyEquivalent: ""
+        )
+        playbackModeMenuItem.submenu = modeSubmenu
+        menu.addItem(playbackModeMenuItem)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(
+            title: L10n.settings + "...",
+            action: #selector(handleOpenSettings(_:)),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
         return menu
     }
 
@@ -619,6 +664,19 @@ public final class MetalPlayerContainerView: NSView {
 
     @objc private func handleResetWindowSize(_ sender: Any?) {
         playerCore?.resetWindowSize()
+    }
+
+    @objc private func handleSelectPlaybackMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let mode = PlaybackMode(rawValue: raw) else { return }
+        let activePlaylist = playerCore.flatMap { p in
+            PlayerWindowManager.shared.sessions.first(where: { $0.player === p })?.playlist
+        } ?? PlaylistManager.shared
+        activePlaylist.setPlaybackMode(mode)
+    }
+
+    @objc private func handleOpenSettings(_ sender: Any?) {
+        PlayerWindowManager.shared.openSettings()
     }
 
     override public func hitTest(_ point: NSPoint) -> NSView? {
@@ -702,7 +760,7 @@ public final class MetalPlayerContainerView: NSView {
         // 顶栏高度：铺满最大化时为 88pt（确保大屏幕上极其容易双击顶栏还原），普通窗口为 32pt（匹配标准原生标题栏），全屏模式为 56pt
         let topBarHeight: CGFloat = isFullscreen ? 56.0 : (isMaximized ? 88.0 : 32.0)
         let isTopBarArea = (loc.y >= b.height - topBarHeight)
-        let isBottomControlArea = (loc.y <= 112.0)
+        let isBottomControlArea = (loc.y <= 88.0)
 
         // 2. 顶栏区域全局判定（无论是 HUD 激活态还是沉浸观影态）
         if isTopBarArea {
@@ -720,10 +778,11 @@ public final class MetalPlayerContainerView: NSView {
                 return
             }
 
-            // B. 顶栏红绿灯与右侧操作按钮：HUD 激活时放行给子视图按钮响应
+            // B. 顶栏红绿灯与右侧操作按钮（以及画质增强试看结束引导条）：放行给子视图按钮响应
             let isLeadingTrafficArea = !isFullscreen && loc.x <= 72.0
             let isTrailingActionArea = loc.x >= b.width - 160.0
-            if (isLeadingTrafficArea || isTrailingActionArea) && player.isHUDVisible {
+            let isEnhanceUpsellArea = player.isEnhanceTrialUpsellVisible && loc.x <= 360.0
+            if isEnhanceUpsellArea || ((isLeadingTrafficArea || isTrailingActionArea) && player.isHUDVisible) {
                 super.mouseDown(with: event)
                 return
             }

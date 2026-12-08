@@ -22,7 +22,7 @@
 | ~~提案 008~~ | ~~外挂字幕自动检索与同名关联推荐 (External Subtitle Auto-Search)~~ | **已落地销项** | **1.7.0 / 2.0.0** |
 | 提案 010 | 私有自用增强分支与端侧离线听译/网络流沙盒 (Personal Edition) | 长期封存（不进主线） | **—** |
 | ~~提案 011~~ | ~~非原生预览格式文稿图标与品牌 Logo 占位替换 (Document Types Iconography & Fallback Branding)~~ | **已落地销项** | **1.4.0** |
-| 提案 012 | 剧集片头探测与智能跳过 (Smart Intro Skip) | 低优搁置（无依赖条件） | **—** |
+| 提案 012 | 剧集片头探测与智能跳过 (Smart Intro Skip) | 待定（暂不列入必装计划） | **待定** |
 | ~~提案 013~~ | ~~HDR10 与杜比视界动态 EDR 高光软滚降压制与色调映射 (Dynamic EDR Tone-Mapping & Highlight Roll-off)~~ | **已落地销项** | **1.6.0** |
 | ~~提案 014~~ | ~~全场景大动态范围自适应画质重构与局部对比度增强 (SDR-to-EDR Dynamic Range Expansion)~~ | **已落地销项** | **2.0.0** |
 | ~~提案 015~~ | ~~播控栏交互式音量微调与起播防爆音安全锁 (Interactive Volume Popover & Pre-play Audio Safety Lock)~~ | **已落地销项** | **1.5.0** |
@@ -38,7 +38,7 @@
 | ~~提案 025~~ | ~~音乐模式状态栏常驻入口与轻量播控形态 (Music Mode Persistent Status Bar Entry)~~ | **已落地销项** | **2.0.0** |
 | ~~提案 026~~ | ~~黑边动态高斯模糊环境光填充 (Dynamic Ambient Letterbox Blur Fill)~~ | **已落地销项** | **2.2.0** |
 | ~~提案 027~~ | ~~右键菜单窗口倍率缩放入口 (Context Menu Window Scale Presets · GitHub Issue #6)~~ | **已落地销项** | **1.7.0 / 2.0.0** |
-| 提案 028 | 全局强调色与高光蓝系统按钮质感重构 (Global Accent & Prominent Button Visual Refinement) | 搁置待定 | **—** |
+| 提案 028 | 全局强调色与高光蓝系统按钮质感重构 (Global Accent & Prominent Button Visual Refinement) | 待定（暂不列入必装计划） | **待定** |
 | ~~提案 029~~ | ~~SilkMediaEngineKit 本地嵌入式媒体库引擎架构收缩方案 (Local Embedded Media Engine Architecture)~~ | **已落地销项** | **2.0.0** |
 | ~~提案 030~~ | ~~媒体库影片分类体系与高效批量管理方案（本地虚拟标签 + 官方边缘稳定刮削双轨架构）~~ | **已落地销项** | **2.0.0** |
 | ~~提案 031~~ | ~~原生无边框桌面全屏（Borderless Desktop Fullscreen）方案~~ | **彻底放弃（旧系统环境个例，不再跟进）** | **—** |
@@ -46,24 +46,27 @@
 | ~~提案 033~~ | ~~竖屏视频自适应初始尺寸黄金比例升级（对齐 QuickTime 满高）与极简 HUD 规格药丸防折行保护~~ | **已落地销项** | **2.1.0** |
 | ~~提案 034~~ | ~~横屏视频自适应初始尺寸黄金比例升级（55% → 70% 舒适观影比例）与小屏笔记本呼吸边距优化~~ | **已落地销项** | **2.1.0** |
 | ~~提案 035~~ | ~~播放列表侧边抽屉拉手微质感重构（解决小屏/非整数缩放下高反差白斑，融入液态毛玻璃与悬浮动态呼吸态）~~ | **已落地销项** | **2.1.0** |
-| 提案 036 | 基于 TMDB 元数据的剧集连载进度与追剧缺集提醒雷达 (TV Series Episode Tracker & Missing Episodes Radar) | 搁置待重评（上次测试效果不理想） | **—** |
+| 提案 036 | 基于 TMDB 元数据的剧集连载进度与追剧缺集提醒雷达 (TV Series Episode Tracker & Missing Episodes Radar) | 待定（暂不列入必装计划） | **待定** |
 | ~~提案 037~~ | ~~全屏播放列表胶囊悬停自动呼出与离场收回机制 (Fullscreen Playlist Drawer Handle-Hover Auto-Expand & Boundary Auto-Collapse)~~ | **已落地销项** | **2.2.0** |
 | ~~提案 038~~ | ~~网络挂载卷宗与流媒体 I/O 8 秒熔断看门狗与超时自愈治理 (Network Volume & Stream I/O 8s Watchdog Timeout & Anti-Hang Hardening)~~ | **已落地销项** | **2.2.0** |
-| 提案 039 | 原生 WebDAV 协议网络存储源挂载与媒体点播流式直读 (Native WebDAV Network Share & Direct Streaming VOD Pipeline) | 搁置（待后续长周期压测） | **—** |
+| 提案 039 | 原生 WebDAV 协议网络存储源挂载与媒体点播流式直读 (Native WebDAV Network Share & Direct Streaming VOD Pipeline) | 规划定稿（2.6.0） | **2.6.0** |
 | ~~提案 040~~ | ~~精准装机、匿名环境基线与脱敏崩溃诊断统计体系（对接 `analytics.silkplayer.com` 与 8087 看板）~~ | **已落地销项** | **2.3.0** |
 | ~~提案 041~~ | ~~品牌图标升级定稿（电影定焦镜头：免费版冰川蓝宝石 / Pro 徕卡红圈）~~ | **已落地销项** | **2.3.0** |
-| 提案 042 | 媒体库画报级详情页与双端视觉语言统一（macOS 先行验证，复用铺路 tvOS 客厅端） | 一期已落地（2.3.0）；二期演职员/ClearLogo 排期中 | **2.3.0 / 2.4.0** |
+| ~~提案 042~~ | ~~媒体库画报级详情页与双端视觉语言统一（一期详情页 + 二期演职员/ClearLogo）~~ | **已落地销项** | **2.3.0 / 2.4.0** |
 | ~~提案 043~~ | ~~独立音乐播放器模式队列、曲目与播放进度记忆持久化 (Standalone Music Mode Queue, Track & Resume Persistence)~~ | **已落地销项** | **2.3.0** |
 | ~~提案 044~~ | ~~macOS Liquid Glass 原创定制矢量图标体系~~ | **已落地销项** | **2.3.0** |
-| 提案 045 | 升级底层 FFmpeg 至 7.1.x LGPL 并启用 M3/M4+ 原生 AV1 VideoToolbox 硬解 | 规划中（2.4.0） | **2.4.0** |
-| 提案 046 | 双字幕系统 | 暂缓待定（无版本更新时间表） | **待定** |
-| 提案 047 | 单个剧集/系列影片导入自动关联同文件夹全集（统一触发） | 规划中（2.4.0） | **2.4.0** |
-| 提案 048 | 官网改版、GitHub README 宣传补齐与搜索引擎（SEO/AI 概览/Logo）优化 | 待官网/文档改版落地 | **后续改版** |
-| 提案 049 | Pro 媒体库待播队列持久化与播放中快速选片入列（开启媒体库时 `+` 仅认媒体库内容） | 暂缓待定（无版本更新时间表） | **待定** |
-| 提案 050 | 底部播控栏图标精简（移除 6 项）、三段式重排、视觉降噪与贴底微调 | 规划中（2.4.0） | **2.4.0** |
-| 提案 051 | 智能九宫格剧照海报截图（含清晰度筛选与媒体规格信息） | 候选待定（2.4.0） | **2.4.0 候选** |
-| 提案 052 | 画质增强 Pro 单一管线重构、免费分屏试看与闭源边界加固 | 规划定稿（2.4.0） | **2.4.0** |
+| ~~提案 045~~ | ~~升级底层 FFmpeg 至 8.1.4 LGPL 并启用 M3/M4+ 原生 AV1 VideoToolbox 硬解~~ | **已落地销项** | **2.4.0** |
+| 提案 046 | 双字幕系统 | 待定（暂不列入必装计划） | **待定** |
+| ~~提案 047~~ | ~~单个剧集/系列影片导入自动关联同文件夹全集（统一触发）~~ | **已落地销项** | **2.4.0** |
+| 提案 048 | 官网改版、GitHub README 宣传补齐与搜索引擎（SEO/AI 概览/Logo）优化 | 待定（暂不列入必装计划） | **待定** |
+| 提案 049 | Pro 媒体库待播队列持久化与播放中快速选片入列（开启媒体库时 `+` 仅认媒体库内容） | 规划定稿（2.7.0） | **2.7.0** |
+| ~~提案 050~~ | ~~底部播控栏图标精简（移除 6 项）、三段式重排、视觉降噪与贴底微调~~ | **已落地销项** | **2.4.0** |
+| ~~提案 051~~ | ~~智能九宫格剧照海报截图（含清晰度筛选与媒体规格信息）~~ | **已落地销项** | **2.4.0** |
+| ~~提案 052~~ | ~~画质增强 Pro 单一管线重构、免费分屏试看与闭源边界加固~~ | **已落地销项** | **2.4.0** |
 | 提案 053 | Pro 专属网络串流播放与媒体库「直播 (Live)」IPTV 中心 | 规划定稿（2.5.0） | **2.5.0** |
+| ~~提案 054~~ | ~~`libass` 特效字幕引擎集成与系统字体栈构建（自 `2.3.0` 技术债池拆出）~~ | **已落地销项** | **2.4.0** |
+| 提案 055 | 10 语种 LTR 全面国际化与排版抗膨胀架构方案 | 规划定稿（2.5.0） | **2.5.0** |
+| 提案 056 | 蓝光原盘（BDMV 目录与 ISO 镜像）原生播放与媒体库聚合支持 | 规划待细化（2.7.0） | **2.7.0** |
 
 
 ---
@@ -1416,7 +1419,7 @@
    - 利用现有 VM 102 (Debian) Docker 部署轻量 AList / WebDAV 容器，在 2.5G 局域网内对 4K REMUX 原盘的高频 Seek、中文路径编码及断网自愈展开 100% 真实闭环压测。
 
 ### 3. 当前状态
-- 需求架构定稿归档，正式排期于 **2.2.0** 作为网络拓展核心特性落地。
+- 需求架构定稿归档，2026-12-07 确定排入 **2.6.0** 核心规划实施。
 
 ---
 
@@ -1466,7 +1469,7 @@
 
 ---
 
-## 提案 042: 媒体库画报级详情页与双端视觉语言统一（macOS 先行验证，复用铺路 tvOS 客厅端） [2.3.0 阶段落地 / 演职员列表排期 2.4.0]
+## ~~提案 042: 媒体库画报级详情页与双端视觉语言统一（macOS 先行验证，复用铺路 tvOS 客厅端）~~ [已在 2.3.0 / 2.4.0 落地销项]
 
 ### 1. 设计原则与推进节奏
 1. **差异化视觉风格**：参考主流流媒体与影音管理软件的画报级详情页信息架构，不进行一比一像素复刻，结合 SilkPlayer 现有半透明毛玻璃与克制排版体系，形成自有视觉辨识度。
@@ -1522,15 +1525,15 @@
 
 ---
 
-## 提案 045: 升级底层 FFmpeg 至 7.1.x LGPL 并启用 M3/M4+ 原生 AV1 VideoToolbox 硬解 [2.4.0 规划]
+## ~~提案 045: 升级底层 FFmpeg 至 8.1.4 LGPL 并启用 M3/M4+ 原生 AV1 VideoToolbox 硬解~~ [已在 2.4.0 落地销项]
 
 ### 1. 现状与原因
-- 当前 `/Volumes/2T/Projects/SilkPlayer/SilkPlayer_LGPL_Build/src` 使用 **FFmpeg 6.1.2**，其 `libavcodec/videotoolbox.c` 尚未包含 `av1_videotoolbox` 硬件解码支持；同时 [SilkVideoDecoder.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkVideoDecoder.swift) 将所有 AV1 统一路由至多线程 `libdav1d` 软解。
+- 此前 `/Volumes/2T/Projects/SilkPlayer/SilkPlayer_LGPL_Build/src` 使用 **FFmpeg 6.1.2**；联网与上游源码核实确认 **FFmpeg 7.1.x（含 `7.1.6`）尚未合入 `av1_videotoolbox`（`libavcodec/videotoolbox_av1.c` 随 FFmpeg 8.0 首次正式发布）**，故本提案实际锁定升级至 **FFmpeg 8.1.4 ("Hoare") LGPL**。
 - Apple Silicon M3 / M4 及后续芯片已内置原生 AV1 硬件解码引擎，当前软解路径虽然能流畅播放并在 M4 上压进 80ms 内，但 CPU 占用和能耗高于硬件解码。
 
 ### 2. 2.4.0 实施目标
-1. 升级 `SilkPlayer_LGPL_Build` 至支持 `av1_videotoolbox` 的 **FFmpeg 7.1.x+ LGPL**，同步重新编译 macOS（`arm64` + `x86_64`）与 tvOS 所需的 FFmpeg 动态/静态库，并全量回归验证 H.264 / HEVC / ProRes / VP9 / Dolby Vision / Spatial Audio。
-2. 在 `SilkVideoDecoder` 增加 `VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)` 检测：支持硬件解码的机型优先选用 FFmpeg 原生 `av1` + `VideoToolbox` 硬解（`10-bit` / HDR 同步验证无花屏与 Seek 异常），不支持的机型（如 M1 / M2 / Intel）或硬解重建失败时自动平滑回落 `libdav1d` 多线程软解。
+1. 升级 `SilkPlayer_LGPL_Build` 至支持 `av1_videotoolbox` 的 **FFmpeg 8.1.4 LGPL**，同步重新编译 macOS（`arm64` + `x86_64`）所需的 FFmpeg 动态库及 `SilkCoreKit.xcframework`（`2.4.0` 周期保持 `tvOS` 与 `SilkCoreKit_tvos` 只读不动），并回归验证 H.264 / HEVC / ProRes / VP9 / AV1 / Dolby Vision / Spatial Audio。
+2. 在 `SilkVideoDecoder` 增加 `VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)` 检测：支持硬件解码的机型优先选用 FFmpeg 原生 `av1` + `VideoToolbox` 硬解（`10-bit` / HDR 同步验证无花屏与 Seek 异常），不支持的机型（如 M1 / M2 / Intel）或硬解重建/格式协商失败时自动平滑回落 `libdav1d` 多线程软解。
 
 ---
 
@@ -1552,7 +1555,7 @@
 
 ---
 
-## 提案 047: 单个剧集/系列影片导入自动关联同文件夹全集（统一触发） [2.4.0 规划]
+## ~~提案 047: 单个剧集/系列影片导入自动关联同文件夹全集（统一触发）~~ [已在 2.4.0 落地销项]
 
 ### 1. 干什么用 & 排期说明
 - **解决的问题**：无论是访达双击打开、把单个文件拖进播放窗口，还是通过「打开文件」或播放列表「+」号导入单个剧集/系列影片文件（如 `S01E01`、`EP01`、`第01集` 等），统一走同一套逻辑：自动把同文件夹下同一部剧/同系列的其他集数一并加入播放列表，避免不同入口行为割裂；如果是单独一部电影或普通单个视频，则不去扫整个文件夹，避免像「下载」文件夹里几十个无关视频全被塞进列表造成困扰。
@@ -1600,11 +1603,11 @@
 
 ---
 
-## 提案 049: Pro 媒体库待播队列持久化与播放中快速选片入列 [待定 · 无版本更新时间表]
+## 提案 049: Pro 媒体库待播队列持久化与播放中快速选片入列 [2.7.0 规划定稿]
 
 ### 1. 背景与核心思路
 - 当前 Pro 开启媒体库后，播放列表仍依赖系统文件选择器从磁盘导入，退出播放后即销毁临时列表；需要让媒体库成为唯一内容中枢，实现播放前/播放中顺手编排待播队列，并在退出播放后持久记忆。
-- **排期状态**：仅作方案归档，**暂不设定具体实施版本或时间表**。
+- **排期状态**：2026-12-07 确定排入 **2.7.0** 实施（与蓝光原盘支持同批落地）。
 
 ### 2. 边界与交互设计
 1. **开启「启用媒体库」时播放列表 `+` 仅认媒体库内容**：
@@ -1617,7 +1620,7 @@
 
 ---
 
-## 提案 050: 底部播控栏图标精简、视觉降噪与贴底空间预留微调 [2.4.0 规划]
+## ~~提案 050: 底部播控栏图标精简、视觉降噪与贴底空间预留微调~~ [已在 2.4.0 落地销项]
 
 ### 1. 背景与原则
 - 针对“底部播控区控件偏多（约 15–16 个）、存在感偏高、希望尽量多留出画面空间”的评估结论，在保持浅色影片下图标可读性的前提下（不降低播控图标自身对比度），结合交互替代路径对底栏图标做结构化删减与三段式重排，并同步降低进度条视觉存在感、压缩纵向占用。
@@ -1631,10 +1634,10 @@
    - **移除 `退一帧` / `前一帧`（2 个）**：保留底层逐帧能力，改由键盘快捷键/组合键触发。
    - **移除 `播放模式`（1 个）**：不再常驻底栏，循环/随机/顺序模式收敛至播放列表面板、右键菜单或应用菜单栏。
    - **移除 `音量`（1 个）**：鼠标滚轮与键盘 `↑` / `↓` 已默认接管应用音量调节（配合 `M` 静音及瞬时 OSD 数值/静音反馈，不放入二级菜单），底栏不再保留常驻音量图标。
-4. **三段式重新布局（收敛为 3 — 3 — 3/4，约 9–10 个控件）**：
+4. **三段式重新布局（严格收敛为 3 — 3 — 3，共 9 个控件，仅针对视频播控底栏）**：
    - **左区（3 个）**：`倍速 (1.0x)`（常态弱化次级色，非 `1.0x` 时高亮提示）· `截图` · `画质增强`。
    - **中区（3 个）**：`上一集` · `播放/暂停` · `下一集`（彻底聚焦核心走带控制）。
-   - **右区（3–4 个）**：`音轨选择` · `字幕设置` ·（既有设置/列表入口，按现状保留）· `全屏`。
+   - **右区（3 个）**：`音轨选择` · `字幕设置` · `全屏`（播放列表维持右侧抽屉拉手；设置入口迁移至播放画面右键菜单最后一列；音乐模式底栏保持现状不动）。
 5. **整体下沉预留画面空间**：保持播控图标清晰度不变，压缩按钮行下方至窗口底边的冗余留白及进度条与按钮行之间的垂直间距，将整套控制区进一步下移贴底，为视频正文与底部字幕预留更多空间。
 6. **配套「进度快进步长」自定义 `±0.1s` 微调（小众精细操控补足）**：
    - 设置面板保留现有预设选项（默认仍为 `5 秒`），末尾新增 **「自定义...」**，选中后展示数字框与原生 `Stepper`（以 `0.1 秒` 为增减单位，数值范围限制 `[0.1, 60.0]` 并做 1 位小数四舍五入防浮点漂移）；
@@ -1642,24 +1645,28 @@
 
 ---
 
-## 提案 051: 智能九宫格剧照海报截图（含清晰度筛选与媒体规格信息） [待定 / 2.4.0 候选]
+## ~~提案 051: 智能九宫格剧照海报截图（含清晰度筛选与媒体规格信息）~~ [已在 2.4.0 落地销项]
 
-### 1. 核心目标
+### 1. 核心目标与触发入口
 - 在现有单帧截图基础上，新增“海报截图 / 九宫格剧照拼图”能力：围绕当前播放时间点前后各 `2.5s`（共 `5s` 区间）采样候选帧，自动避开运动模糊与转场黑帧，优选 `9` 张清晰稳定的代表性画面，拼合为带影片名称与音视频格式规格信息的完整海报长图。
+- **触发入口（字数对称）**：单击底栏「截图」按钮唤出菜单，提供同字数双选项：**`单帧截图`** / **`海报截图`**。
 
-### 2. 初步实现思路
+### 2. 版式与导出规范
 1. **区间采样与清晰度评分**：在当前播放位置 `[t - 2.5s, t + 2.5s]` 范围内分段等距采样多组关键/候选帧，通过亮度均值过滤纯黑/转场帧，并结合拉普拉斯方差（或梯度能量）评估画面锐度，每个时间段选出最清晰不糊的 1 帧，共凑齐 `9` 帧。
-2. **信息排版与导出**：底部或顶部信息栏自动带入影片标题、时长、分辨率、视频编码、动态范围（SDR/HDR/DV）及音频格式等规格元数据，导出为高分辨率单张图片，供收藏或社交分享。
+2. **电影胶片窄框版式与水印**：采用黑色电影胶片窄边框拼合 9 格画面，底部信息栏显示影片名称、格式与分辨率；右下角叠加官方水印与 `By SilkPlayer` Logo；保存目录、输出格式、剪贴板写入与 OSD 提示与单帧截图保持一致。
 
 ---
 
-## 提案 052: 画质增强 Pro 单一管线重构、免费分屏试看与闭源边界加固 [2.4.0 规划定稿]
+## ~~提案 052: 画质增强 Pro 单一管线重构、免费分屏试看与闭源边界加固~~ [已在 2.4.0 落地销项]
 
 > 定稿日期：2026-12-04 | 关联文件：`SilkCoreKit/Shaders/kernel.metal`、`SilkCoreKit/Shaders/compile_shaders.sh`、`SilkCoreKit/build_framework.sh`、`SilkMetalRenderView.swift`、`SilkPlayerEngine.swift`、`SilkPlayerLayer.swift`、`SilkCoreKitMock.swift`、`PlayerCore.swift`、`PlayerHUDView.swift`、`VideoView.swift`
 
 ### 1. 背景与核心决策
 1. **双轨合并为单一高感知管线**：废弃原有的「免费基础微弱锐化 + Pro 仅 XDR EDR 提亮」割裂设计（原方案在普通 SDR 显示器上 Pro 与免费版输出逐像素一致）。删除 `isQualityEnhanceProEnabled` 双轨属性，统一收口为单一引擎能力与一键开关，界面及 OSD 统一命名为「画质增强 Pro / Picture Enhance Pro」，不设多档位滑块。
-2. **免费限时分屏试看转化钩子**：免费用户点击底栏图标或按 `H` 触发 **45 秒实时分屏试看**（默认分屏线 `0.5`，支持鼠标拖动对比原画与增强效果）；倒计时结束后平滑回退原画，并弹出 3.5 秒无打扰引导条（不写死金额，点击直达设置页 `initialTab: 3` 关于/Pro 激活页），配合冷却机制防刷；冷却期内再次点击直接打开设置 Pro 激活页。
+2. **免费限时拉窗帘试看转化钩子（2026-12-06 定稿，替代常驻分屏）**：
+   - **同源 5 分钟试看与防绕过**：不以片名识别试看，采用与媒体库同源的文件局部特征指纹（文件大小 + 头尾局部采样 SHA-256，远程流回退规格指纹）持久化记录每部片源的试用额度（总计 **5 分钟 / 300 秒**）；严格监控快进、拖动进度条、倍速与关窗重开等行为，一旦真实累计播放或向前推进跨度超过 5 分钟直接结束试看。
+   - **拉窗帘过渡动画（无常驻分屏线）**：启用试看时，类似腾讯视频「臻彩」以横向扫描线从左至右快速拉窗帘展开增强画面（`~0.6–0.8s`），扫完即隐退不留分屏线；试看结束时从右至左拉回窗帘回归默认画面。
+   - **左上角独占倒计时与让路机制（全程零弹窗）**：试看最后 **10 秒**在画面左上角显示倒计时，结束后原地展示 **「解锁 Pro，继续使用画质增强」**（约 5 秒，支持点击跳转设置页 `initialTab: 3`，全程零弹窗）；若左上角当时正在显示影片格式信息，则**提前 1 秒避让隐藏**，直至**结束提醒消失后 1 秒**再恢复显示（全屏或隐藏态本就不显示格式信息时无需避让）。
 3. **原生 HDR / Dolby Vision 策略（方案 A）**：播原生 HDR10 / HLG / DoVi 时，在 `f0` / `f2` / `f4` 仅叠加轻度 Luma CAS 锐化（`casSharpness = 0.45`），严禁修改原生色彩与色调映射；OSD 明确提示「画质增强 Pro · 原生 HDR 细节锐化」。
 
 ### 2. 安全与闭源边界（强制要求）
@@ -1700,7 +1707,7 @@
 ### 1. 产品定位、商业化边界与合规红线
 
 1. **商业权益铁律（永久 Pro 专属，绝不下放免费版）**：
-   - **免费版（`SilkPlayer`）**：聚焦本地文件高画质硬解播放，**不开放网络串流入口、流媒体直连（含 `Cmd+U`）及 IPTV 相关功能**；后续新增的网络与流媒体特性同样严格限定于 Pro 体系。
+   - **免费版（`SilkPlayer`）**：聚焦本地文件高画质硬解播放，**不开任何网络接口，严禁开放网络串流入口、流媒体直连（含 `Cmd+U`）及任何 IPTV 相关功能**；后续新增的网络与流媒体特性同样严格限定于 Pro 体系。
    - **专业版（`SilkPlayer Pro`）**：网络存储（SMB / NFS / WebDAV）、媒体库与**网络串流直连、IPTV「直播 (Live)」中心**统一归属 Pro 专属能力与闭源架构护城河。
    - **闭源边界隔离**：M3U/TXT 解析、SQLite 直播台账、台标缓存、限流探活测速、直播鉴权门控（`SilkProLicenseEngine.shared.isProActive`）及直播媒体库主界面全部收口在闭源 `SilkCoreKit` 内实现；开源壳 `SilkPlayer` 仅保留菜单入口、播控容器桥接与 `SilkCoreKitMock` 桩接口。
 2. **法律与平台合规边界**：
@@ -1712,10 +1719,11 @@
 1. **已具备基础**：
    - `SilkPlayer_LGPL_Build/build_dual_arch_with_dav1d.sh` 已启用 `--enable-network`、`--enable-protocols`（含 `http`、`https` 走 Apple `SecureTransport`、`hls`、`tls`、`rtmp*`、`rtp/srtp`、`tcp/udp`）及 `hls`/`mpegts`/`rtsp`/`rtp`/`live_flv`/`flv`/`concat` 解复用器（注：因未引入 `libxml2`，`dash_demuxer` 未编入，IPTV 首期以 HLS/TS/FLV/RTSP/RTMP 为主）；
    - `SilkDemuxer.isRemoteOrNetworkPath` 已识别非 `file://` URL 并激活 `SilkPlayerEngine` 远程缓冲策略；`PlayerCore.loadFile(path:)` 已支持 `"://"` 字符串直传。
-2. **必须补齐的三大缺口**：
-   - **网络建连参数过简**：`SilkDemuxer` 当前仅设 `rw_timeout`/`stimeout`/`timeout = 8000000`，缺少 `reconnect`、`reconnect_streamed`、`reconnect_delay_max` 及频道/源级 `user_agent`/`referer`/`headers`；
+2. **必须补齐的核心缺口**：
+   - **起播探测耗时与点播副作用未旁路**：`SilkDemuxer.open()` 默认 `probesize = 10MB`、`max_analyze_duration = 2.0s`，会导致低码率直播流每次换台慢 3–5 秒；且 `PlayerCore.loadFile()` 默认会触发 `SilkThumbnailEngine` 抽帧、断点进度保存、iCloud 进度推送与格式关联弹窗；
+   - **网络建连参数过简与 ATS 核查**：`SilkDemuxer` 当前仅设 `rw_timeout`/`stimeout`/`timeout = 8000000`，缺少 `reconnect`、`reconnect_streamed`、`reconnect_delay_max` 及频道/源级 `user_agent`/`referer`/`headers`；同时 `URLSession` 拉取明文 `http://` 订阅（含局域网 `udpxy`）及台标时需核查 `Info.plist` ATS 放行策略；
    - **直播无时长（`duration <= 0`）逻辑冲突**：`SilkPlayerEngine.startDemuxLoop()` 在 `duration == 0` 断流时会将 `isAudioDone`/`isVideoDone` 立即判为 `true` 并进入 `.ended` 停播；`SilkDemuxer.attemptSilentReconnectUnlocked` 重连后无条件 `seek(to: resumePTS - 0.5)`；`openAsync` 在 `!autoPlay` 时会触发 `showFirstFramePreview()` 并 `seek(to: 0.0)`；`PlayerScrubberView` 将 `0` 渲染为 `00:00` 且未禁用拖拽 `DragGesture`；
-   - **壳层入口封闭**：`PlayerCommands.swift` 缺失「打开网络串流 (`Cmd+U`)」，`AppShellView` / `AppDelegate` / `MediaItem` / `PlaylistManager` 多处强假设 `url.isFileURL`。
+   - **壳层入口与零状态耦合**：`PlayerCommands.swift` 缺失「打开网络串流 (`Cmd+U`)」（仅 Pro 激活可用），`AppShellView` / `AppDelegate` / `MediaItem` / `PlaylistManager` 多处强假设 `url.isFileURL`；`SilkProLibraryView` 在 `sources.isEmpty` 时会拦截整页引导添加本地/NAS 目录，`.live` 板块必须独立绕过该拦截。
 
 ### 3. 核心功能设计与系统架构
 
@@ -1724,7 +1732,8 @@
    - 在 `SilkDemuxer` / `SilkPlayerEngine` 新增 `isLiveStream: Bool` 与 `isSeekable: Bool`，结合 `duration <= 0`、`AVFMT_NOFILE` 及 `pb.pointee.seekable == 0` 综合判定；
    - 向开源壳暴露只读状态 `isLiveStream`，并同步至 `SilkCoreKitMock.swift`。
 2. **FFmpeg 直播参数与断流自愈**：
-   - 对 `http/https/hls` 等远程流注入 `reconnect=1`、`reconnect_streamed=1`、`reconnect_delay_max=5`，支持传入 `userAgent`、`referer`、`customHeaders`（写入 `AVDictionary`）；
+   - 对 `http/https/hls` 等远程流注入 `reconnect=1`、`reconnect_streamed=1`、`reconnect_delay_max=2~5`，支持传入 `userAgent`、`referer`、`customHeaders`（写入 `AVDictionary`）；直播态起播探测将 `probesize` 降为 `1–2MB`、`max_analyze_duration` 降为 `0.6–0.8s`，实现秒级开播与快切；
+   - `PlayerCore.loadFile()` 与播放管线检测到 `isLiveStream == true` 时，彻底旁路缩略图引擎抽帧、断点进度保存、iCloud 播放进度同步与默认播放器弹窗；
    - `SilkDemuxer.attemptSilentReconnectUnlocked` 对 `isLiveStream || !isSeekable` **跳过回退 `seek`**，直接清包从新连接边缘续读；
    - `SilkPlayerEngine.startDemuxLoop()` 在 `isLiveStream == true` 时禁止用 `duration == 0` 判完结，断流优先走可控指数退避重连（上限 3 次，失败后抛出明确网络中断提示与「重新连接 / 切换备用线路」操作，不静默退出）；
    - `SilkPlayerEngine.openAsync` 看门狗超时支持直播源放宽至 `12s`，切台时立即触发前路 `cancelOpen()`；`!autoPlay` 跳过首帧预览 `seek(0)`；`requestSeek(to:)` 在 `!isSeekable` 时直接忽略。
@@ -1743,7 +1752,7 @@
 2. **强兼容解析器（`SilkLivePlaylistParser`）**：
    - 完整提取 `#EXTINF` 属性：`tvg-id`、`tvg-name`、`tvg-logo`、`group-title`、`catchup`（预留字段），并向下兼容解析 `#EXTVLCOPT:http-user-agent=` 与 `#EXTVLCOPT:http-referrer=` 透传给单条线路；
    - 头部解析 `x-tvg-url` / `url-tvg` 为二期 EPG 预留；
-   - **频道清洗与多线路归并**：去除常见后缀标签（如 `[4K]`、`(1080P)`、`-HD`、全角空格等）提取规范化聚合键 `canonicalKey`，将同名频道的多条流聚合归并为同一频道卡片下的有序线路列表（`线路 1 / 线路 2 / 线路 3`），支持手动切线或主线失败自动顺延备用线；
+   - **频道清洗、多线路归并与 `3.5s` 自动切源**：去除常见后缀标签（如 `[4K]`、`(1080P)`、`-HD`、全角空格等）提取规范化聚合键 `canonicalKey`，将同名频道的多条流聚合归并为同一频道卡片下的有序线路列表（`线路 1 / 线路 2 / 线路 3`），记忆上次成功线路并优先起播；若 `3.5s` 内握手失败、超时或解码报错，自动静默切换下一条线路并弹出极轻 OSD（如 `线路 1 超时 · 已自动切换至线路 2`），不依赖预先全量测速；
    - **分组规范化**：合并同义分组别名（参考并增强 tvOS 端 `canonicalGroupName` 规则），支持用户手动置顶或隐藏指定分组。
 3. **SQLite 持久化表设计（扩展 `SilkMediaLibraryEngine`）**：
    - `live_sources`：源 ID、名称、类型（`remoteM3U` / `localFile` / `manual`）、URL 或书签、默认 UA/Referer、刷新间隔、上次同步时间、`epgUrl`；
@@ -1752,57 +1761,160 @@
    - `live_fts`：FTS5 虚拟表，支持频道名与拼音首字母毫秒级检索。
 
 #### 3.3 台标三级管理与缓存体系（`SilkLiveLogoCacheService`）
-1. **L1 远程台标 + 磁盘 LRU 缓存**：异步下载 `tvg-logo` 图像，按 URL SHA-256 哈希落盘至 `Application Support/SilkPlayer/LiveLogoCache/`（默认容量上限 `200MB`、30 天 TTL 淘汰），统一降采样至 `160x160` 缩略图供列表与抽屉复用；对 404/超时台标 URL 记录 24 小时负缓存，避免列表滚动反复无效请求。
+1. **L1 远程台标 + 轻量磁盘 LRU 缓存**：异步下载 `tvg-logo` 图像，按 URL SHA-256 哈希落盘至 `Caches/SilkPlayer/IPTVLogos/`（严格控容量上限 **`20MB`**、30 天 TTL 淘汰），统一降采样至 **`128×128`** 缩略图供列表与抽屉复用；对 404/超时台标 URL 记录 24 小时负缓存，避免列表滚动反复无效请求。
 2. **L2 用户手动覆盖**：右键频道提供「自定义本地台标图片」与「重置/隐藏台标」。
-3. **L3 统一兜底徽章**：缺失台标或加载失败时，按分组配色生成等宽字符徽章（取台号或频道首字符），确保列表视觉整洁无破图占位。
+3. **L3 统一兜底徽章**：缺失台标或加载失败时，采用当前主题渐变底 + 清晰频道简称字标兜底，确保列表视觉整洁无破图占位。
 
-#### 3.4 选台与播放中高频操控（`SilkProLiveView` + 播中频道抽屉）
-1. **媒体库「直播 (Live)」主界面**：
-   - 在 `SilkProLibraryView.swift` 的 `SilkLibraryDomain` 枚举新增 `case live`（与 `.video` 影视、`.audio` 音频并列顶部切换胶囊）；
-   - 左侧/顶部分组导航：`全部`、`收藏`、`最近观看` 及清洗后的各频道分组；
-   - 顶部工具栏：即时搜索框、网格卡片 / 紧凑列表双视图切换、「源管理」弹窗入口、「测速探活」控制台；
-   - 频道卡片信息：台标、频道名、分组标签、可用线路数徽标（如 `3 线`）、最近测速绿/黄/红状态点与探测分辨率角标（`1080p` / `4K`）；右键支持收藏、选线起播、测速单台、更换台标、隐藏频道。
-2. **播放中 Apple TV 风格无缝选台（“底部悬浮轨道为主 + 右侧全高抽屉兜底”双层架构）**：
-   - **定位原则（Apple TV 视觉空间感 × macOS 鼠标/触控板直觉）**：不照搬 tvOS 遥控器逐格焦点跳转，而是以 Liquid Glass 悬浮毛玻璃视觉层级呈现，原生适配鼠标悬停微浮起、触控板双指/滚轮横向浏览与单击直达切台；
-   - **Layer A — 极简直播态底栏（常态低存在感）**：贴底保留单行轻量播控——左区 `[LIVE] + 台标 + 频道名 + 线路胶囊`（点击线路胶囊原地弹小气泡切换 `线路 1/2/3`）；中区 `上一台 · 暂停/重连 · 下一台`；右区 `画质增强 · 频道 · 音轨/字幕 · 全屏`；
-   - **Layer B — 底部悬浮频道轨道（Quick Channel Dock，核心交互）**：
-     - **触发方式**：点击底栏「频道」入口、在底部播控区向上轻扫/悬停拉手或按快捷键（如 `C` / `Cmd+Shift+L`）时，从底栏上方以 Spring 动效平滑上浮（高度约占窗口 `18%–22%`，不遮挡画面视觉重心）；
-     - **结构与动效**：顶排为分组切换胶囊（`全部 / 收藏 / 最近 / 规范化分组`）+ 右侧即时搜索图标与「展开完整抽屉」按钮；下方为 `LazyHStack` 横向磨砂玻璃频道卡片流（`~168×96pt`，含清晰台标、频道名、分辨率角标与测速绿/黄/红点）；
-     - **指针交互细节**：打开即自动滚动居中高亮当前台；鼠标悬停卡片轻度浮起（`1.04x`）并显露收藏/选线快捷图标；点击切台后支持连续逛台（指针留在轨道内不自动收起，移出轨道 `1.8s` 后优雅隐退）；当播放窗口宽度 `< 560pt` 时自动收窄为紧凑单行胶囊或提示切换右侧抽屉，防止小窗溢出；
-   - **Layer C — 右侧全高频道抽屉 & 盲切 OSD**：
-     - 轨道右上角点击「展开全部」或通过 `SilkUnifiedDrawerView` 切入完整竖向列表（面向 1000+ 频道的高密度搜索、分组管理与测速查看）；
-     - 快捷键（仅直播态激活，严格避开现有 `↑/↓` 音量调节冲突）：`Shift + ↑` / `Shift + ↓` 或 `[` / `]` 盲切上一台 / 下一台并弹出 2 秒居中/左上角极简台标 OSD，`R` 手动重连当前频道。
+#### 3.4 选台与播放中轻量交互（`SilkProLiveView` + 复用右侧换台抽屉）
+1. **媒体库「直播 (Live)」主界面（独立零状态与工具栏减法）**：
+   - 在 `SilkProLibraryView.swift` 的 `SilkLibraryDomain` 枚举新增 `case live`（与 `.video` 影视、`.audio` 音频并列顶部切换胶囊），**并绕过 `sources.isEmpty` 本地/NAS 目录引导拦截**（无订阅时仅展示「粘贴订阅链接」与「导入本地列表」及纯工具合规提示）；
+   - 顶部工具栏隐藏无关的「刮削」「批量标签」「SMB 媒体源筛选」，仅保留「源管理」「刷新订阅」「主题」「设置」；复用居中搜索框与拼音首字母索引；
+   - 分组导航：`收藏`、`最近观看`、`全部` 及清洗后的各频道分组；
+   - 紧凑横向频道卡片（`220–260×64–70pt`，支持切换单行极简列表）：左侧台标（或渐变字标）、中部频道名与微标（`4K` / `多线路`）、右侧悬停收藏星标；右键支持收藏、选线起播、更换台标、隐藏频道。
+2. **播放中极简直播 HUD 与零额外浮层换台**：
+   - **极简直播态底栏（复用现有底栏）**：隐藏拖拽进度条与总时长，左区展示 `● LIVE + 台标 + 频道名 + 线路胶囊`（点击线路胶囊原地弹小气泡切换 `线路 1/2/3`）；中区保留播控；右区保留画质增强、音轨/字幕、截图、全屏；
+   - **复用右侧播放列表抽屉作为「直播换台抽屉」**：`2.5.0` 首发不额外新造底部悬浮横向轨道（Quick Channel Dock），直接复用现有 `P` 键与右侧抽屉拉手展示当前分组频道列表与快搜，点击即换台（零额外悬浮窗冲突与小窗退化包袱；底部横向轨道留作 `2.5.x` 增量可选评估）；
+   - **盲切快捷键（避开现有 `[`/`]` 逐帧快捷键）**：直播态复用 **`Cmd + ←` / `Cmd + →`**（原上一集/下一集）及可选 `Shift + ↑` / `Shift + ↓` 盲切上一台/下一台并弹 2 秒极简台标 OSD，`R` 手动重连当前频道（注：`↑`/`↓` 保留音量调节）。
 
-#### 3.5 频道并发测速与探活清洗（`SilkLiveHealthCheckService`）
-1. **受控并发与可随时取消**：
-   - 采用全局单任务池，固定 **4–6 路并发上限**，避免打满本地带宽或触发 IPTV 源站并发风控；页面关闭或用户点击停止时通过 `CancellationToken` 即刻释放网络句柄与 FFmpeg 上下文。
-2. **两阶段短超时探测**：
-   - **Stage 1（HTTP 快速初筛）**：针对 `http/https` 源发起 `3.5s` 短超时 `GET`（附带源 UA/Referer，仅读取响应头与前 `4KB` 校验状态码及 `#EXTM3U` 特征后立即中断下载），快速剔除死链与鉴权拒绝；
-   - **Stage 2（FFmpeg 轻量头探测）**：对通过初筛或 RTSP/RTMP/UDP 源，以 `probesize = 256KB`、`max_analyze_duration = 1.5s`、`rw_timeout = 4s` 调用 `avformat_open_input` + `avformat_find_stream_info`，记录首帧连通延迟（ms）、视频宽高与编码格式后立刻关闭释放。
-3. **测速触发与结果治理**：
-   - **禁止导入后自动全量盲扫**，在 UI 显式提供「测速当前分组」与「全量后台测速（带进度条与停止按钮）」；
-   - 测速结果支持「仅显示可用频道」「按延迟低优先重排各台备用线路顺序」「一键隐藏或清理全部失效线路/频道」。
-
-#### 3.6 EPG 电子节目单（2.5.x 二期预留边界）
-- 首期数据结构完整保留 `tvgId` 与 `epgUrl`，暂不实现 XMLTV 下载解析、节目时间轴及回看（catch-up）逻辑，待 2.5.0 直播稳定性验证完成后再行增量叠加。
+#### 3.5 测速与二期 (`2.5.x`) 增量预留（防止 2.5.0 臃肿）
+- **2.5.0 首发不做全量后台测速控制台**：由「`3.5s` 失败自动切源 + 记忆上次成功线路」在起播瞬间无感化解失效线路，避免上千频道全量测速耗时及触发源站 IP 风控封禁；
+- **2.5.x 增量预留池**：
+  1. **轻量 EPG**：数据结构先保留 `tvgId` 与 `epgUrl`，二期按需仅解析当前/下个节目（24h 内存/磁盘上限）；
+  2. **手动单分组检测**：由用户显式触发当前分组探活（4–6 路受控并发 + 短超时 HTTP/FFmpeg 检测 + 一键隐藏失效台）；
+  3. **轻量化 iCloud 同步**：复用 `SilkCloudSyncService` 同步订阅源链接与收藏集（仅数 KB），打通多台 Mac 与后续 tvOS 联动；
+  4. **Apple TV 风格底部悬浮横向频道轨道**：视 `2.5.0` 右侧抽屉实机手感再决定是否叠加。
 
 ### 4. 分阶段推进计划（2.5.0 实施路线图）
 
 1. **阶段 M1 — Pro 门控与播放引擎直播加固**（目标：`SilkCoreKit/Engine` + `SilkPlayer` 播控）
-   - 完成 `isLiveStream` / `isSeekable` 判定、FFmpeg 重连及 UA/Referer 参数注入、断流防误判 `.ended` 修复、`PlayerScrubberView` 直播态改造（`LIVE` 标 + 禁拖拽）与 Pro 专属 `Cmd+U` 串流入口；
-   - **阶段验收**：免费版触发 `Cmd+U` 正确弹出 Pro 引导；Pro 版可稳定播放 HLS / HTTP-FLV / RTSP 直播流 30 分钟不断流闪退，拖拽进度条及方向键不产生错误 Seek。
-2. **阶段 M2 — 解析器与 SQLite 直播台账引擎**（目标：`SilkCoreKit/Pro`）
-   - 落地 `SilkLiveModels`、`SilkLivePlaylistParser`（M3U/M3U8/TXT + `#EXTVLCOPT` + 多线路聚合）、`SilkMediaLibraryEngine` 直播 4 表与 FTS5 索引，以及订阅源增删改查与定时刷新；
-   - **阶段验收**：通过自动化单测覆盖畸形 M3U/TXT 容错、UA/Referer 提取、同名多线路聚合及数据库持久化读写。
-3. **阶段 M3 — 媒体库「直播」页与台标缓存体系**（目标：`SilkProLibraryView` + `SilkProLiveView` + `SilkLiveLogoCacheService`）
-   - `SilkLibraryDomain` 扩展 `.live`（形成「影视 / 音频 / 直播」三页签），完成分组切换、拼音搜索、网格/列表视图、台标三级缓存与默认徽章、多线路选择及源管理弹窗；
-   - **阶段验收**：导入 1000+ 频道列表滚动流畅，台标磁盘缓存命中与负缓存生效，缺图统一兜底无破图。
-4. **阶段 M4 — Apple TV 风格播中换台、尾帧防黑屏与并发测速**（目标：`PlayerHUDView` + `SilkUnifiedDrawerView` + `SilkMetalRenderView` + `SilkLiveHealthCheckService`）
-   - 落地底部悬浮横向频道轨道（Quick Channel Dock）、线路原地气泡切换、右侧完整频道抽屉、快捷键盲切 OSD、尾帧保活交叉淡入 + 120ms 防连点串台保护，以及 4–6 路受控并发两阶段测速与失效清理工作流；
-   - **阶段验收**：连续快速切台 20 次无黑屏闪断、无串台出声、无崩溃或句柄泄漏；小窗（`<560pt`）自适应不溢出；并发测速支持中途取消并准确写回延迟与分辨率。
+   - 完成 `isLiveStream` / `isSeekable` 判定、直播低阈值探测（`1–2MB / 0.6–0.8s`）、点播副作用旁路（缩略图/断点/iCloud 进度/格式弹窗）、FFmpeg 重连及 UA/Referer 参数注入、断流防误判 `.ended` 修复、`PlayerScrubberView` 直播态改造（`● LIVE` 标 + 禁拖拽）、ATS 明文 HTTP 核查与严格仅限 Pro 的 `Cmd+U` 串流入口（免费版零网络接口）；
+   - **阶段验收**：免费版无任何网络接口入口；Pro 版可秒开并稳定播放 HLS / HTTP-FLV / RTSP 直播流 30 分钟不断流闪退，拖拽进度条及方向键不产生错误 Seek。
+2. **阶段 M2 — 解析器、SQLite 台账与 `3.5s` 自动切源**（目标：`SilkCoreKit/Pro`）
+   - 落地 `SilkLiveModels`、`SilkLivePlaylistParser`（M3U/M3U8/TXT + `#EXTVLCOPT` + 多线路聚合）、`SilkMediaLibraryEngine` 直播 4 表与 FTS5 索引、订阅源增删改查及起播 `3.5s` 失败静默切源 + 上次成功线路记忆；
+   - **阶段验收**：通过自动化单测覆盖畸形 M3U/TXT 容错、UA/Referer 提取、同名多线路聚合、数据库读写及多线路故障顺延。
+3. **阶段 M3 — 媒体库「直播」页（零状态解耦）与轻量台标缓存**（目标：`SilkProLibraryView` + `SilkProLiveView` + `SilkLiveLogoCacheService`）
+   - `SilkLibraryDomain` 扩展 `.live`（独立绕过本地/NAS 零状态拦截），完成工具栏减法、紧凑横向频道卡片（`220–260×64–70pt`）与单行列表切换、分组切换、拼音搜索、`20MB / 128px` 台标缓存与主题渐变字标兜底、多线路选择及源管理弹窗；
+   - **阶段验收**：无本地/NAS 目录时亦可独立导入订阅；导入 1000+ 频道列表滚动流畅，台标缓存受控在 `20MB` 内，缺图统一字标兜底。
+4. **阶段 M4 — 复用右侧换台抽屉、尾帧防黑屏与防串台保护**（目标：`PlayerHUDView` + `SilkUnifiedDrawerView` + `SilkMetalRenderView`）
+   - 落地极简 `● LIVE` 底栏 + 线路原地气泡切换、右侧播放列表抽屉复用为直播换台抽屉、`Cmd+←/→`（及 `Shift+↑/↓`）盲切 OSD、尾帧保活 `0.18s` 交叉淡入 + `120ms` 防连点串台保护；
+   - **阶段验收**：连续快速切台 20 次无黑屏闪断、无串台出声、无崩溃或句柄泄漏；小窗自适应不溢出。
 5. **阶段 M5 — 开源 Mock 同步、闭源合规审计与真机验收**（目标：全库收口）
    - 同步更新 `SilkCoreKitMock.swift`，执行 `swift build` 与 `swift test`（含 `GITHUB_ACTIONS=true` Mock 路径）全绿验证；
    - 核查所有 Pro 直播代码与资源严格停留在闭源 `SilkCoreKit`，无任何预置测试源与合规风险后合并构建 `SilkCoreKit.xcframework`。
+
+---
+
+## ~~提案 054: `libass` 特效字幕引擎集成与系统字体栈构建~~ [已在 2.4.0 落地销项]
+
+- **背景与排期变更（2026-12-07）**：自 `2.3.0` 遗留技术债池拆出单列。当前原生 Swift 字幕解析器已覆盖 SRT / VTT / ASS（含 `\an1`–`\an9` 与 `\pos` 定位）/ MOV_TEXT / PGS 及缺字系统回退链；完整引入 `libass` 需在 `SilkPlayer_LGPL_Build` 交叉编译 `libass` + `freetype` + `harfbuzz` + `fribidi` 全套双架构依赖并重做字幕渲染层与许可证披露。经 2026-12-07 确认，已将本提案从 `2.5.0+` 提升至 `2.4.0` 执行队列，已完成全量代码落地与自动化验证：
+  - **依赖栈与协议隔离**：在 [build_libass_dual_arch.sh](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer_LGPL_Build/build_libass_dual_arch.sh) 完成 `arm64 + x86_64` 交叉编译并封装为动态 `Libfribidi.xcframework`（`1.0.18` LGPL-2.1+，`@rpath` 隔离）与 `Libass.xcframework`（`0.17.5` ISC + CoreText 字体后端，静态链接 `freetype 2.15.0` FTL 与 `harfbuzz 15.2.0` MIT），已同步更新 [THIRD_PARTY.md](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Documentation/THIRD_PARTY.md) 与 [THIRD_PARTY_LICENSES.txt](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Resources/THIRD_PARTY_LICENSES.txt)。
+  - **引擎与渲染接入**：[SilkLibassEngine.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkLibassEngine.swift) 通过 `internal import Libass` 提供线程安全 `SilkLibassSession`；[SilkDemuxer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkDemuxer.swift) 提取 `AVMEDIA_TYPE_ATTACHMENT` 内嵌字体与 ASS 流私有头/数据包；[SilkSubtitleModel.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Engine/SilkSubtitleModel.swift)、[PlayerCore.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerCore.swift) 与 [SubtitleOverlayView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SubtitleOverlayView.swift) 完成外挂 `.ass`/`.ssa` 及内嵌流渲染、时间轴延迟与字号缩放联动；`Scripts/run_tests.sh`（含 `LibassSubtitleTests`）双轨全绿，已签名部署至 `/Applications/SilkPlayer.app`（待实机特效字幕播放复验）。
+
+---
+
+## 提案 055: 10 语种 LTR 全面国际化与排版抗膨胀架构方案 [2.5.0 规划定稿]
+
+> 定稿日期：2026-12-07 | 适用范围：仅 macOS 端（`tvOS` 与 `xcframeworks_tvos` 保持只读不动）| 关联模块：`SilkPlayer`（[Package.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Package.swift)、[Info.plist](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Resources/Info.plist)、[package_app.sh](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/scripts/package_app.sh)、[L10n.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Shared/L10n.swift)、[AppSettings.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/AppSettings.swift)、[SilkMainMenuLocalizer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/SilkMainMenuLocalizer.swift)、[SilkSettingsView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/SilkSettingsView.swift)、[SilkUnifiedDrawerView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkUnifiedDrawerView.swift)、[PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift)、[ShortcutsCheatsheetView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/ShortcutsCheatsheetView.swift) 等）与 `SilkCoreKit`（[Package.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Package.swift)、[build_framework.sh](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/build_framework.sh)、[SilkCoreUIShared.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Shared/SilkCoreUIShared.swift)、[SilkProLibraryView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkProLibraryView.swift)、[SilkMediaDetailView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift)、[SilkMusicModeView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/MusicMode/SilkMusicModeView.swift)、[SilkMetadataScraperService.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMetadataScraperService.swift) 等）
+
+### 1. 目标语种范围与产品边界
+
+1. **10 门核心 LTR 语种**：
+   - `en`（英语，基准源语言）、`zh-Hans`（简体中文）、`zh-Hant`（繁体中文）、`ja`（日语）、`ko`（韩语）、`de`（德语）、`fr`（法语）、`es`（西班牙语）、`pt-BR`（巴西葡萄牙语）、`it`（意大利语）。
+   - **明确排除项**：暂不纳入俄语（规避西里尔字母排版与斯拉夫三态复数复杂度）及阿拉伯语/希伯来语等 RTL 语言（避免详情页/进度条/渐变遮罩整套水平镜像改造成本）。
+2. **合规与隔离边界**：
+   - 闭源内核 `SilkCoreKit` 的翻译词表（`.xcstrings`）与资源 Bundle 仅随二进制 `.xcframework` 及 `.app` 分发，严禁泄露至公开 `SilkPlayer` 仓库；
+   - 严禁触碰 `kernel.metal` 着色器参数及 5 分钟试看核心逻辑。
+
+### 2. 源码审计现状与核心缺口（基于 2026-12-07 双仓全量排查）
+
+1. **基础设施停留在中/英二元判断**：
+   - **前端 `SilkPlayer`**：[L10n.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Shared/L10n.swift) 定义 104 个属性/方法，全仓 25 个文件内存在 **402 处** `L10n.tr(en, zh)` 调用；`Resources/*.lproj` 仅有 30 个键且从未被代码读取；[AppSettings.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/AppSettings.swift) 中 `hasPrefix("zh")` 会将繁体中文吞并进 `zh-Hans`，其余语种在 [SilkMainMenuLocalizer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/SilkMainMenuLocalizer.swift) 中全部落回英文；[Info.plist](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Resources/Info.plist) 的 `CFBundleLocalizations` 仅含 `zh-Hans` 与 `en`，且 6 项权限描述为硬编码双语字符串。
+   - **内核 `SilkCoreKit`**：存在 **5 套重复**的 `appLanguage == "zh-Hans"` 检查，包括 [SilkCoreUIShared.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Shared/SilkCoreUIShared.swift) 的 `SilkCoreL10n.tr`（共 **355 处**调用：`SilkProLibraryView` 271、`SilkMusicModeView` 51、`SilkMediaDetailView` 25、`SilkLibraryTheme` 4、`SilkMetadataScraperService` 2、`SilkMusicModeHost` 2）以及 `SilkLanguageHelper`、`SilkProLicenseEngine`、`SilkSMBMountService`、`SilkMediaLibraryEngine` 中的内联实现。
+   - **静态框架资源打包缺口**：`SilkCoreKit` 通过 [build_framework.sh](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/build_framework.sh) 打包为静态库封装的 `.xcframework`（`Resources/` 目录仅含 `Info.plist`），且两端 `Package.swift` 均未配置 `defaultLocalization` 与 `resources`。运行期静态链接环境下 `Bundle(for:)` 会指向 `Bundle.main`，必须建立独立的 `.bundle` 嵌入与回退查找机制。
+2. **硬编码文案、拼接、复数与刮削缺口**：
+   - **硬编码绕过**：`PlayerCore.swift`（OSD 状态与提示）、`PlayerOSDView.swift`（`"✓ 截图已保存"`）、`MediaFilenameSanitizer.swift`（`"第%02d集"`）、`UpdateService.swift`（按 `"Settings"`/`"偏好设置"` 匹配窗口标题、仅支持 `notes_zh`/`notes_en`）、`SilkMediaFormatHelper.swift`（管线说明及 `【】` 括号）、`SilkUnifiedDrawerView.swift`（`"LIVE"`/`"PAUSED"`/`"pkts"`）、`SilkPlayerEngine.swift`（中文超时错误）、`SilkProLibraryView.swift`（中文预设分类标签芯片、`items` 硬编码）、`SilkMediaDetailView.swift`（`formattedDuration` 写死 `"%d 小时 %d 分钟"`）、`SilkCoreKitMock.swift`（`SilkLibraryTheme.displayName` 写死中文）。
+   - **拼接与复数**：前后端存在大量 `"＋ " + ...`、`"... "`、`"5 " + ...` 拼接及 **20+ 处**计数插值（如 `(s)` 后缀），需全面改为语序参数模板与 `.xcstrings` 复数规则（涵盖法语 `0` 归单数与东亚无复数差异）。
+   - **刮削与海报字体**：[SilkMetadataScraperService.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMetadataScraperService.swift) 请求 TMDB 写死 `lang=zh-CN`，且 `localizedSilkGenreTitle` 仅含 22 个中文类型名转英文表；[SilkPosterScreenshotBuilder.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Shared/SilkPosterScreenshotBuilder.swift) 的 `hasCJK` 未包含日文假名（`3040–30FF`）与韩文谚文（`AC00–D7AF`），会导致日韩文本落入 `Georgia-Bold` 退化字体。
+
+### 3. 分阶段实施架构方案
+
+#### 阶段 P1：命令行 `.xcstrings` 编译 PoC 与双仓基础设施改造
+1. **最小可行性 PoC（动工迁移前必跑）**：
+   - 先使用 2 个测试键在 [SilkCoreKit/Package.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Package.swift) 与 [SilkPlayer/Package.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Package.swift) 配置 `defaultLocalization: "en"` 与 `resources: [.process("Resources")]`，实际验证命令行 `swift build -c release`、`build_framework.sh`（`lipo` 合并）、`package_app.sh` 与 `Scripts/run_tests.sh`（含 `GITHUB_ACTIONS=true` Mock 轨）能否正确产出并读取多语言 `.bundle` 资源，确认无误后再批量迁移 750+ 条文案。
+2. **String Catalog（`.xcstrings`）与实时切语内核**：
+   - 前端迁移至 `Localizable.xcstrings` + `InfoPlist.xcstrings`（接管 6 项权限描述并在 `Info.plist` 注册全套 10 个 `CFBundleLocalizations`）；内核迁移至独立的 `Localizable.xcstrings`。
+   - [build_framework.sh](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/build_framework.sh) 将编译产物中的 `SilkCoreKit_SilkCoreKit.bundle` 拷入 `SilkCoreKit.framework/Versions/A/Resources/`；[package_app.sh](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/scripts/package_app.sh) 在打包 `.app` 时同步将内核资源 Bundle 拷入 `SilkPlayer.app/Contents/Resources/`；`SilkCoreKit` 查表依次探测 `Bundle.main.url(forResource:withExtension:)` 与 `Bundle.module`。
+   - 保留“应用内切换语言即时生效、无需重启”机制：`L10n` 与 `SilkCoreL10n` 保留静态访问壳层，底层根据当前选定 `AppLanguage` 定位对应 `.lproj` 子 `Bundle` 并通过 `NSLocalizedString(..., bundle: activeBundle, ...)` 取值；同步合并消除内核其余 4 处重复本地化函数及修复 `SilkLanguageHelper` 的 `Locale` 回退。
+3. **语种模型与窗口刷新补齐**：
+   - [AppSettings.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/AppSettings.swift) 扩展 `AppLanguage` 枚举至上述 10 语种，精准区分 `zh-Hans` / `zh-Hant` / `pt-BR`，并对齐 `AppleLanguages`；
+   - [UpdateService.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Shared/UpdateService.swift) 改用窗口标识符而非窗口标题查找设置页；[ShortcutsCheatsheetView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/ShortcutsCheatsheetView.swift) 的 `ShortcutsCheatsheetManager.show()` 在窗口复用时强制刷新 `window.title` 并对内容视图挂载 `.id(settings.appLanguage)`。
+
+#### 阶段 P2：文案外置、复数化、格式化与媒体库数据边界
+1. **外置全部硬编码字符串与拼接模板**：迁移前端 402 处与内核 355 处调用，及 `PlayerCore`、`PlayerOSDView`、`ShortcutsCheatsheetView`（含 `"␣ Space"`）、右键菜单、`NSOpenPanel`/`NSSavePanel`、`NSAlert` 提示文案；消除所有前后缀字符串拼接，统一改为 `%@` / `%lld` 参数化格式串；内核底层错误（如 `SilkPlayerEngine` 超时）改抛结构化错误类型，由前端或统一错误映射层翻译。
+2. **复数规则与 Locale 格式化**：全部 20+ 处计数词接入 `.xcstrings` Plural Variations；时长（`formattedDuration`）、文件体积（`formatBytes`）与评分（`"%.1f"`）统一改为遵循当前选定 `Locale` 的 `DateComponentsFormatter`、`ByteCountFormatter` 与 `NumberFormatter`。
+3. **TMDB 刮削与存量数据边界**：
+   - [SilkMetadataScraperService.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMetadataScraperService.swift) 请求参数 `lang` 随当前语言映射（无对应译文时回退 `en`）；影片类型胶囊与快捷筛选标签改由规范化 Genre ID / Key 映射到当前界面语言；
+   - **存量数据库处理策略**：已落盘于 `ProLibrary.sqlite` 的既有影视标题与剧情简介默认保持原刮削语言（避免切语引发后台全量重刮风暴），同时在设置页或片源菜单提供显式的「按当前语言重新刮削元数据」可选操作。
+   - **更新日志与海报字体**：`UpdateService.selectLocalizedNotes` 优先匹配 `notes_<lang>` 并回退 `notes_en`/`notes_zh`；`SilkPosterScreenshotBuilder` 外置 `"CINEMA STILL"` 并补齐 `hasCJK` 对日文假名与韩文谚文码段的识别；同步更新 `SilkCoreKitMock.swift`（如 `SilkLibraryTheme.displayName`）。
+
+#### 阶段 P3：AppKit 系统菜单栏多语化重构
+- 改造 [SilkMainMenuLocalizer.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/SilkMainMenuLocalizer.swift) 与 [PlayerCommands.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/App/PlayerCommands.swift)：
+  - 废除基于中/英文文本的 `classifyTopLevelMenu`、`contains("Exit") || contains("退出")` 及 `" ✓"` 拼接识别；
+  - 顶层宿主菜单与状态切换项（全屏/工具栏/侧边栏/标签栏）全面改为基于 **`NSMenuItem.action` Selector + `state` / `identifier`** 匹配；AppKit 标准菜单映射由双语对 `BilingualPair` 迁移至 `.xcstrings` 10 语种词表。
+
+#### 阶段 P4：长语种（德/法/西/意/葡）排版抗膨胀定点整改
+1. **P0（功能性遮挡、碰撞与溢出，必改）**：
+   - [SilkProLibraryView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkProLibraryView.swift)：重构顶部 `Videos/Audio` 居中胶囊的 `width: 200` 拖拽留白与窄断点（防止与右侧工具条碰撞）；`videoBatchFloatingBar` 改为横向自适应滚动或紧凑折叠形态，消除单行 8 按钮越界；放宽或弹性化列表观影状态列（原 `width: 96`）与源菜单标签（原 `maxWidth: 105`）。
+   - [SilkUnifiedDrawerView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkUnifiedDrawerView.swift)：`SilkPlaylistDrawerView`（`240 pt`）底部操作按钮取消强硬 `.fixedSize()`，改为允许紧凑缩排或图标/文字分层，防止溢出。
+   - [SilkVerticalVolumeBarView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/SilkVerticalVolumeBarView.swift)：解除 `38 pt` 外容器内对文本标签的 `.fixedSize()` 越界渲染（改用悬停 Tooltip 或扩宽容器）。
+   - [SilkMediaDetailView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaDetailView.swift)：剧集季数筛选栏接入 `ScrollView(.horizontal)`；顶栏返回按钮拖拽避让间隙（原固定 `160 pt`）改用动态按钮宽度测量。
+2. **P1（截断与紧凑边界优化）**：
+   - [SilkSettingsView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Settings/SilkSettingsView.swift)：适度拓宽主窗（如 `520 pt` -> `560–580 pt`），放宽 `topTabBar`（`352 pt`）、`uniformPickerWidth`（`156 pt`）、分段控制器（`210`/`196`/`156`/`124 pt`）与关于页左列（`148 pt`），移除单行固定 `height: 28` 限制并放开副标题行数。
+   - [SilkProLibraryView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkProLibraryView.swift) 弹窗与卡片：`batchTagSheetView`（`380 pt`）预设标签改流式换行；`SilkSMBMountSheet` 标签列（`118 pt`）自适应放宽；`SilkContinueWatchingCard` 与海报卡左上角类型胶囊补齐截断保护。
+   - [SilkMusicModeView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/MusicMode/SilkMusicModeView.swift)：核查 `614×224` 紧凑模式下 `Add` 按钮（L748 `.fixedSize`）、`Up Next` 胶囊（L1310 `.fixedSize`）、艺术家列宽（L1813）与顶栏 `58 pt` 占位余量，避免长译文挤压歌名或检索框。
+   - [PlayerHUDView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerHUDView.swift)、[HUDControlButtons.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/HUD/HUDControlButtons.swift) 与 [EmptyPlaybackView.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/Player/EmptyPlaybackView.swift)：约束右下角解锁 Pro 胶囊、`.hudTooltip`、`HUDSubtitlePopoverContent` 顶栏与拖放引导浮层的 `maxWidth` 及居中折行。
+
+#### 阶段 P5：翻译 QA 门禁与实机验收
+1. **自动化翻译校验脚本与单测**：构建前执行 `.xcstrings` 校验（核对 `%@`/`%lld` 占位符数量与顺序一致、拦截空译文、告警超出英文基准 2.2 倍以上的异常长文本）；补充单元测试覆盖 10 语种切换不回退、`AppleLanguages` 同步、复数规则及 `SilkMainMenuLocalizer` Selector 匹配。
+2. **伪本地化与实机扫屏**：翻译前先开启 Xcode **Double-Length Pseudolanguage** 过一遍所有界面与窗口档位；灌入 10 语种后重点使用 **德语（长词极限）+ 法语/意大利语（单复数与重音符）+ 日语/韩语（CJK 字体回退）** 完成实机全链路截图核验。
+
+---
+
+### 4. 分阶段交付节奏建议
+- **Milestone 1**：完成阶段 P1（PoC 验证 + 双仓 `.xcstrings` 与静态库 Bundle 基建）。
+- **Milestone 2**：完成阶段 P2–P3（750+ 文案外置、复数与格式化、菜单栏 Selector 重构及 QA 门禁脚本）。
+- **Milestone 3**：完成阶段 P4–P5（P0/P1 布局抗膨胀整改、伪本地化扫雷、10 语种翻译合入及双轨单测/实机验收）。
+
+---
+
+## 提案 056: 蓝光原盘（BDMV 目录与 ISO 镜像）原生播放与媒体库聚合支持 [2.7.0 规划]
+
+> 建档日期：2026-12-07 | 适用范围：仅 macOS 端（`tvOS` 与 `xcframeworks_tvos` 保持只读不动）| 关联模块：`SilkPlayer_LGPL_Build`、`SilkCoreKit/Engine`（`SilkDemuxer.swift`、`SilkPlayerEngine.swift`）、`SilkCoreKit/Pro`（`SilkMediaLibraryEngine.swift`、`SilkProLibraryView.swift`）、`SilkPlayer`（[PlayerModels.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerModels.swift)、[Info.plist](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Resources/Info.plist)、[THIRD_PARTY.md](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Documentation/THIRD_PARTY.md)）
+
+### 1. 现状缺口与建档背景
+- 此前项目文档仅在 `提案 002` 提及蓝光镜像文件关联及 `AUDIO_VIDEO_ROADMAP.md` 候选 5 提及杜比视界 P7 原盘回退边界，未独立建档成案；
+- 源码现状核查：目前仅在 [PlayerModels.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Sources/SilkPlayer/PlayerModels.swift#L22-L23) 扩展名白名单列出 `"iso"` 与 `"m2ts"`，[SilkMediaLibraryEngine.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaLibraryEngine.swift#L16) 仅列出 `"m2ts"`，前后端与依赖构建库均未集成 `libbluray` / `libudfread`、`.mpls` 播放列表解析或 `BDMV` 目录聚合逻辑（直接扫盘会将 `BDMV/STREAM/*.m2ts` 误识别为几十条碎片视频，直接打开 `.iso` 也无法解复用）。
+- **排期状态**：2026-12-07 确定排入 **2.7.0** 实施（可先期完成详细技术设计）。
+
+### 2. 依赖选型与版权/协议合规边界（2026-12-07 核实）
+1. **第三方开源依赖栈**：
+   - **`libbluray`（上游 `1.5.1`，`LGPL-2.1+`）**：负责解析 `index.bdmv`、`MOVIEOBJECT.BDM`、`.mpls` 播放列表、章节与音轨/字幕语言索引，并串联无缝分支（Seamless Branching）的连续 `m2ts` 片段流；
+   - **`libudfread`（上游 `1.2.0`，`LGPL-2.1+`）**：负责直接读取光学镜像 `.iso` 中的 UDF 文件系统（本地或挂载卷），免去系统手动挂载 `.iso`。
+2. **商业闭源与反规避合规红线**：
+   - **动态链接隔离**：必须在 `SilkPlayer_LGPL_Build` 为 `arm64 + x86_64` 交叉编译，并封装为动态链接 `@rpath` `.xcframework`（与 `Libfribidi.xcframework` / `FFmpeg` LGPL 隔离架构一致）；引入时同步更新 [THIRD_PARTY.md](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Documentation/THIRD_PARTY.md) 与 `THIRD_PARTY_LICENSES.txt`；
+   - **严格排除 DRM 解密组件**：严禁捆绑 `libaacs`、`libbdplus` 或任何解密密钥数据库，仅支持未加密 `BDMV` 目录与 `.iso` 镜像播放；
+   - **Dolby Vision P7 合规边界**：延续 `AUDIO_VIDEO_ROADMAP.md` 候选 5 边界，遇到原盘 P7 双层流继续安全回退至 HDR10 基础层播放。
+
+### 3. 核心架构与功能范围
+1. **播控与解复用层（Title / Playlist 原生直播模式，一期不上 BD-J）**：
+   - **入口识别**：支持双击、拖入、`Cmd+O` 或媒体库点击打开包含 `BDMV/index.bdmv` 的目录及 `.iso` 文件；
+   - **无 JVM 轻量解析**：一期通过 `libbluray` 原生标题模式自动识别主片（Main Movie，按有效时长与去重策略优选核心 `.mpls`，规避花絮与重复多角度列表），在播放列表/HUD 中支持切换片内不同 Title（正片/加长版/花絮）与原盘章节跳转、完整透传 PGS 字幕与音轨语种标签，不依赖体积庞大且受沙盒/公证限制的 JVM（BD-J 菜单）；
+   - **自定义 AVIO 桥接**：在 `SilkDemuxer` 内通过 `libbluray` 读包回调封装 `AVIOContext` 对接 `mpegts` 解复用器，确保 Seek、多 `.m2ts` 无缝分支跳转、HDR10/音频透传及弱网挂载（SMB）连续读取顺滑无顿挫。
+2. **媒体库 `BDMV` 聚合与防碎片入库（`SilkCoreKit/Pro`）**：
+   - [SilkMediaLibraryEngine.swift](file:///Volumes/2T/Projects/SilkPlayer/SilkCoreKit/Sources/SilkCoreKit/Pro/SilkMediaLibraryEngine.swift) 扫盘遇 `BDMV` 目录时，将该目录（以其父电影文件夹名作为刮削片名）注册为**单一影视条目**，跳过内部 `STREAM/*.m2ts`、`BACKUP`、`CLIPINF` 等子文件，避免碎片污染媒体库；
+   - 同步将 `.iso` 纳入媒体库扫描扩展名与 [Info.plist](file:///Volumes/2T/Projects/SilkPlayer/SilkPlayer/Resources/Info.plist) 文档关联。
+
+
 
 
 

@@ -430,5 +430,11 @@ final class GeometryAndTransformTests: XCTestCase {
         for subItem in fullscreenSizeItem?.submenu?.items ?? [] where !subItem.isSeparatorItem {
             XCTAssertFalse(subItem.isEnabled)
         }
+
+        // Proposal 050: Playback Mode submenu & Settings as last context menu item
+        let playbackModeItem = fullscreenMenu.items.first { $0.title == L10n.tr("Playback Mode", "播放模式") }
+        XCTAssertNotNil(playbackModeItem?.submenu)
+        XCTAssertEqual(playbackModeItem?.submenu?.items.count, PlaybackMode.allCases.count)
+        XCTAssertEqual(fullscreenMenu.items.last?.title, L10n.settings + "...")
     }
 }

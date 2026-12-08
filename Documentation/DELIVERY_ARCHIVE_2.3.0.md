@@ -31,6 +31,10 @@
    - **Universal DMG 重打包替换**：已删除旧镜像并重打包 `SilkPlayer-2.3.0-universal.dmg`，`@rpath` 审计与内外签名校验通过，已补充更新 `RELEASE_NOTES_2.3.0.md` 与 `CHANGELOG.md`（均归类至优化项）；正式发布前需先拉取中文版更新内容供用户过目定稿。
    - **Open-GOP H.264 硬解失败自动降级软解与 2.3.0 限时活动提示（2026-12-04）**：`SilkVideoDecoder` 修复连续 VideoToolbox 报错死循环（一次重建仍失败后立即降级软解）；`Website/functions/api/version.js` 与 `UpdateService.swift` 接入 2026-12-07 00:00 UTC 前的限时 85 折极简提示（`SILK15X1` / `SILK15X3`），双路径 `swift test`（真内核 `86+1` / Mock `86(4 skipped)+1`）及通用 DMG 重打包安装验证通过。
 2. **已确认后续版本路线（`2.4.0`）**：FFmpeg `7.1.x` + `av1_videotoolbox`（提案 045）、详情页演职员与 ClearLogo（提案 042 二期）、同文件夹全集关联导入（提案 047）、底部播控栏降对比度/收窄/细竖条滑块/移除 ±5s 按钮与整体下移贴底微调（提案 050）、智能九宫格海报截图候选（提案 051）、`libass` / `SwsContext` 4:2:2-4:4:4 兜底 / DV P5 MMR / 原生 `AVSampleBufferDisplayLayer`（P7 转 P8.1）/ 音频直通扩展，以及 `ISSUE-030` 剩余项（`smb://` 直连外挂字幕探测、HUD 字幕连续微调交互），待后续窗口跟进。
+   - **2.4.0 任务 1–7 核销结论（2026-12-06）**：
+     - **已落地核销**：FFmpeg `8.1.4` + `av1_videotoolbox`（提案 045）、原生 `AVSampleBufferDisplayLayer`（DV P5/P8.1/P8.4 与 HDR10+）、详情页演职员与 ClearLogo（提案 042 二期）、同文件夹全集关联导入（提案 047）、底部播控栏精简与微调（提案 050）、九宫格剧照海报截图（提案 051）、`SwsContext` 4:2:2/4:4:4 软解转换兜底（`SilkVideoDecoder`）、DV P5 MMR Metal/缩略图重塑（`DolbyVisionReshape` / `kernel.metal`）、`ISSUE-030` 剩余两项（`smb://` 挂载点路径映射字幕探测 + HUD 连续微调 Popover）。
+     - **维持搁置 / 平台限制**：DV P7 转 P8.1（候选 5）因 RPU 比特流改写合规敏感度继续搁置不销项；TrueHD/DTS-HD HBR 源码直通属 macOS CoreAudio 驱动限制不排期。
+     - **提升至 `2.4.0` 执行（2026-12-07 调整）**：`libass` 特效字幕引擎（`FEATURE_PROPOSALS.md` 提案 `054`）已由 `2.5.0+` 独立评估提升至 `2.4.0` 规划执行（待跨架构字体渲染 C 依赖栈集成推进）。
 3. **择期正式发布时执行收尾**：
    - 更新官网 `Website` 版本号与下载镜像（参考 `Website/README.md`）；
    - 双库按规范提交代码、打无 `v` 标签 `2.3.0`、推送并发布 GitHub Release（`verify_release_asset.sh 2.3.0`）。

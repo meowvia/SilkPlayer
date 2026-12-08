@@ -71,6 +71,65 @@ public struct MetalTransformUniforms: Sendable, Equatable {
     }
 }
 
+public struct SilkQualityEnhanceTrialStatus: Sendable, Equatable {
+    public let isProActive: Bool
+    public let isEnabled: Bool
+    public let isTrialActive: Bool
+    public let isTrialExhausted: Bool
+    public let remainingSeconds: TimeInterval
+    public let totalTrialSeconds: TimeInterval
+    public let isBypassedByDynamicVision: Bool
+    public let justExpired: Bool
+
+    public init(
+        isProActive: Bool = false,
+        isEnabled: Bool = false,
+        isTrialActive: Bool = false,
+        isTrialExhausted: Bool = false,
+        remainingSeconds: TimeInterval = 300.0,
+        totalTrialSeconds: TimeInterval = 300.0,
+        isBypassedByDynamicVision: Bool = false,
+        justExpired: Bool = false
+    ) {
+        self.isProActive = isProActive
+        self.isEnabled = isEnabled
+        self.isTrialActive = isTrialActive
+        self.isTrialExhausted = isTrialExhausted
+        self.remainingSeconds = remainingSeconds
+        self.totalTrialSeconds = totalTrialSeconds
+        self.isBypassedByDynamicVision = isBypassedByDynamicVision
+        self.justExpired = justExpired
+    }
+}
+
+public enum SilkQualityEnhanceFingerprint {
+    public static func compute(
+        for url: URL,
+        duration: TimeInterval = 0,
+        videoWidth: Int = 0,
+        videoHeight: Int = 0,
+        videoCodec: String = ""
+    ) -> String {
+        "mock_\(url.lastPathComponent)_\(Int(duration))_\(videoWidth)x\(videoHeight)_\(videoCodec)"
+    }
+}
+
+public final class SilkQualityEnhanceTrialLedger: @unchecked Sendable {
+    public static let maxTrialSeconds: TimeInterval = 300.0
+    public static let shared = SilkQualityEnhanceTrialLedger()
+    public init(storageURL: URL? = nil, usePersistentStorage: Bool? = nil) {}
+    public func remainingSeconds(for fingerprint: String) -> TimeInterval { Self.maxTrialSeconds }
+    public func isExhausted(for fingerprint: String) -> Bool { false }
+    @discardableResult
+    public func beginSession(fingerprint: String, currentTime: TimeInterval) -> (allowed: Bool, remainingSeconds: TimeInterval) { (true, Self.maxTrialSeconds) }
+    @discardableResult
+    public func recordTick(fingerprint: String, currentTime: TimeInterval, wallElapsed: TimeInterval, isPlaying: Bool) -> (stillAllowed: Bool, remainingSeconds: TimeInterval) { (true, Self.maxTrialSeconds) }
+    @discardableResult
+    public func recordSeek(fingerprint: String, fromTime: TimeInterval, toTime: TimeInterval) -> (stillAllowed: Bool, remainingSeconds: TimeInterval) { (true, Self.maxTrialSeconds) }
+    public func endSession(fingerprint: String, currentTime: TimeInterval) {}
+    public func resetAllForTesting() {}
+}
+
 @MainActor
 public protocol SilkEngineDelegate: AnyObject {
     func engineDidUpdateState(_ state: SilkPlaybackState)
@@ -79,11 +138,17 @@ public protocol SilkEngineDelegate: AnyObject {
     func engineDidUpdateBuffering(progress: Double)
     func engineDidReceiveSubtitleCue(_ cue: SubtitleCue)
     func engineDidClearSubtitles(at time: TimeInterval)
+    func engineDidReceiveASSPacket(_ packet: SilkASSPacket)
+    func engineDidUpdateQualityEnhanceTrialState(_ status: SilkQualityEnhanceTrialStatus)
+    func engineDidUpdateVideoColorMetadata()
 }
 
 extension SilkEngineDelegate {
     public func engineDidReceiveSubtitleCue(_ cue: SubtitleCue) {}
     public func engineDidClearSubtitles(at time: TimeInterval) {}
+    public func engineDidReceiveASSPacket(_ packet: SilkASSPacket) {}
+    public func engineDidUpdateQualityEnhanceTrialState(_ status: SilkQualityEnhanceTrialStatus) {}
+    public func engineDidUpdateVideoColorMetadata() {}
 }
 
 @MainActor
@@ -97,9 +162,12 @@ public class SilkMetalRenderView: NSView {
     public var isWindowOccluded: Bool = false
     public var isFullscreenTransitioning: Bool = false
     public var isQualityEnhancementEnabled: Bool = false
-    public var isQualityEnhanceProEnabled: Bool = false
     public var isAmbientLetterboxEnabled: Bool = false
+    public var isPassthroughActive: Bool = false
 
+    public func setQualityEnhancementEnabled(_ enabled: Bool, animated: Bool) {
+        isQualityEnhancementEnabled = enabled
+    }
     public func renderCurrentFrameImmediately() {}
     public func updateMetalGeometry() {}
     public func updateMetalGeometryAndRedraw() {}
@@ -137,9 +205,30 @@ public final class SilkPlayerEngine: ObservableObject {
     public var isMuted: Bool = false
     public var playbackRate: Double = 1.0
     public var isAmbientLetterboxEnabled: Bool = false
-    public var isQualityEnhanceProEnabled: Bool = false
+    public var isQualityEnhancementEnabled: Bool = false
+    public var isQualityEnhanceTrialActive: Bool = false
+    public var isQualityEnhanceTrialExhausted: Bool = false
+    public var qualityEnhanceTrialRemainingSeconds: TimeInterval = 300.0
+    public var qualityEnhanceTrialStatus: SilkQualityEnhanceTrialStatus {
+        SilkQualityEnhanceTrialStatus(
+            isProActive: SilkProLicenseEngine.shared.isProActive,
+            isEnabled: isQualityEnhancementEnabled,
+            isTrialActive: isQualityEnhanceTrialActive,
+            isTrialExhausted: isQualityEnhanceTrialExhausted,
+            remainingSeconds: qualityEnhanceTrialRemainingSeconds,
+            isBypassedByDynamicVision: isHardwareDynamicVisionActive
+        )
+    }
+    public func setQualityEnhancementEnabled(_ enabled: Bool, animated: Bool = true) {
+        isQualityEnhancementEnabled = enabled && !isHardwareDynamicVisionActive
+        renderView.setQualityEnhancementEnabled(isQualityEnhancementEnabled, animated: animated)
+    }
     public var isSpatialAudioEnabled: Bool = false
     public var isBitstreamPassthroughEnabled: Bool = false
+    public var isHardwareDynamicVisionEnabled: Bool = true
+    public var isHardwareDynamicVisionActive: Bool { activeDynamicVisionMode.isPassthrough }
+    public var activeDynamicVisionMode: SilkDynamicVisionMode = .none
+    public var isHDR10Plus: Bool = false
     public var mediaTelemetrySnapshot: SilkMediaTelemetrySnapshot { SilkMediaTelemetrySnapshot() }
 
     public static func evaluateAudioRouteChangeNeedsReconfigure(
@@ -166,6 +255,35 @@ public final class SilkPlayerEngine: ObservableObject {
             return target != currentChannels
         }
         return false
+    }
+
+    nonisolated public static func resolveMountedVolumeURL(
+        forSMBURL smbURL: URL,
+        mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
+    ) -> URL? {
+        guard smbURL.scheme?.lowercased() == "smb",
+              let rawHost = smbURL.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return nil
+        }
+        let normalizeHost: (String) -> String = { $0.hasSuffix(".local") ? String($0.dropLast(6)) : $0 }
+        let targetHost = normalizeHost(rawHost)
+        let smbParts = smbURL.pathComponents.filter { $0 != "/" }
+        guard let targetShare = smbParts.first?.lowercased(), !targetShare.isEmpty else { return nil }
+        let relativeSubpath = smbParts.dropFirst()
+        let volumes = mountedVolumes ?? []
+        for entry in volumes {
+            guard entry.remountURL.scheme?.lowercased() == "smb",
+                  let remountHostRaw = entry.remountURL.host?.lowercased() else { continue }
+            let remountHost = normalizeHost(remountHostRaw)
+            guard remountHost == targetHost || remountHostRaw == rawHost else { continue }
+            let remountParts = entry.remountURL.pathComponents.filter { $0 != "/" }
+            guard let remountShare = remountParts.first?.lowercased(), remountShare == targetShare else { continue }
+            var resolved = entry.mountPoint
+            for component in relativeSubpath { resolved.appendPathComponent(component) }
+            return resolved
+        }
+        return nil
     }
 
     public init() {}
@@ -204,11 +322,17 @@ public protocol SilkPlayerLayerDelegate: AnyObject {
     func player(layer: SilkPlayerLayer, bufferedCount: Int, consumeTime: TimeInterval)
     func player(layer: SilkPlayerLayer, didReceiveSubtitleCue cue: SubtitleCue)
     func player(layer: SilkPlayerLayer, didClearSubtitlesAt time: TimeInterval)
+    func player(layer: SilkPlayerLayer, didReceiveASSPacket packet: SilkASSPacket)
+    func player(layer: SilkPlayerLayer, didUpdateQualityEnhanceTrialStatus status: SilkQualityEnhanceTrialStatus)
+    func playerDidUpdateVideoColorMetadata(layer: SilkPlayerLayer)
 }
 
 extension SilkPlayerLayerDelegate {
     public func player(layer: SilkPlayerLayer, didReceiveSubtitleCue cue: SubtitleCue) {}
     public func player(layer: SilkPlayerLayer, didClearSubtitlesAt time: TimeInterval) {}
+    public func player(layer: SilkPlayerLayer, didReceiveASSPacket packet: SilkASSPacket) {}
+    public func player(layer: SilkPlayerLayer, didUpdateQualityEnhanceTrialStatus status: SilkQualityEnhanceTrialStatus) {}
+    public func playerDidUpdateVideoColorMetadata(layer: SilkPlayerLayer) {}
 }
 
 public final class SilkPlayerOptions: @unchecked Sendable {
@@ -226,6 +350,35 @@ public final class SilkPlayerOptions: @unchecked Sendable {
 
     public enum DisplayMode: Sendable, Equatable, Hashable {
         case plane
+    }
+
+    nonisolated public static func resolveMountedVolumeURL(
+        forSMBURL smbURL: URL,
+        mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
+    ) -> URL? {
+        guard smbURL.scheme?.lowercased() == "smb",
+              let rawHost = smbURL.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return nil
+        }
+        let normalizeHost: (String) -> String = { $0.hasSuffix(".local") ? String($0.dropLast(6)) : $0 }
+        let targetHost = normalizeHost(rawHost)
+        let smbParts = smbURL.pathComponents.filter { $0 != "/" }
+        guard let targetShare = smbParts.first?.lowercased(), !targetShare.isEmpty else { return nil }
+        let relativeSubpath = smbParts.dropFirst()
+        let volumes = mountedVolumes ?? []
+        for entry in volumes {
+            guard entry.remountURL.scheme?.lowercased() == "smb",
+                  let remountHostRaw = entry.remountURL.host?.lowercased() else { continue }
+            let remountHost = normalizeHost(remountHostRaw)
+            guard remountHost == targetHost || remountHostRaw == rawHost else { continue }
+            let remountParts = entry.remountURL.pathComponents.filter { $0 != "/" }
+            guard let remountShare = remountParts.first?.lowercased(), remountShare == targetShare else { continue }
+            var resolved = entry.mountPoint
+            for component in relativeSubpath { resolved.appendPathComponent(component) }
+            return resolved
+        }
+        return nil
     }
 
     public init() {}
@@ -253,8 +406,11 @@ public class SilkMediaTrack: NSObject, @unchecked Sendable, MediaPlayerTrack {
     public let dovi: SilkDoviInfo?
     public let isDoviProfile5: Bool
     public let isDoviProfile84: Bool
-    public let isHLG: Bool
+    public var isHDR10: Bool
+    public var isHLG: Bool
+    public var isHDR10Plus: Bool
     public let isFullRange: Bool
+    public var dynamicRangeBadge: String
     public let formatDescription: CMFormatDescription?
     public let codecName: String
     public let isImageSubtitle: Bool
@@ -269,8 +425,11 @@ public class SilkMediaTrack: NSObject, @unchecked Sendable, MediaPlayerTrack {
         dovi: SilkDoviInfo? = nil,
         isDoviProfile5: Bool = false,
         isDoviProfile84: Bool = false,
+        isHDR10: Bool = false,
         isHLG: Bool = false,
+        isHDR10Plus: Bool = false,
         isFullRange: Bool = false,
+        dynamicRangeBadge: String = "",
         formatDescription: CMFormatDescription? = nil,
         codecName: String = "",
         isImageSubtitle: Bool = false
@@ -284,8 +443,11 @@ public class SilkMediaTrack: NSObject, @unchecked Sendable, MediaPlayerTrack {
         self.dovi = dovi
         self.isDoviProfile5 = isDoviProfile5
         self.isDoviProfile84 = isDoviProfile84
+        self.isHDR10 = isHDR10
         self.isHLG = isHLG
+        self.isHDR10Plus = isHDR10Plus
         self.isFullRange = isFullRange
+        self.dynamicRangeBadge = dynamicRangeBadge
         self.formatDescription = formatDescription
         self.codecName = codecName
         self.isImageSubtitle = isImageSubtitle
@@ -334,6 +496,7 @@ public final class SilkPlayerWrapper: NSObject, ObservableObject {
     public var hasVideo: Bool { engine.hasVideo }
     public var isAudioOnly: Bool { !engine.hasVideo && engine.hasAudio }
     public var attachedPictureData: Data? { engine.attachedPictureData }
+    public var fontAttachments: [SilkFontAttachment] { [] }
     public var audioRhythmBands: [Float] { [0.4, 0.6, 0.3, 0.7, 0.5, 0.4, 0.3] }
     public var subtitleDataSouce: SubtitleDataSouce? { nil }
 
@@ -361,12 +524,32 @@ public final class SilkPlayerLayer: NSObject, SilkEngineDelegate {
     public var hasVideo: Bool { player.hasVideo }
     public var isAudioOnly: Bool { player.isAudioOnly }
     public var attachedPictureData: Data? { player.attachedPictureData }
+    public var fontAttachments: [SilkFontAttachment] { player.fontAttachments }
     public var audioRhythmBands: [Float] { player.audioRhythmBands }
-    public var isQualityEnhancementEnabled: Bool = false
-    public var isQualityEnhanceProEnabled: Bool = false
+    public var isQualityEnhancementEnabled: Bool {
+        get { player.engine.isQualityEnhancementEnabled }
+        set { player.engine.isQualityEnhancementEnabled = newValue }
+    }
+    public var qualityEnhanceTrialStatus: SilkQualityEnhanceTrialStatus {
+        player.engine.qualityEnhanceTrialStatus
+    }
+    public var isQualityEnhanceTrialActive: Bool {
+        player.engine.isQualityEnhanceTrialActive
+    }
+    public var isQualityEnhanceTrialExhausted: Bool {
+        player.engine.isQualityEnhanceTrialExhausted
+    }
+    public var qualityEnhanceTrialRemainingSeconds: TimeInterval {
+        player.engine.qualityEnhanceTrialRemainingSeconds
+    }
+    public func setQualityEnhancementEnabled(_ enabled: Bool, animated: Bool = true) {
+        player.engine.setQualityEnhancementEnabled(enabled, animated: animated)
+    }
     public var isSpatialAudioEnabled: Bool = false
     public var isBitstreamPassthroughEnabled: Bool = false
     public var isAmbientLetterboxEnabled: Bool = false
+    public var isHardwareDynamicVisionEnabled: Bool = true
+    public var isHardwareDynamicVisionActive: Bool { player.engine.isHardwareDynamicVisionActive }
     public var mediaTelemetrySnapshot: SilkMediaTelemetrySnapshot { player.engine.mediaTelemetrySnapshot }
 
     public init(options: SilkPlayerOptions = SilkPlayerOptions(), delegate: (any SilkPlayerLayerDelegate)? = nil) {
@@ -400,6 +583,37 @@ public final class SilkPlayerLayer: NSObject, SilkEngineDelegate {
 }
 
 // MARK: - Subtitles & Models
+public struct SilkFontAttachment: @unchecked Sendable, Equatable {
+    public let name: String
+    public let data: Data
+    public init(name: String, data: Data) {
+        self.name = name
+        self.data = data
+    }
+}
+
+public struct SilkASSPacket: @unchecked Sendable, Equatable {
+    public let startMs: Int64
+    public let durationMs: Int64
+    public let data: Data
+    public init(startMs: Int64, durationMs: Int64, data: Data) {
+        self.startMs = startMs
+        self.durationMs = durationMs
+        self.data = data
+    }
+}
+
+public final class SilkLibassSession: @unchecked Sendable {
+    public init?(fontAttachments: [SilkFontAttachment] = []) { nil }
+    public func registerFontAttachments(_ attachments: [SilkFontAttachment]) {}
+    public func loadMemoryASS(_ utf8Data: Data) -> Bool { false }
+    public func configureEmbeddedTrack(codecPrivate: Data?, packets: [SilkASSPacket] = []) -> Bool { false }
+    public func appendPacket(_ packet: SilkASSPacket) {}
+    public func renderFrame(at timeSeconds: Double, fontScale: Double, canvasSize: CGSize, storageSize: CGSize) -> (part: SubtitlePart?, changed: Bool) {
+        (nil, false)
+    }
+}
+
 public enum VerticalAlign: Sendable, Equatable, Hashable {
     case top
     case center
@@ -417,6 +631,7 @@ public struct SubtitlePart: Identifiable, @unchecked Sendable {
     public let id: UUID
     public var image: NSImage?
     public var origin: CGPoint
+    public var canvasSize: CGSize?
     public var text: NSAttributedString?
     public var textPosition: TextPosition?
 
@@ -424,12 +639,14 @@ public struct SubtitlePart: Identifiable, @unchecked Sendable {
         id: UUID = UUID(),
         image: NSImage? = nil,
         origin: CGPoint = .zero,
+        canvasSize: CGSize? = nil,
         text: NSAttributedString? = nil,
         textPosition: TextPosition? = nil
     ) {
         self.id = id
         self.image = image
         self.origin = origin
+        self.canvasSize = canvasSize
         self.text = text
         self.textPosition = textPosition
     }
@@ -472,6 +689,7 @@ public class SubtitleInfo: Identifiable, @unchecked Sendable {
     public var isExternal: Bool
     public var isForced: Bool
     public var cues: [SubtitleCue]
+    public var assSession: SilkLibassSession?
 
     public init(
         id: UUID = UUID(),
@@ -481,7 +699,8 @@ public class SubtitleInfo: Identifiable, @unchecked Sendable {
         isEnabled: Bool = false,
         isExternal: Bool = false,
         isForced: Bool = false,
-        cues: [SubtitleCue] = []
+        cues: [SubtitleCue] = [],
+        assSession: SilkLibassSession? = nil
     ) {
         self.id = id
         self.subtitleID = subtitleID
@@ -491,6 +710,7 @@ public class SubtitleInfo: Identifiable, @unchecked Sendable {
         self.isExternal = isExternal
         self.isForced = isForced
         self.cues = cues
+        self.assSession = assSession
     }
 }
 
@@ -597,9 +817,43 @@ public final class SilkSubtitleModel: ObservableObject {
         }
     }
     @Published public var subtitleDelay: Double = 0.0
+    public var subtitleScale: Double = 1.0
+    public var videoRenderSize: CGSize = CGSize(width: 1920, height: 1080)
+    public var fontAttachments: [SilkFontAttachment] = []
     @Published public var url: URL? = nil
     public var onExternalSubtitlesLoaded: (@MainActor () -> Void)? = nil
     private var lastQueryTime: Double = 0.0
+
+    public func appendLiveASSPacket(_ packet: SilkASSPacket) {}
+
+    nonisolated public static func resolveMountedVolumeURL(
+        forSMBURL smbURL: URL,
+        mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
+    ) -> URL? {
+        guard smbURL.scheme?.lowercased() == "smb",
+              let rawHost = smbURL.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return nil
+        }
+        let normalizeHost: (String) -> String = { $0.hasSuffix(".local") ? String($0.dropLast(6)) : $0 }
+        let targetHost = normalizeHost(rawHost)
+        let smbParts = smbURL.pathComponents.filter { $0 != "/" }
+        guard let targetShare = smbParts.first?.lowercased(), !targetShare.isEmpty else { return nil }
+        let relativeSubpath = smbParts.dropFirst()
+        let volumes = mountedVolumes ?? []
+        for entry in volumes {
+            guard entry.remountURL.scheme?.lowercased() == "smb",
+                  let remountHostRaw = entry.remountURL.host?.lowercased() else { continue }
+            let remountHost = normalizeHost(remountHostRaw)
+            guard remountHost == targetHost || remountHostRaw == rawHost else { continue }
+            let remountParts = entry.remountURL.pathComponents.filter { $0 != "/" }
+            guard let remountShare = remountParts.first?.lowercased(), remountShare == targetShare else { continue }
+            var resolved = entry.mountPoint
+            for component in relativeSubpath { resolved.appendPathComponent(component) }
+            return resolved
+        }
+        return nil
+    }
 
     public init() {}
     public func addSubtitle(info: SubtitleInfo) {
@@ -725,6 +979,17 @@ public final class SilkSubtitleModel: ObservableObject {
 public typealias SubtitleModel = SilkSubtitleModel
 public typealias SilkThumbEngine = SilkThumbnailEngine
 
+@frozen
+public struct SilkBurstFrame: @unchecked Sendable {
+    public let time: Double
+    public let image: CGImage
+
+    public init(time: Double, image: CGImage) {
+        self.time = time
+        self.image = image
+    }
+}
+
 @MainActor
 public final class SilkThumbnailEngine: ObservableObject {
     public static let shared = SilkThumbnailEngine()
@@ -732,6 +997,35 @@ public final class SilkThumbnailEngine: ObservableObject {
     @Published public private(set) var activeThumbnail: NSImage? = nil
     @Published public private(set) var activeThumbnailTime: Double = -1.0
     @Published public private(set) var isLoading: Bool = false
+
+    nonisolated public static func resolveMountedVolumeURL(
+        forSMBURL smbURL: URL,
+        mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
+    ) -> URL? {
+        guard smbURL.scheme?.lowercased() == "smb",
+              let rawHost = smbURL.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return nil
+        }
+        let normalizeHost: (String) -> String = { $0.hasSuffix(".local") ? String($0.dropLast(6)) : $0 }
+        let targetHost = normalizeHost(rawHost)
+        let smbParts = smbURL.pathComponents.filter { $0 != "/" }
+        guard let targetShare = smbParts.first?.lowercased(), !targetShare.isEmpty else { return nil }
+        let relativeSubpath = smbParts.dropFirst()
+        let volumes = mountedVolumes ?? []
+        for entry in volumes {
+            guard entry.remountURL.scheme?.lowercased() == "smb",
+                  let remountHostRaw = entry.remountURL.host?.lowercased() else { continue }
+            let remountHost = normalizeHost(remountHostRaw)
+            guard remountHost == targetHost || remountHostRaw == rawHost else { continue }
+            let remountParts = entry.remountURL.pathComponents.filter { $0 != "/" }
+            guard let remountShare = remountParts.first?.lowercased(), remountShare == targetShare else { continue }
+            var resolved = entry.mountPoint
+            for component in relativeSubpath { resolved.appendPathComponent(component) }
+            return resolved
+        }
+        return nil
+    }
 
     public init() {}
     public func prepare(for filePath: String?) {}
@@ -742,6 +1036,19 @@ public final class SilkThumbnailEngine: ObservableObject {
     public func captureScreenshot(for filePath: String?, at time: Double) async -> NSImage? { nil }
     public func captureScreenshotCGImage(for filePath: String?, at time: Double) async -> CGImage? { nil }
     public func captureScreenshotSync(for filePath: String?, at time: Double) -> NSImage? { nil }
+    public func captureBurstFramesCGImage(
+        for filePath: String?,
+        around centerTime: Double,
+        windowRadius: Double = 2.5,
+        targetCount: Int = 27,
+        targetWidth: Int32 = 800,
+        maxDuration: Double = 0
+    ) async -> [SilkBurstFrame] { [] }
+    public func captureSparseFramesCGImage(
+        for filePath: String?,
+        timestamps: [Double],
+        targetWidth: Int32 = 800
+    ) async -> [SilkBurstFrame] { [] }
 }
 
 extension SilkPlayerEngine: @unchecked Sendable {}
@@ -952,6 +1259,57 @@ public enum SilkWatchState: String, Codable, Sendable, CaseIterable {
     case watched
 }
 
+public struct SilkMediaCreditPerson: Identifiable, Codable, Sendable, Equatable, Hashable {
+    public enum RoleKind: String, Codable, Sendable, Equatable, Hashable {
+        case director
+        case cast
+    }
+
+    public var id: String { "\(roleKind.rawValue):\(tmdbPersonId ?? 0):\(name):\(character ?? "")" }
+    public let tmdbPersonId: Int?
+    public let name: String
+    public let character: String?
+    public let roleKind: RoleKind
+    public let profileUrl: String?
+    public var profilePath: String?
+
+    public init(
+        tmdbPersonId: Int? = nil,
+        name: String,
+        character: String? = nil,
+        roleKind: RoleKind = .cast,
+        profileUrl: String? = nil,
+        profilePath: String? = nil
+    ) {
+        self.tmdbPersonId = tmdbPersonId
+        self.name = name
+        self.character = character
+        self.roleKind = roleKind
+        self.profileUrl = profileUrl
+        self.profilePath = profilePath
+    }
+
+    public var hasValidLocalProfile: Bool {
+        guard let local = profilePath, !local.isEmpty else { return false }
+        if local.contains("/Caches/SilkPlayer/Cast/") {
+            return FileManager.default.fileExists(atPath: local)
+        }
+        return true
+    }
+
+    public var effectiveProfileSource: String? {
+        if let local = profilePath, !local.isEmpty {
+            if !local.contains("/Caches/SilkPlayer/Cast/") || FileManager.default.fileExists(atPath: local) {
+                return local
+            }
+        }
+        if let remote = profileUrl, !remote.isEmpty {
+            return remote
+        }
+        return nil
+    }
+}
+
 public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable {
     public var id: String { path }
     public let sourceId: String
@@ -979,6 +1337,7 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
     public var posterPath: String?
     public var isHDR: Bool
     public var isDolbyVision: Bool
+    public var hdrFormatTag: String
     public var genres: [String]
     public var userTags: [String]
     public var overview: String?
@@ -986,6 +1345,11 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
     public var rating: Double?
     public var tmdbId: Int?
     public var posterUrl: String?
+    public var backdropPath: String?
+    public var backdropUrl: String?
+    public var clearLogoPath: String?
+    public var clearLogoUrl: String?
+    public var credits: [SilkMediaCreditPerson]
 
     public init(
         sourceId: String,
@@ -1013,13 +1377,19 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         posterPath: String? = nil,
         isHDR: Bool = false,
         isDolbyVision: Bool = false,
+        hdrFormatTag: String = "",
         genres: [String] = [],
         userTags: [String] = [],
         overview: String? = nil,
         releaseYear: Int? = nil,
         rating: Double? = nil,
         tmdbId: Int? = nil,
-        posterUrl: String? = nil
+        posterUrl: String? = nil,
+        backdropPath: String? = nil,
+        backdropUrl: String? = nil,
+        clearLogoPath: String? = nil,
+        clearLogoUrl: String? = nil,
+        credits: [SilkMediaCreditPerson] = []
     ) {
         self.sourceId = sourceId
         self.path = path
@@ -1046,6 +1416,7 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         self.posterPath = posterPath
         self.isHDR = isHDR
         self.isDolbyVision = isDolbyVision
+        self.hdrFormatTag = hdrFormatTag
         self.genres = genres
         self.userTags = userTags
         self.overview = overview
@@ -1053,6 +1424,11 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         self.rating = rating
         self.tmdbId = tmdbId
         self.posterUrl = posterUrl
+        self.backdropPath = backdropPath
+        self.backdropUrl = backdropUrl
+        self.clearLogoPath = clearLogoPath
+        self.clearLogoUrl = clearLogoUrl
+        self.credits = credits
     }
 
     public var progressFraction: Double {
@@ -1070,6 +1446,67 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
             return local
         }
         return posterUrl
+    }
+
+    public var hasValidLocalBackdrop: Bool {
+        guard let local = backdropPath, !local.isEmpty else { return false }
+        if local.contains("/Caches/SilkPlayer/Backdrops/") {
+            return FileManager.default.fileExists(atPath: local)
+        }
+        return true
+    }
+
+    public var effectiveBackdropSource: String? {
+        if let local = backdropPath, !local.isEmpty {
+            if !local.contains("/Caches/SilkPlayer/Backdrops/") || FileManager.default.fileExists(atPath: local) {
+                return local
+            }
+        }
+        if let remote = backdropUrl, !remote.isEmpty {
+            return remote
+        }
+        return nil
+    }
+
+    public var hasValidLocalClearLogo: Bool {
+        guard let local = clearLogoPath, !local.isEmpty else { return false }
+        if local.contains("/Caches/SilkPlayer/ClearLogos/") {
+            return FileManager.default.fileExists(atPath: local)
+        }
+        return true
+    }
+
+    public var effectiveClearLogoSource: String? {
+        if let local = clearLogoPath, !local.isEmpty {
+            if !local.contains("/Caches/SilkPlayer/ClearLogos/") || FileManager.default.fileExists(atPath: local) {
+                return local
+            }
+        }
+        if let remote = clearLogoUrl, !remote.isEmpty {
+            return remote
+        }
+        return nil
+    }
+
+    public var directorNames: [String] {
+        var seen = Set<String>()
+        var names: [String] = []
+        for person in credits where person.roleKind == .director {
+            let trimmed = person.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { continue }
+            names.append(trimmed)
+        }
+        return names
+    }
+
+    public var castMembers: [SilkMediaCreditPerson] {
+        credits.filter { $0.roleKind == .cast }
+    }
+
+    public var orderedCreditsForDisplay: [SilkMediaCreditPerson] {
+        let sorted = credits.filter { $0.roleKind == .director } + credits.filter { $0.roleKind == .cast }
+        var seen = Set<String>()
+        return sorted.filter { seen.insert($0.id).inserted }
     }
 }
 
@@ -1241,12 +1678,86 @@ public final class SilkMediaLibraryEngine: ObservableObject {
         tmdbId: Int?,
         posterUrl: String?,
         localPosterPath: String? = nil,
-        canonicalSeriesName: String? = nil
+        backdropUrl: String? = nil,
+        localBackdropPath: String? = nil,
+        canonicalSeriesName: String? = nil,
+        clearLogoUrl: String? = nil,
+        localClearLogoPath: String? = nil,
+        credits: [SilkMediaCreditPerson]? = nil
     ) async {}
+    nonisolated public static func needsSpecEnrichment(for record: SilkMediaLibraryRecord, force: Bool = false) -> Bool {
+        guard record.kind != .audio else { return false }
+        return force
+            || (record.resolutionTag.isEmpty && record.videoCodecTag.isEmpty && record.audioSpecTag.isEmpty)
+            || ((record.isHDR || record.isDolbyVision) && record.hdrFormatTag.isEmpty)
+    }
+
     public func enrichMediaSpecsIfNeeded(for record: SilkMediaLibraryRecord, force: Bool = false) async -> SilkMediaLibraryRecord { record }
 }
 
 extension SilkMediaLibraryEngine: @unchecked Sendable {}
+
+public struct SilkEdgeCreditPersonPayload: Codable, Sendable, Equatable {
+    public let tmdbPersonId: Int?
+    public let name: String
+    public let character: String?
+    public let role: String?
+    public let profilePath: String?
+    public let profileUrl: String?
+
+    enum CodingKeys: String, CodingKey {
+        case tmdbPersonId = "tmdb_person_id"
+        case name
+        case character
+        case role
+        case profilePath = "profile_path"
+        case profileUrl = "profile_url"
+    }
+}
+
+public struct SilkEdgeDetailResponse: Codable, Sendable {
+    public let ok: Bool
+    public let tmdbId: Int?
+    public let title: String?
+    public let originalTitle: String?
+    public let mediaType: String?
+    public let year: Int?
+    public let releaseDate: String?
+    public let genres: [String]?
+    public let overview: String?
+    public let posterPath: String?
+    public let posterUrl: String?
+    public let backdropPath: String?
+    public let backdropUrl: String?
+    public let clearLogoPath: String?
+    public let clearLogoUrl: String?
+    public let directors: [SilkEdgeCreditPersonPayload]?
+    public let cast: [SilkEdgeCreditPersonPayload]?
+    public let rating: Double?
+    public let voteCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case tmdbId = "tmdb_id"
+        case title
+        case originalTitle = "original_title"
+        case mediaType = "media_type"
+        case year
+        case releaseDate = "release_date"
+        case genres
+        case overview
+        case posterPath = "poster_path"
+        case posterUrl = "poster_url"
+        case backdropPath = "backdrop_path"
+        case backdropUrl = "backdrop_url"
+        case clearLogoPath = "clear_logo_path"
+        case clearLogoUrl = "clear_logo_url"
+        case directors
+        case cast
+        case rating
+        case voteCount = "vote_count"
+    }
+}
 
 @MainActor
 public final class SilkMetadataScraperService: ObservableObject {
@@ -1262,9 +1773,73 @@ public final class SilkMetadataScraperService: ObservableObject {
 
     private init() {}
 
+    nonisolated public static func parseEdgeDetailResponse(from data: Data) -> SilkEdgeDetailResponse? {
+        guard let decoded = try? JSONDecoder().decode(SilkEdgeDetailResponse.self, from: data), decoded.ok else {
+            return nil
+        }
+        return decoded
+    }
+
+    nonisolated public static func buildCredits(from detail: SilkEdgeDetailResponse) -> [SilkMediaCreditPerson] {
+        var result: [SilkMediaCreditPerson] = []
+        var seen = Set<String>()
+        for director in detail.directors ?? [] {
+            let cleanName = director.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleanName.isEmpty else { continue }
+            let dedup = "dir:\(director.tmdbPersonId ?? 0):\(cleanName.lowercased())"
+            guard seen.insert(dedup).inserted else { continue }
+            result.append(SilkMediaCreditPerson(
+                tmdbPersonId: director.tmdbPersonId,
+                name: cleanName,
+                character: nil,
+                roleKind: .director,
+                profileUrl: director.profileUrl
+            ))
+        }
+        for member in detail.cast ?? [] {
+            let cleanName = member.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleanName.isEmpty else { continue }
+            let cleanChar = member.character?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let dedup = "cast:\(member.tmdbPersonId ?? 0):\(cleanName.lowercased())"
+            guard seen.insert(dedup).inserted else { continue }
+            result.append(SilkMediaCreditPerson(
+                tmdbPersonId: member.tmdbPersonId,
+                name: cleanName,
+                character: (cleanChar?.isEmpty == false) ? cleanChar : nil,
+                roleKind: .cast,
+                profileUrl: member.profileUrl
+            ))
+        }
+        return result
+    }
+
+    nonisolated public static func stableImageCacheFilename(
+        preferredKey: String,
+        urlString: String,
+        defaultExtension: String
+    ) -> String {
+        let extFromQuery: String? = {
+            if let comps = URLComponents(string: urlString),
+               let qPath = comps.queryItems?.first(where: { $0.name == "path" })?.value {
+                let ext = (qPath as NSString).pathExtension.lowercased()
+                if ["png", "webp", "jpg", "jpeg"].contains(ext) { return ext }
+            }
+            let rawExt = (URL(string: urlString)?.pathExtension ?? "").lowercased()
+            if ["png", "webp", "jpg", "jpeg"].contains(rawExt) { return rawExt }
+            return nil
+        }()
+        let ext = extFromQuery ?? defaultExtension
+        let safeStem = preferredKey.trimmingCharacters(in: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-")).inverted)
+        if !safeStem.isEmpty { return "\(safeStem).\(ext)" }
+        return "img_mock.\(ext)"
+    }
+
     public func cancel() {}
     public func clearSummary() { lastSummary = nil }
+    @discardableResult
     public func scrape(record: SilkMediaLibraryRecord) async -> Bool { false }
+    @discardableResult
+    public func enrichDetailMetadataIfNeeded(for record: SilkMediaLibraryRecord) async -> Bool { false }
     public func scrapeBatch(records: [SilkMediaLibraryRecord], forceAll: Bool = false) async {}
 }
 
@@ -1824,6 +2399,35 @@ public struct SilkCloudSyncRecord: Codable, Sendable, Equatable {
 public final class SilkCloudSyncService: ObservableObject {
     public static let shared = SilkCloudSyncService()
     public var onRemoteRecordsMerged: (([SilkCloudSyncRecord]) -> Void)?
+    nonisolated public static func resolveMountedVolumeURL(
+        forSMBURL smbURL: URL,
+        mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
+    ) -> URL? {
+        guard smbURL.scheme?.lowercased() == "smb",
+              let rawHost = smbURL.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return nil
+        }
+        let normalizeHost: (String) -> String = { $0.hasSuffix(".local") ? String($0.dropLast(6)) : $0 }
+        let targetHost = normalizeHost(rawHost)
+        let smbParts = smbURL.pathComponents.filter { $0 != "/" }
+        guard let targetShare = smbParts.first?.lowercased(), !targetShare.isEmpty else { return nil }
+        let relativeSubpath = smbParts.dropFirst()
+        let volumes = mountedVolumes ?? []
+        for entry in volumes {
+            guard entry.remountURL.scheme?.lowercased() == "smb",
+                  let remountHostRaw = entry.remountURL.host?.lowercased() else { continue }
+            let remountHost = normalizeHost(remountHostRaw)
+            guard remountHost == targetHost || remountHostRaw == rawHost else { continue }
+            let remountParts = entry.remountURL.pathComponents.filter { $0 != "/" }
+            guard let remountShare = remountParts.first?.lowercased(), remountShare == targetShare else { continue }
+            var resolved = entry.mountPoint
+            for component in relativeSubpath { resolved.appendPathComponent(component) }
+            return resolved
+        }
+        return nil
+    }
+
     public init() {}
     public static func makeSyncKey(fileName: String, durationSeconds: Double) -> String {
         "\(fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())::\(Int(durationSeconds))"
@@ -1856,6 +2460,9 @@ public struct SilkNFOMetadata: Sendable, Equatable {
     public var genres: [String] = []
     public var tmdbId: Int?
     public var posterUrl: String?
+    public var backdropUrl: String?
+    public var clearLogoUrl: String?
+    public var credits: [SilkMediaCreditPerson] = []
 
     public init(
         title: String? = nil,
@@ -1868,7 +2475,10 @@ public struct SilkNFOMetadata: Sendable, Equatable {
         rating: Double? = nil,
         genres: [String] = [],
         tmdbId: Int? = nil,
-        posterUrl: String? = nil
+        posterUrl: String? = nil,
+        backdropUrl: String? = nil,
+        clearLogoUrl: String? = nil,
+        credits: [SilkMediaCreditPerson] = []
     ) {
         self.title = title
         self.originalTitle = originalTitle
@@ -1881,6 +2491,9 @@ public struct SilkNFOMetadata: Sendable, Equatable {
         self.genres = genres
         self.tmdbId = tmdbId
         self.posterUrl = posterUrl
+        self.backdropUrl = backdropUrl
+        self.clearLogoUrl = clearLogoUrl
+        self.credits = credits
     }
 }
 
@@ -1901,6 +2514,7 @@ public enum SilkRenderPipelineTarget: Sendable, Equatable {
 public struct SilkColorRoutingResult: Sendable, Equatable {
     public let dolbyVisionProfile: Int
     public let isHDR10: Bool
+    public let isHDR10Plus: Bool
     public let isHLG: Bool
     public let isDoviProfile84: Bool
     public let isFullRange: Bool
@@ -1910,6 +2524,7 @@ public struct SilkColorRoutingResult: Sendable, Equatable {
     public init(
         dolbyVisionProfile: Int,
         isHDR10: Bool,
+        isHDR10Plus: Bool = false,
         isHLG: Bool,
         isDoviProfile84: Bool,
         isFullRange: Bool,
@@ -1918,6 +2533,7 @@ public struct SilkColorRoutingResult: Sendable, Equatable {
     ) {
         self.dolbyVisionProfile = dolbyVisionProfile
         self.isHDR10 = isHDR10
+        self.isHDR10Plus = isHDR10Plus
         self.isHLG = isHLG
         self.isDoviProfile84 = isDoviProfile84
         self.isFullRange = isFullRange
@@ -1946,7 +2562,8 @@ public enum SilkColorArbitration: Sendable {
         trc: UInt32,
         space: UInt32,
         primaries: UInt32,
-        range: UInt32
+        range: UInt32,
+        isHDR10Plus: Bool = false
     ) -> SilkColorRoutingResult {
         let isBT709Primaries = (primaries == AVCOL_PRI_BT709)
         let isBT709Space = (space == AVCOL_SPC_BT709)
@@ -2042,11 +2659,12 @@ public enum SilkColorArbitration: Sendable {
             return SilkColorRoutingResult(
                 dolbyVisionProfile: 0,
                 isHDR10: true,
+                isHDR10Plus: isHDR10Plus,
                 isHLG: false,
                 isDoviProfile84: false,
                 isFullRange: fullRange,
                 pipeline: .hdr10,
-                osdBadge: "HDR10 (BT.2020)"
+                osdBadge: isHDR10Plus ? "HDR10+ (BT.2020)" : "HDR10 (BT.2020)"
             )
         } else {
             return SilkColorRoutingResult(
@@ -2067,7 +2685,8 @@ public enum SilkColorArbitration: Sendable {
         trc: Int,
         space: Int,
         primaries: Int,
-        range: Int
+        range: Int,
+        isHDR10Plus: Bool = false
     ) -> SilkColorRoutingResult {
         resolve(
             profile: profile,
@@ -2075,8 +2694,392 @@ public enum SilkColorArbitration: Sendable {
             trc: UInt32(max(0, trc)),
             space: UInt32(max(0, space)),
             primaries: UInt32(max(0, primaries)),
-            range: UInt32(max(0, range))
+            range: UInt32(max(0, range)),
+            isHDR10Plus: isHDR10Plus
         )
+    }
+}
+
+public enum SilkDynamicVisionMode: String, Sendable, Equatable {
+    case none
+    case dolbyVisionP5
+    case dolbyVisionP81
+    case dolbyVisionP84
+    case hdr10Plus
+
+    public var displayName: String {
+        switch self {
+        case .none: return "Metal"
+        case .dolbyVisionP5: return "AVSampleBufferDisplayLayer (DV P5)"
+        case .dolbyVisionP81: return "AVSampleBufferDisplayLayer (DV P8.1)"
+        case .dolbyVisionP84: return "AVSampleBufferDisplayLayer (DV P8.4)"
+        case .hdr10Plus: return "AVSampleBufferDisplayLayer (HDR10+)"
+        }
+    }
+
+    public var isPassthrough: Bool {
+        self != .none
+    }
+}
+
+public struct SilkDoviConfigInput: Sendable, Equatable {
+    public let versionMajor: UInt8
+    public let versionMinor: UInt8
+    public let profile: UInt8
+    public let level: UInt8
+    public let rpuPresent: Bool
+    public let elPresent: Bool
+    public let blPresent: Bool
+    public let compatibilityId: UInt8
+    public let compression: UInt8
+
+    public init(
+        versionMajor: UInt8 = 1,
+        versionMinor: UInt8 = 0,
+        profile: UInt8,
+        level: UInt8 = 6,
+        rpuPresent: Bool = true,
+        elPresent: Bool = false,
+        blPresent: Bool = true,
+        compatibilityId: UInt8 = 0,
+        compression: UInt8 = 0
+    ) {
+        self.versionMajor = versionMajor
+        self.versionMinor = versionMinor
+        self.profile = profile
+        self.level = level
+        self.rpuPresent = rpuPresent
+        self.elPresent = elPresent
+        self.blPresent = blPresent
+        self.compatibilityId = compatibilityId
+        self.compression = compression
+    }
+}
+
+public struct SilkHEVCPackagedSample: Sendable, Equatable {
+    public let hvccData: Data
+    public let isSyncSample: Bool
+    public let hasVCLSlice: Bool
+    public let hdr10PlusT35Payload: Data?
+    public let vps: [Data]
+    public let sps: [Data]
+    public let pps: [Data]
+
+    public var hasParameterSets: Bool {
+        !vps.isEmpty && !sps.isEmpty && !pps.isEmpty
+    }
+}
+
+public enum SilkDynamicVisionPackager: Sendable {
+    public static let doviConfigRecordByteCount = 24
+
+    public static func resolvePassthroughMode(
+        isPassthroughEnabled: Bool,
+        isHEVC: Bool,
+        dolbyVisionProfile: Int,
+        doviCompatId: Int,
+        isHDR10: Bool,
+        isHLG: Bool,
+        isDoviProfile84: Bool,
+        isHDR10Plus: Bool
+    ) -> SilkDynamicVisionMode {
+        guard isPassthroughEnabled, isHEVC else { return .none }
+        if dolbyVisionProfile == 5 { return .dolbyVisionP5 }
+        if dolbyVisionProfile == 8 {
+            if isDoviProfile84 || doviCompatId == 4 || isHLG { return .dolbyVisionP84 }
+            if doviCompatId == 2 { return .none }
+            if doviCompatId == 1 || isHDR10 { return .dolbyVisionP81 }
+            return .none
+        }
+        if dolbyVisionProfile == 7 || dolbyVisionProfile > 0 { return .none }
+        if isHDR10Plus && isHDR10 { return .hdr10Plus }
+        return .none
+    }
+
+    public static func shouldBypassMetalEffects(for mode: SilkDynamicVisionMode) -> Bool {
+        mode.isPassthrough
+    }
+
+    public static func doviAtomKey(forProfile profile: Int) -> String {
+        profile > 7 ? "dvvC" : "dvcC"
+    }
+
+    public static func buildDoviConfigRecord(_ input: SilkDoviConfigInput) -> Data {
+        var bytes = [UInt8](repeating: 0, count: doviConfigRecordByteCount)
+        bytes[0] = input.versionMajor
+        bytes[1] = input.versionMinor
+        let prof7 = input.profile & 0x7F
+        let lvl6 = input.level & 0x3F
+        bytes[2] = (prof7 << 1) | ((lvl6 >> 5) & 0x01)
+        let rpuBit: UInt8 = input.rpuPresent ? 0x04 : 0x00
+        let elBit: UInt8 = input.elPresent ? 0x02 : 0x00
+        let blBit: UInt8 = input.blPresent ? 0x01 : 0x00
+        bytes[3] = ((lvl6 & 0x1F) << 3) | rpuBit | elBit | blBit
+        let compat4 = input.compatibilityId & 0x0F
+        let comp2 = input.compression & 0x03
+        bytes[4] = (compat4 << 4) | (comp2 << 2)
+        return Data(bytes)
+    }
+
+    public static func normalizeHVCCExtradata(_ extradata: Data) -> (hvcC: Data, nalLengthSize: Int)? {
+        guard extradata.count >= 23, extradata[extradata.startIndex] == 1 else { return nil }
+        let lengthMinusOne = Int(extradata[extradata.startIndex + 21] & 0x03)
+        let nalLengthSize = lengthMinusOne + 1
+        var normalized = extradata
+        normalized[normalized.startIndex + 21] = (normalized[normalized.startIndex + 21] & 0xFC) | 0x03
+        return (normalized, nalLengthSize)
+    }
+
+    public static func splitAnnexBNALUnits(_ data: Data) -> [Data]? {
+        let count = data.count
+        guard count >= 4 else { return nil }
+        return data.withUnsafeBytes { raw -> [Data]? in
+            guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            var startOffsets: [(start: Int, prefixLen: Int)] = []
+            var i = 0
+            while i + 2 < count {
+                if ptr[i] == 0 && ptr[i + 1] == 0 {
+                    if ptr[i + 2] == 1 {
+                        startOffsets.append((i, 3))
+                        i += 3
+                        continue
+                    } else if i + 3 < count && ptr[i + 2] == 0 && ptr[i + 3] == 1 {
+                        startOffsets.append((i, 4))
+                        i += 4
+                        continue
+                    }
+                }
+                i += 1
+            }
+            guard !startOffsets.isEmpty else { return nil }
+            for k in 0..<startOffsets[0].start {
+                if ptr[k] != 0 { return nil }
+            }
+            var nalus: [Data] = []
+            for idx in 0..<startOffsets.count {
+                let naluStart = startOffsets[idx].start + startOffsets[idx].prefixLen
+                let naluEnd = (idx + 1 < startOffsets.count) ? startOffsets[idx + 1].start : count
+                if naluEnd > naluStart {
+                    let slice = Data(bytes: ptr.advanced(by: naluStart), count: naluEnd - naluStart)
+                    if slice.count >= 2 { nalus.append(slice) }
+                }
+            }
+            return nalus.isEmpty ? nil : nalus
+        }
+    }
+
+    public static func splitHVCCNALUnits(_ data: Data, lengthSize: Int) -> [Data]? {
+        guard lengthSize == 1 || lengthSize == 2 || lengthSize == 4 else { return nil }
+        let count = data.count
+        guard count > lengthSize else { return nil }
+        return data.withUnsafeBytes { raw -> [Data]? in
+            guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            var offset = 0
+            var nalus: [Data] = []
+            while offset < count {
+                guard offset + lengthSize <= count else { return nil }
+                var naluLen = 0
+                for j in 0..<lengthSize { naluLen = (naluLen << 8) | Int(ptr[offset + j]) }
+                offset += lengthSize
+                guard naluLen >= 2, offset + naluLen <= count else { return nil }
+                nalus.append(Data(bytes: ptr.advanced(by: offset), count: naluLen))
+                offset += naluLen
+            }
+            return (offset == count && !nalus.isEmpty) ? nalus : nil
+        }
+    }
+
+    public static func hevcNALType(_ nalu: Data) -> UInt8? {
+        guard nalu.count >= 2 else { return nil }
+        return (nalu[nalu.startIndex] >> 1) & 0x3F
+    }
+
+    public static func extractHDR10PlusT35Payload(fromSEINALU nalu: Data) -> Data? {
+        guard nalu.count > 6, let naluType = hevcNALType(nalu), naluType == 39 || naluType == 40 else { return nil }
+        let bytes = [UInt8](nalu)
+        var rbsp: [UInt8] = []
+        var idx = 2
+        while idx < bytes.count {
+            if idx + 2 < bytes.count && bytes[idx] == 0x00 && bytes[idx + 1] == 0x00 && bytes[idx + 2] == 0x03 {
+                rbsp.append(0x00); rbsp.append(0x00); idx += 3
+            } else {
+                rbsp.append(bytes[idx]); idx += 1
+            }
+        }
+        var cursor = 0
+        while cursor < rbsp.count {
+            if cursor == rbsp.count - 1 && rbsp[cursor] == 0x80 { break }
+            var payloadType = 0
+            while cursor < rbsp.count && rbsp[cursor] == 0xFF { payloadType += 255; cursor += 1 }
+            guard cursor < rbsp.count else { break }
+            payloadType += Int(rbsp[cursor]); cursor += 1
+            var payloadSize = 0
+            while cursor < rbsp.count && rbsp[cursor] == 0xFF { payloadSize += 255; cursor += 1 }
+            guard cursor < rbsp.count else { break }
+            payloadSize += Int(rbsp[cursor]); cursor += 1
+            guard payloadSize > 0, cursor + payloadSize <= rbsp.count else { break }
+            if payloadType == 4 && payloadSize >= 7,
+               rbsp[cursor] == 0xB5 && rbsp[cursor + 1] == 0x00 && rbsp[cursor + 2] == 0x3C &&
+               rbsp[cursor + 3] == 0x00 && rbsp[cursor + 4] == 0x01 && rbsp[cursor + 5] == 0x04 {
+                return Data(rbsp[cursor..<(cursor + payloadSize)])
+            }
+            cursor += payloadSize
+        }
+        return nil
+    }
+
+    public static func detectHDR10PlusT35SEI(in packetData: Data, sourceNalLengthSize: Int) -> Data? {
+        let nalus: [Data]? = (sourceNalLengthSize > 0 ? splitHVCCNALUnits(packetData, lengthSize: sourceNalLengthSize) : nil) ?? splitAnnexBNALUnits(packetData)
+        guard let list = nalus else { return nil }
+        for nalu in list {
+            if let t35 = extractHDR10PlusT35Payload(fromSEINALU: nalu) { return t35 }
+        }
+        return nil
+    }
+
+    public static func packageHEVCSamplePayload(
+        packetData: Data,
+        sourceNalLengthSize: Int,
+        packetIsKeyFlag: Bool
+    ) -> SilkHEVCPackagedSample? {
+        let nalus: [Data]?
+        if sourceNalLengthSize > 0, let hvcc = splitHVCCNALUnits(packetData, lengthSize: sourceNalLengthSize) {
+            nalus = hvcc
+        } else if let annexB = splitAnnexBNALUnits(packetData) {
+            nalus = annexB
+        } else if sourceNalLengthSize == 0, let hvcc4 = splitHVCCNALUnits(packetData, lengthSize: 4) {
+            nalus = hvcc4
+        } else {
+            nalus = nil
+        }
+        guard let parsedNALUs = nalus, !parsedNALUs.isEmpty else { return nil }
+        var vps: [Data] = [], sps: [Data] = [], pps: [Data] = [], keptNALUs: [Data] = []
+        var isSync = packetIsKeyFlag
+        var hasVCL = false
+        var hdr10PlusPayload: Data? = nil
+        for nalu in parsedNALUs {
+            guard let t = hevcNALType(nalu) else { continue }
+            switch t {
+            case 32: vps.append(nalu)
+            case 33: sps.append(nalu)
+            case 34: pps.append(nalu)
+            default:
+                if t <= 31 {
+                    hasVCL = true
+                    if t >= 16 && t <= 21 { isSync = true }
+                } else if (t == 39 || t == 40), hdr10PlusPayload == nil {
+                    hdr10PlusPayload = extractHDR10PlusT35Payload(fromSEINALU: nalu)
+                }
+                keptNALUs.append(nalu)
+            }
+        }
+        var out = Data()
+        for nalu in keptNALUs {
+            var bigLen = UInt32(nalu.count).bigEndian
+            withUnsafeBytes(of: &bigLen) { out.append(contentsOf: $0) }
+            out.append(nalu)
+        }
+        return SilkHEVCPackagedSample(hvccData: out, isSyncSample: isSync, hasVCLSlice: hasVCL, hdr10PlusT35Payload: hdr10PlusPayload, vps: vps, sps: sps, pps: pps)
+    }
+
+    public static func makeFormatDescription(
+        mode: SilkDynamicVisionMode,
+        width: Int,
+        height: Int,
+        hvcC: Data,
+        doviRecord: Data?,
+        isFullRange: Bool,
+        masteringDisplay: Data? = nil,
+        contentLightLevel: Data? = nil
+    ) -> CMVideoFormatDescription? {
+        guard mode.isPassthrough, width > 0, height > 0, !hvcC.isEmpty else { return nil }
+        let atoms = NSMutableDictionary()
+        atoms["hvcC"] = hvcC as CFData
+        let codecType: CMVideoCodecType
+        switch mode {
+        case .dolbyVisionP5:
+            guard let dovi = doviRecord, dovi.count == doviConfigRecordByteCount else { return nil }
+            atoms["dvcC"] = dovi as CFData
+            codecType = kCMVideoCodecType_DolbyVisionHEVC
+        case .dolbyVisionP81, .dolbyVisionP84:
+            guard let dovi = doviRecord, dovi.count == doviConfigRecordByteCount else { return nil }
+            atoms["dvvC"] = dovi as CFData
+            codecType = kCMVideoCodecType_HEVC
+        case .hdr10Plus:
+            codecType = kCMVideoCodecType_HEVC
+        case .none:
+            return nil
+        }
+        let extensions = NSMutableDictionary()
+        extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] = atoms
+        extensions[kCMFormatDescriptionExtension_ColorPrimaries] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
+        extensions[kCMFormatDescriptionExtension_YCbCrMatrix] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
+        extensions[kCMFormatDescriptionExtension_FieldCount] = NSNumber(value: 1)
+        extensions[kCMFormatDescriptionExtension_FullRangeVideo] = isFullRange ? kCFBooleanTrue : kCFBooleanFalse
+        switch mode {
+        case .dolbyVisionP5, .dolbyVisionP81, .hdr10Plus:
+            extensions[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
+        case .dolbyVisionP84:
+            extensions[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
+        case .none:
+            break
+        }
+        if let mdcv = masteringDisplay, mdcv.count == 24 {
+            extensions[kCMFormatDescriptionExtension_MasteringDisplayColorVolume] = mdcv as CFData
+        }
+        if let clli = contentLightLevel, clli.count == 4 {
+            extensions[kCMFormatDescriptionExtension_ContentLightLevelInfo] = clli as CFData
+        }
+        var fmtDesc: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: codecType, width: Int32(width), height: Int32(height), extensions: extensions, formatDescriptionOut: &fmtDesc)
+        return (status == noErr) ? fmtDesc : nil
+    }
+
+    public static func makeSampleBuffer(
+        hvccSampleData: Data,
+        formatDescription: CMVideoFormatDescription,
+        ptsSeconds: Double,
+        dtsSeconds: Double?,
+        durationSeconds: Double,
+        isSyncSample: Bool,
+        doNotDisplay: Bool = false,
+        hdr10PlusT35Payload: Data? = nil
+    ) -> CMSampleBuffer? {
+        guard !hvccSampleData.isEmpty else { return nil }
+        let size = hvccSampleData.count
+        var blockBuf: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: size, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: size, flags: 0, blockBufferOut: &blockBuf) == kCMBlockBufferNoErr,
+              let block = blockBuf else { return nil }
+        let copyStatus = hvccSampleData.withUnsafeBytes { raw -> OSStatus in
+            guard let base = raw.baseAddress else { return -1 }
+            return CMBlockBufferReplaceDataBytes(with: base, blockBuffer: block, offsetIntoDestination: 0, dataLength: size)
+        }
+        guard copyStatus == kCMBlockBufferNoErr else { return nil }
+        let safePts = ptsSeconds.isFinite ? ptsSeconds : 0.0
+        let ptsTime = CMTime(seconds: safePts, preferredTimescale: 90_000)
+        let dtsTime: CMTime = (dtsSeconds != nil && dtsSeconds!.isFinite && dtsSeconds! <= safePts + 0.001)
+            ? CMTime(seconds: min(dtsSeconds!, safePts), preferredTimescale: 90_000)
+            : .invalid
+        let durTime = (durationSeconds.isFinite && durationSeconds > 0) ? CMTime(seconds: durationSeconds, preferredTimescale: 90_000) : .invalid
+        var timing = CMSampleTimingInfo(duration: durTime, presentationTimeStamp: ptsTime, decodeTimeStamp: dtsTime)
+        var sampleSize = size
+        var sampleBuffer: CMSampleBuffer?
+        guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: formatDescription, sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sampleBuffer) == noErr,
+              let sb = sampleBuffer else { return nil }
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: true), CFArrayGetCount(attachments) > 0 {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+            if !isSyncSample {
+                CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_NotSync).toOpaque(), Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+            }
+            if doNotDisplay {
+                CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_DoNotDisplay).toOpaque(), Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+            }
+            if let t35 = hdr10PlusT35Payload, !t35.isEmpty {
+                let cfT35 = t35 as CFData
+                CFDictionarySetValue(dict, Unmanaged.passUnretained(kCMSampleAttachmentKey_HDR10PlusPerFrameData).toOpaque(), Unmanaged.passUnretained(cfT35).toOpaque())
+            }
+        }
+        return sb
     }
 }
 
@@ -2381,4 +3384,31 @@ public enum SilkSeriesGroupingHelper {
 
     public static func groupEpisodes(_ episodes: [SilkMediaLibraryRecord]) -> [Bucket] { [] }
     public static func canonicalDisplayName(from episodes: [SilkMediaLibraryRecord]) -> String? { nil }
+}
+
+public enum SilkSoftwareFrameConverter: Sendable {
+    public static func isDirectFastPath(avPixelFormatRaw: Int32) -> Bool { true }
+    public static func targetPixelFormatIs10Bit(avPixelFormatRaw: Int32) -> Bool { false }
+    public static func testConvertSyntheticFrame(
+        width: Int,
+        height: Int,
+        pixelFormatKind: String
+    ) -> (pixelFormat: UInt32, width: Int, height: Int, ySample: UInt16, uvSample: UInt16)? { nil }
+}
+
+public enum SilkDolbyVisionMMRBridge: Sendable {
+    public static var uniformsByteStride: Int { 2944 }
+    public static func evaluateSinglePiece(
+        s: Float,
+        rgb: SIMD3<Float>,
+        lo: Float = 0.0,
+        hi: Float = 1.0,
+        order: Int,
+        constant: Float,
+        coefsOrder1: [Float],
+        coefsOrder2: [Float] = [],
+        coefsOrder3: [Float] = []
+    ) -> Float {
+        max(lo, min(hi, s))
+    }
 }

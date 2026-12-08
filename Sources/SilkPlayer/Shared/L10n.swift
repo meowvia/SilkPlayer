@@ -142,17 +142,6 @@ public enum L10n {
 
     public static var pictureAdjustments: String { tr("Picture Adjustments", "画质增强") }
     public static var toggleDeband: String { tr("Toggle Deband (D)", "切换去色带 (D)") }
-    public static var sharpen: String { tr("Sharpen", "锐化") }
-    public static var increaseSharpen: String { tr("Increase Sharpen (+0.1)", "增强锐化 (+0.1)") }
-    public static var decreaseSharpen: String { tr("Decrease Sharpen (-0.1)", "降低锐化 (-0.1)") }
-    public static var contrast: String { tr("Contrast", "对比度") }
-    public static var increaseContrast: String { tr("Increase Contrast (+5)", "增加对比度 (+5)") }
-    public static var decreaseContrast: String { tr("Decrease Contrast (-5)", "减小对比度 (-5)") }
-    public static var brightness: String { tr("Brightness", "亮度") }
-    public static var increaseBrightness: String { tr("Increase Brightness (+5)", "增加亮度 (+5)") }
-    public static var decreaseBrightness: String { tr("Decrease Brightness (-5)", "减小亮度 (-5)") }
-    public static var resetPictureAdjustments: String { tr("Reset Picture Adjustments", "重置画面调整") }
-
     public static var aspectRatio: String { tr("Aspect Ratio", "宽高比") }
     public static var aspectRatioDefault: String { tr("Default", "默认") }
     public static var aspectRatio16_9: String { tr("16:9", "16:9") }

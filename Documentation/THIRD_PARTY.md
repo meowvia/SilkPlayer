@@ -8,8 +8,12 @@ SilkPlayer 遵循严格的开源合规标准与开放核心（Open-Core）架构
 
 | 组件名称 (Component) | 确切版本 (Version) | 许可证 (License) | 链接方式 (Linkage) | 署名要求 (Attribution) | 源码提供责任 (Source Code Obligation) | 主要用途 (Purpose) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **FFmpeg** | **6.1.2** ("Von Neumann") | **GNU LGPL-3.0**<br>(配置参数 `--disable-gpl --disable-nonfree --enable-version3`) | **动态链接 (Dynamic Framework)**<br>`Libavformat.framework`<br>`Libavcodec.framework`<br>`Libavutil.framework`<br>`Libswresample.framework`<br>`Libswscale.framework`<br>位于 `Contents/Frameworks/` | **必须署名**<br>保留 FFmpeg 开发者版权声明与 LGPL 文本 | **必须提供**<br>提供构建所用源码版本、补丁及完整编译构建脚本，保证用户具备替换库与重链接权利 | 媒体解封装 (Demuxing)、音频解码、备用软件视频解码与时间戳处理 |
+| **FFmpeg** | **8.1.4** ("Hoare") | **GNU LGPL-3.0**<br>(配置参数 `--disable-gpl --disable-nonfree --enable-version3`) | **动态链接 (Dynamic Framework)**<br>`Libavformat.framework`<br>`Libavcodec.framework`<br>`Libavutil.framework`<br>`Libswresample.framework`<br>`Libswscale.framework`<br>位于 `Contents/Frameworks/` | **必须署名**<br>保留 FFmpeg 开发者版权声明与 LGPL 文本 | **必须提供**<br>提供构建所用源码版本、补丁及完整编译构建脚本，保证用户具备替换库与重链接权利 | 媒体解封装 (Demuxing)、音频解码、VideoToolbox 硬解调度、备用软件视频解码与时间戳处理 |
 | **dav1d** | **1.2.1** (API 6.8.0) | **BSD-2-Clause**<br>(VideoLAN / Two Orioles) | **静态编译嵌入**<br>(静态库 `libdav1d.a` 预编译后嵌入 `Libavcodec.framework`) | **必须署名**<br>分发物中必须包含原始版权声明与免责条款 | **无强制提供要求**<br>(宽松许可证，允许专有或二次分发；我们主动公开构建脚本与源码指引) | 极速汇编优化的 AV1 视频高效解码器 |
+| **libass** | **0.17.5** | **ISC License**<br>(含 CoreText 系统字体后端) | **动态链接 (Dynamic Framework)**<br>`Libass.framework`<br>位于 `Contents/Frameworks/` | **必须署名**<br>保留 ISC 版权声明与免责条款 | **无强制提供要求**<br>(宽松许可证；我们公开完整构建脚本 `build_libass_dual_arch.sh`) | ASS/SSA 特效字幕解析、排布与高质量矢量化位图渲染 |
+| **FreeType** | **2.15.0** | **FreeType License (FTL)**<br>(选用宽松 BSD 风格 FTL，未启用 GPLv2) | **静态编译嵌入**<br>(静态库 `libfreetype.a` 嵌入 `Libass.framework`) | **必须署名**<br>按 FTL 条款在文档中显式致谢 FreeType Project | **无强制提供要求**<br>(按 FTL 条款公开署名声明) | 矢量字体轮廓光栅化与字形度量读取 |
+| **HarfBuzz** | **15.2.0** | **MIT License** | **静态编译嵌入**<br>(静态库 `libharfbuzz.a` 嵌入 `Libass.framework`) | **必须署名**<br>保留 MIT 版权声明与许可条款 | **无强制提供要求**<br>(宽松许可证) | OpenType 复杂文本塑形与连字排版 |
+| **GNU FriBidi** | **1.0.18** | **GNU LGPL-2.1-or-later** | **动态链接 (Dynamic Framework)**<br>`Libfribidi.framework`<br>位于 `Contents/Frameworks/`（`@rpath` 隔离） | **必须署名**<br>保留 FriBidi 版权声明与 LGPL-2.1+ 文本 | **必须提供**<br>提供上游版本与完整构建脚本，保证用户具备独立替换与重链接权利 | Unicode 双向文本（BiDi）重排 |
 | **macOS SDK 系统库** | **macOS 14.0+** | Apple Proprietary / System EULA / BSD | **系统动态链接**<br>`/System/Library/Frameworks/*`<br>`/usr/lib/*` | **遵循商标使用准则**<br>注明 Apple 相关注册商标免责声明 | **不适用**<br>(操作系统内置标准系统运行时与专有驱动) | 原生 UI (SwiftUI/AppKit)、硬件硬解 (VideoToolbox)、音频输出 (AudioToolbox)、GPU 表面渲染 (Metal) |
 | **SilkCoreKit** | **主版本跟随** | **商业专有许可证 (Proprietary)**<br>(独立闭源内核组件，支持商业/OEM授权) | **二进制模块解耦**<br>(Swift Package 二进制 Target，无 GPL 依赖) | **专有版权归属**<br>Copyright © 2026 SilkPlayer | **不公开源码**<br>(自研专有核心算法，与 LGPL 前端物理隔离；商业授权洽 `support@silkplayer.com`) | 专有 Metal 色彩着色器管线、局域网 SMB/NFS 索引引擎、就地激活引擎 |
 
@@ -26,10 +30,11 @@ SilkPlayer 严格通过以下架构实现 100% 满足：
 
 ### 2.2 源码提供与构建脚本公示 (Source Code Redistribution)
 根据 LGPL-3.0 要求，本工程在公开代码库中完整公示构建 FFmpeg 动态库的全部细节：
-- **FFmpeg 官方源码归档**: [https://ffmpeg.org/releases/ffmpeg-6.1.2.tar.xz](https://ffmpeg.org/releases/ffmpeg-6.1.2.tar.xz)
-  - SHA-256 校验和: `3b624649725ecdc96573b2ca895e0f56545f9119049c6934c9f13042127202b8`
+- **FFmpeg 官方源码归档**: [https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)
+  - SHA-256 校验和: `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`
 - **构建环境与脚本源码**: 位于开源工程 `SilkPlayer_LGPL_Build/` 目录：
-  - `build_dual_arch_with_dav1d.sh`: 完整的 Universal 2 (arm64 + x86_64) 双架构编译脚本；
+  - `build_dual_arch_with_dav1d.sh`: 完整的 Universal 2 (arm64 + x86_64) FFmpeg 双架构编译脚本；
+  - `build_libass_dual_arch.sh`: 完整的 Universal 2 (arm64 + x86_64) `Libfribidi.framework`（LGPL-2.1+ 动态库）与 `Libass.framework`（含 `libass 0.17.5` + `freetype 2.15.0` FTL + `harfbuzz 15.2.0` MIT + CoreText）双架构编译脚本；
   - `package_xcframeworks.sh`: 打包与重签名脚本。
 
 ### 2.3 严禁 GPL 污染防线 (Zero GPL Contamination)
@@ -61,6 +66,11 @@ FFmpeg 内部包含部分遵循 GNU GPL 许可证的组件（如 libx264, libx26
   --enable-asm \
   --enable-videotoolbox \
   --enable-audiotoolbox \
+  --enable-hwaccel=av1_videotoolbox \
+  --enable-hwaccel=h264_videotoolbox \
+  --enable-hwaccel=hevc_videotoolbox \
+  --enable-hwaccel=prores_videotoolbox \
+  --enable-hwaccel=vp9_videotoolbox \
   --enable-avcodec \
   --enable-avformat \
   --enable-avutil \
@@ -68,7 +78,6 @@ FFmpeg 内部包含部分遵循 GNU GPL 许可证的组件（如 libx264, libx26
   --enable-swscale \
   --disable-avdevice \
   --disable-avfilter \
-  --disable-postproc \
   --disable-programs \
   --disable-doc \
   --enable-network \
@@ -232,7 +241,7 @@ FFmpeg 内部包含部分遵循 GNU GPL 许可证的组件（如 libx264, libx26
 为充分践行 LGPL-3.0 赋予用户的技术权利，任何用户均可按以下步骤自行替换 SilkPlayer 所使用的多媒体动态库：
 
 1. **获取并编译 FFmpeg**：
-   下载官方 FFmpeg 6.1.2 源码，执行上述 configure 参数并运行 `make -j8 && make install`；
+   下载官方 FFmpeg 8.1.4 源码，执行上述 configure 参数并运行 `make -j8 && make install`；
 2. **封装为 XCFramework 或 Dynamic Framework**：
    将生成的 `libavcodec.dylib` 等通过 `install_name_tool` 调整其 `LC_ID_DYLIB` 为 `@rpath/Libavcodec.framework/Versions/A/Libavcodec`，放入 Framework 结构体中；
 3. **在已安装的 App 中就地替换**：
@@ -254,7 +263,7 @@ FFmpeg 内部包含部分遵循 GNU GPL 许可证的组件（如 libx264, libx26
 ```text
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 FFmpeg is licensed under the GNU Lesser General Public License version 3.0 (LGPLv3).
-Copyright (c) 2000-2024 the FFmpeg developers.
+Copyright (c) 2000-2026 the FFmpeg developers.
 This software uses libraries from the FFmpeg project under the LGPLv3.
 SilkPlayer does not claim ownership of FFmpeg code.
 Full LGPLv3 license text: https://www.gnu.org/licenses/lgpl-3.0.html
@@ -286,7 +295,27 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 5.3 平台与商标声明 (Trademarks & Disclaimers)
+### 5.3 libass / FreeType / HarfBuzz / GNU FriBidi
+```text
+libass 0.17.5 (ISC License)
+Copyright (C) 2006-2026 libass contributors
+Permission to use, copy, modify, and distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+FreeType 2.15.0 (FreeType License - FTL)
+Portions of this software are copyright (C) 1996-2026 The FreeType Project
+(www.freetype.org). All rights reserved.
+
+HarfBuzz 15.2.0 (MIT License)
+Copyright (C) 2004-2026 Red Hat, Inc., Google, Inc., Behdad Esfahbod, and contributors.
+
+GNU FriBidi 1.0.18 (GNU Lesser General Public License v2.1 or later)
+Copyright (C) 1999-2026 Dov Grobgeld, Behdad Esfahbod, and contributors.
+Full LGPL-2.1 license text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+```
+
+### 5.4 平台与商标声明 (Trademarks & Disclaimers)
 - **Apple, macOS, Apple Silicon, Metal, VideoToolbox, AudioToolbox, AppKit, SwiftUI** 均为 Apple Inc. 在美国及其他国家/地区的注册商标。
 - **Dolby, Dolby Vision, Dolby TrueHD** 均为杜比实验室（Dolby Laboratories Licensing Corporation）的商标或注册商标。
 - SilkPlayer 为独立研发的多媒体播放器项目，与 Apple Inc. 或杜比实验室无任何赞助、隶属或官方背书关系。

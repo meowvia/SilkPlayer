@@ -54,14 +54,64 @@ final class PlaybackActivityAndSubtitleTests: XCTestCase {
         XCTAssertEqual(track.cues.count, 2)
     }
 
-    func testUpdateService231FormattedAlertIncludesPromoBeforeDeadline() {
+    func testUpdateServiceDormantPromoFrameworkAndExpiration() {
         let service = UpdateService.shared
         let prevNotes = service.latestReleaseNotes
+        let prevExpiry = service.latestReleaseNotesExpiresAt
         service.latestReleaseNotes = nil
-        defer { service.latestReleaseNotes = prevNotes }
+        service.latestReleaseNotesExpiresAt = nil
+        defer {
+            service.latestReleaseNotes = prevNotes
+            service.latestReleaseNotesExpiresAt = prevExpiry
+        }
 
-        let message = service.formattedAlertMessage(for: "2.3.1")
-        XCTAssertTrue(message.contains("SILK15X1"), "Expected promo code SILK15X1 in 2.3.1 alert message before deadline, got: \(message)")
-        XCTAssertTrue(message.contains("SILK15X3"), "Expected promo code SILK15X3 in 2.3.1 alert message before deadline, got: \(message)")
+        // 2.4.0 ships with no hardcoded active campaign and returns clean release notes.
+        XCTAssertNil(UpdateService.activePromoCampaign)
+        let default231 = service.formattedAlertMessage(for: "2.3.1")
+        XCTAssertFalse(default231.contains("SILK15X1"))
+        XCTAssertTrue(default231.contains("2.3.1"))
+
+        // Reusable PromoCampaignConfig enables promo before deadline and disables at/after deadline.
+        let deadline = Date(timeIntervalSince1970: 1_800_000_000)
+        let campaign = UpdateService.PromoCampaignConfig(
+            id: "test_promo",
+            deadlineDate: deadline,
+            eligibleVersions: ["2.4.0"],
+            titleEN: "Test Offer",
+            titleZH: "测试优惠",
+            messageEN: "Use code TEST15",
+            messageZH: "优惠码 TEST15"
+        )
+        let beforeMsg = service.formattedAlertMessage(
+            for: "2.4.0",
+            campaign: campaign,
+            now: deadline.addingTimeInterval(-60)
+        )
+        XCTAssertTrue(beforeMsg.contains("TEST15"))
+
+        let afterMsg = service.formattedAlertMessage(
+            for: "2.4.0",
+            campaign: campaign,
+            now: deadline.addingTimeInterval(60)
+        )
+        XCTAssertFalse(afterMsg.contains("TEST15"))
+
+        // Cached remote promo notes expire automatically once notesExpiresAt has passed.
+        service.latestReleaseNotes = "Cached TEST15 promo"
+        service.latestReleaseNotesExpiresAt = deadline
+        let cachedBefore = service.formattedAlertMessage(
+            for: "2.3.1",
+            campaign: nil,
+            now: deadline.addingTimeInterval(-10)
+        )
+        XCTAssertTrue(cachedBefore.contains("Cached TEST15 promo"))
+
+        let cachedAfter = service.formattedAlertMessage(
+            for: "2.3.1",
+            campaign: nil,
+            now: deadline.addingTimeInterval(10)
+        )
+        XCTAssertFalse(cachedAfter.contains("Cached TEST15 promo"))
+        XCTAssertTrue(cachedAfter.contains("2.3.1"))
     }
 }
