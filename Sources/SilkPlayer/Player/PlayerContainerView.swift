@@ -248,9 +248,9 @@ public struct PlayerContainerView: View {
 
                 // Interactive Backdrop for Drawer Dismissal:
                 // Tapping anywhere outside the drawer closes the drawer without pausing playback.
-                // Clears the full top bar (84pt windowed / 56pt fullscreen) so top-right Pin, Inspector, Close never get blocked.
+                // Clears the full top bar (86pt landscape windowed / 60pt vertical windowed / 56pt fullscreen) so top-right Pin, Inspector, Close never get blocked.
+                let topChromeClearance: CGFloat = player.isFullscreen ? 56 : (player.isEffectiveVertical ? 60 : 86)
                 if (!isMusicModeActive && !shouldHidePlaylistDrawer && player.isPlaylistDrawerVisible) || player.isInspectorVisible {
-                    let backdropTopPad: CGFloat = player.isFullscreen ? 56 : (player.isEffectiveVertical ? 60 : 84)
                     Color.black.opacity(0.001)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
@@ -260,14 +260,14 @@ public struct PlayerContainerView: View {
                                 player.isInspectorVisible = false
                             }
                         }
-                        .padding(.top, backdropTopPad)
+                        .padding(.top, topChromeClearance)
                         .padding(player.isFullscreen ? 0 : 8)
                         .zIndex(35)
                 }
 
                 // Right-Side Slide-In Pure Playlist Drawer
-                // Strictly framed within playback area with vertical avoidance (+64pt top, -96pt bottom)
-                // to never obstruct top-right Pin / Inspector buttons or bottom scrubber timeline.
+                // Strictly framed within playback area with dynamic top clearance and bottom scrubber avoidance
+                // to never obstruct top-right Pin / Inspector / Close buttons or bottom scrubber timeline.
                 if !isMusicModeActive && !shouldHidePlaylistDrawer && player.isPlaylistDrawerVisible {
                     HStack(spacing: 0) {
                         Spacer()
@@ -300,7 +300,7 @@ public struct PlayerContainerView: View {
                             }
                         }
                     }
-                    .padding(.top, 64)
+                    .padding(.top, topChromeClearance)
                     .padding(.bottom, geometry.size.height < 450 ? 64 : 96)
                     .transition(SilkAnimation.transition(reduceMotion: reduceMotion, standard: .move(edge: .trailing)))
                     .zIndex(42)
@@ -309,7 +309,7 @@ public struct PlayerContainerView: View {
             // Right-Side Slide-In Media Inspector Drawer (Triggered by 'I')
             // Strictly clears top quick-action bar (84pt windowed / 56pt fullscreen) and bottom HUD controls.
             if player.isInspectorVisible {
-                let inspectorTopPad: CGFloat = player.isFullscreen ? 56 : (player.isEffectiveVertical ? 60 : 84)
+                let inspectorTopPad: CGFloat = topChromeClearance
                 let inspectorBottomPad: CGFloat = player.isHUDVisible
                     ? (geometry.size.height < 420 ? 94 : 108)
                     : 20

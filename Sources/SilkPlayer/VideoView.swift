@@ -101,7 +101,8 @@ public final class MetalPlayerContainerView: NSView {
             }
             let activeDrawerWidth: CGFloat = player.isInspectorVisible ? 348.0 :
                 (player.isPlaylistDrawerVisible ? (PlaylistDrawerDimensions.drawerWidth(for: b.width, isFullscreen: isFullscreen) + 8.0) : 0.0)
-            if activeDrawerWidth > 0 && loc.x >= b.width - activeDrawerWidth && loc.y >= 64 && loc.y <= b.height - 60 {
+            let drawerTopClearance: CGFloat = isFullscreen ? 56.0 : (player.isEffectiveVertical ? 60.0 : 86.0)
+            if activeDrawerWidth > 0 && loc.x >= b.width - activeDrawerWidth && loc.y >= 64 && loc.y <= b.height - drawerTopClearance {
                 return event
             }
 

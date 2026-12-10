@@ -10,7 +10,7 @@
 - **提交作者规范**：`meowvia <meowvia@users.noreply.github.com>`
 - **打包与镜像校验状态**：
   - 通用架构正式镜像：`build/SilkPlayer-2.4.0-universal.dmg`（`x86_64 + arm64`）
-  - **DMG SHA-256**：`8fa403e49772f52b454a387a7d6941d6232538e4fe408d39c57f09fa30208ea5`
+  - **DMG SHA-256**：`95dbd33d10640d07d1220eb5d3424c1dd4d8eb08185f3b2a6c7977ee5fd67772`
   - 挂载镜像 `@rpath` 动态库依赖审计与 `codesign --verify --deep --strict` 均已通过。
 
 ### 2. 已完成并归档的核心内容

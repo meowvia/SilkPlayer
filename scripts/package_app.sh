@@ -131,6 +131,7 @@ mkdir -p "${APP_BUNDLE}/Contents/Frameworks"
 
 cp "${RELEASE_BIN}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
+strip -x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 if [[ "${ARCH}" == "universal" && -f "${RELEASE_BIN}" ]]; then
     rm -f "${RELEASE_BIN}"
 fi
@@ -182,15 +183,6 @@ if [[ -f "${PROJECT_DIR}/Resources/AppIcon.icns" ]]; then
 fi
 if [[ -f "${PROJECT_DIR}/Resources/AppIcon_Pro.icns" ]]; then
     cp "${PROJECT_DIR}/Resources/AppIcon_Pro.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon_Pro.icns"
-fi
-if [[ -f "${PROJECT_DIR}/Resources/AppIcon_Standard.icns" ]]; then
-    cp "${PROJECT_DIR}/Resources/AppIcon_Standard.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon_Standard.icns"
-fi
-if [[ -f "${PROJECT_DIR}/Resources/AppIcon_Pro_1024.png" ]]; then
-    cp "${PROJECT_DIR}/Resources/AppIcon_Pro_1024.png" "${APP_BUNDLE}/Contents/Resources/AppIcon_Pro_1024.png"
-fi
-if [[ -f "${PROJECT_DIR}/Resources/AppIcon_1024.png" ]]; then
-    cp "${PROJECT_DIR}/Resources/AppIcon_1024.png" "${APP_BUNDLE}/Contents/Resources/AppIcon_1024.png"
 fi
 if [[ -f "${PROJECT_DIR}/Resources/THIRD_PARTY_LICENSES.txt" ]]; then
     cp "${PROJECT_DIR}/Resources/THIRD_PARTY_LICENSES.txt" "${APP_BUNDLE}/Contents/Resources/THIRD_PARTY_LICENSES.txt"

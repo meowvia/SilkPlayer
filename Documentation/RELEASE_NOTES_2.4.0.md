@@ -71,4 +71,4 @@ This release marks a major milestone for SilkPlayer. We dedicated significant ef
 3. If macOS Gatekeeper warns on first launch, Control-click `SilkPlayer` in `Applications` and choose "Open", or run `sudo xattr -rd com.apple.quarantine /Applications/SilkPlayer.app`.
 
 ### 校验和 / Checksum
-- **SHA-256**：`8fa403e49772f52b454a387a7d6941d6232538e4fe408d39c57f09fa30208ea5`
+- **SHA-256**：`95dbd33d10640d07d1220eb5d3424c1dd4d8eb08185f3b2a6c7977ee5fd67772`

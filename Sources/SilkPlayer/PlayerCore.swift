@@ -945,7 +945,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 player?.select(track: matched)
             }
             selectedSubtitleTrackId = id
-            refreshTracks()
+            refreshTracks(syncSubtitleSelection: false)
             if notifyOSD {
                 let name = targetInfo.name.isEmpty ? "\(L10n.subtitles) #\(id)" : targetInfo.name
                 showOSD(.track(type: "Subtitle", title: name))
@@ -954,7 +954,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             if let target = tracks.first(where: { $0.trackID == Int32(id) }) {
                 player?.select(track: target)
                 selectedSubtitleTrackId = id
-                refreshTracks()
+                refreshTracks(syncSubtitleSelection: false)
                 if notifyOSD {
                     showOSD(.track(type: "Subtitle", title: target.name))
                 }
@@ -1284,7 +1284,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         return candidates.first(where: { !$0.isCommentary })?.info ?? candidates.first?.info
     }
 
-    public func refreshTracks() {
+    public func refreshTracks(syncSubtitleSelection: Bool = true) {
         let player = playerLayer?.player
         if let player = player {
             let aTracks = player.tracks(mediaType: .audio)
@@ -1337,7 +1337,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             }
 
             // Guarantee the underlying engine selects and decodes the chosen subtitle track
-            if !isSubtitleDisabledByUser, let active = subtitleModel.selectedSubtitleInfo, let mediaTrack = active as? (any MediaPlayerTrack) {
+            if syncSubtitleSelection, !isSubtitleDisabledByUser, let active = subtitleModel.selectedSubtitleInfo, let mediaTrack = active as? (any MediaPlayerTrack) {
                 player?.select(track: mediaTrack) { [weak self] in
                     self?.subtitleModel.objectWillChange.send()
                     self?.subtitleModel.updateActiveSubtitles()
