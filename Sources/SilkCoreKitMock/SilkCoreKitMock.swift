@@ -2067,12 +2067,24 @@ public final class SilkMediaLibraryEngine: ObservableObject {
         markAsWatched: Bool = true
     ) async {}
     public var isCheckingLiveChannels: Bool = false
+    public var checkingLiveGroupName: String? = nil
     public var liveChannelCheckProgress: SilkLiveChannelCheckProgress? = nil
     public var liveChannelCheckRateLimitMessage: String? = nil
     public func startLiveChannelCheck(
         _ targets: [SilkLiveChannel],
-        options: SilkLiveChannelCheckOptions = SilkLiveChannelCheckOptions()
+        options: SilkLiveChannelCheckOptions = SilkLiveChannelCheckOptions(),
+        groupName: String? = nil
     ) {}
+    public func startLiveGroupCheck(
+        groupName: String,
+        sourceId: String? = nil,
+        concurrency: Int = 5,
+        timeoutSeconds: TimeInterval = 3.5
+    ) {}
+    @discardableResult
+    public func hideFailedLiveChannels(in channels: [SilkLiveChannel]? = nil) async -> Int { 0 }
+    public func publishLiveCloudSyncState() async {}
+    public func applyRemoteLiveSyncPayload(_ payload: SilkLiveCloudSyncPayload, syncNewSources: Bool = true) async {}
     public func cancelLiveChannelCheck() {}
     public func clearLiveChannelCheckRateLimitAlert() {}
     @discardableResult
@@ -2098,20 +2110,36 @@ public final class SilkMediaLibraryEngine: ObservableObject {
 
 public struct SilkLiveChannelCheckOptions: Sendable, Equatable {
     public var fastMode: Bool
+    public var maxConcurrency: Int
     public var interChannelDelaySeconds: TimeInterval
     public var interRouteDelaySeconds: TimeInterval
     public var requestTimeoutSeconds: TimeInterval
 
     public init(
         fastMode: Bool = false,
+        maxConcurrency: Int = 1,
         interChannelDelaySeconds: TimeInterval = 1.5,
         interRouteDelaySeconds: TimeInterval = 1.0,
         requestTimeoutSeconds: TimeInterval = 5.0
     ) {
         self.fastMode = fastMode
+        self.maxConcurrency = min(6, max(1, maxConcurrency))
         self.interChannelDelaySeconds = interChannelDelaySeconds
         self.interRouteDelaySeconds = interRouteDelaySeconds
         self.requestTimeoutSeconds = requestTimeoutSeconds
+    }
+
+    public static func liveGroupProbe(
+        concurrency: Int = 5,
+        timeoutSeconds: TimeInterval = 3.5
+    ) -> SilkLiveChannelCheckOptions {
+        SilkLiveChannelCheckOptions(
+            fastMode: true,
+            maxConcurrency: min(6, max(4, concurrency)),
+            interChannelDelaySeconds: 0.0,
+            interRouteDelaySeconds: 0.25,
+            requestTimeoutSeconds: max(2.0, timeoutSeconds)
+        )
     }
 }
 
@@ -2284,6 +2312,7 @@ public struct SilkLiveChannel: Identifiable, Codable, Sendable, Equatable {
     public var tvgLogoUrl: String?
     public var customLogoPath: String?
     public var isFavorite: Bool
+    public var favoriteUpdatedAt: Date?
     public var isHidden: Bool
     public var sortWeight: Int
     public var lastWatchedAt: Date?
@@ -2306,6 +2335,7 @@ public struct SilkLiveChannel: Identifiable, Codable, Sendable, Equatable {
         tvgLogoUrl: String? = nil,
         customLogoPath: String? = nil,
         isFavorite: Bool = false,
+        favoriteUpdatedAt: Date? = nil,
         isHidden: Bool = false,
         sortWeight: Int = 0,
         lastWatchedAt: Date? = nil,
@@ -2323,6 +2353,7 @@ public struct SilkLiveChannel: Identifiable, Codable, Sendable, Equatable {
         self.tvgLogoUrl = tvgLogoUrl
         self.customLogoPath = customLogoPath
         self.isFavorite = isFavorite
+        self.favoriteUpdatedAt = favoriteUpdatedAt
         self.isHidden = isHidden
         self.sortWeight = sortWeight
         self.lastWatchedAt = lastWatchedAt
@@ -3064,6 +3095,105 @@ public struct SilkProLiveView: View {
         includeHiddenChannels: Bool = false,
         searchQuery: String = ""
     ) -> [SilkLiveChannel] { [] }
+    public static func failedChannels(in channels: [SilkLiveChannel]) -> [SilkLiveChannel] {
+        channels.filter { !$0.isHidden && SilkLiveChannelUIHelper.channelHealth(for: $0) == .failed }
+    }
+}
+
+public struct SilkLiveEPGProgram: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let channelId: String
+    public let title: String
+    public var subtitle: String?
+    public let start: Date
+    public let end: Date
+
+    public init(
+        id: String? = nil,
+        channelId: String,
+        title: String,
+        subtitle: String? = nil,
+        start: Date,
+        end: Date
+    ) {
+        self.id = id ?? "\(channelId)::\(Int(start.timeIntervalSince1970))"
+        self.channelId = channelId
+        self.title = title
+        self.subtitle = subtitle
+        self.start = start
+        self.end = end
+    }
+
+    public func isCurrent(at date: Date = Date()) -> Bool {
+        start <= date && date < end
+    }
+
+    public func progress(at date: Date = Date()) -> Double {
+        let total = end.timeIntervalSince(start)
+        guard total > 0 else { return 0 }
+        return min(1.0, max(0.0, date.timeIntervalSince(start) / total))
+    }
+
+    public func formattedTimeRange() -> String {
+        let cal = Calendar.current
+        let sc = cal.dateComponents([.hour, .minute], from: start)
+        let ec = cal.dateComponents([.hour, .minute], from: end)
+        return String(format: "%02d:%02d-%02d:%02d", sc.hour ?? 0, sc.minute ?? 0, ec.hour ?? 0, ec.minute ?? 0)
+    }
+}
+
+public struct SilkLiveChannelEPGSnapshot: Sendable, Equatable {
+    public let current: SilkLiveEPGProgram?
+    public let next: SilkLiveEPGProgram?
+    public init(current: SilkLiveEPGProgram?, next: SilkLiveEPGProgram?) {
+        self.current = current
+        self.next = next
+    }
+}
+
+public struct SilkLiveEPGParseResult: Sendable, Equatable {
+    public let channelDisplayNames: [String: [String]]
+    public let programsByChannelKey: [String: [SilkLiveEPGProgram]]
+    public let retainedCount: Int
+    public init(channelDisplayNames: [String: [String]], programsByChannelKey: [String: [SilkLiveEPGProgram]], retainedCount: Int) {
+        self.channelDisplayNames = channelDisplayNames
+        self.programsByChannelKey = programsByChannelKey
+        self.retainedCount = retainedCount
+    }
+}
+
+public enum SilkLiveXMLTVParser {
+    public static let pastRetentionSeconds: TimeInterval = 2 * 3600
+    public static let futureWindowSeconds: TimeInterval = 24 * 3600
+    public static let maxTotalPrograms: Int = 24_000
+    public static let maxCompressedDownloadBytes: Int = 30 * 1024 * 1024
+    public static let maxDecompressedBytes: Int = 48 * 1024 * 1024
+    public static func parse(data rawData: Data, referenceDate: Date = Date()) -> SilkLiveEPGParseResult {
+        SilkLiveEPGParseResult(channelDisplayNames: [:], programsByChannelKey: [:], retainedCount: 0)
+    }
+    public static func normalizedKey(_ raw: String?) -> String? {
+        raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+    public static func parseXMLTVDate(_ raw: String?) -> Date? { nil }
+    public static func decompressGzipIfNeeded(_ data: Data) -> Data? { nil }
+}
+
+@MainActor
+public final class SilkLiveEPGService: ObservableObject {
+    public static let shared = SilkLiveEPGService()
+    @Published public private(set) var snapshotVersion: Int = 0
+    @Published public private(set) var isRefreshing: Bool = false
+    @Published public private(set) var lastUpdatedAt: Date? = nil
+    public var cacheDirectoryOverride: URL? = nil
+    public init() {}
+    public func snapshot(for channel: SilkLiveChannel, at date: Date = Date()) -> SilkLiveChannelEPGSnapshot? { nil }
+    @discardableResult
+    public func ingestXMLTVData(_ data: Data, sourceKey: String = "manual", referenceDate: Date = Date()) -> Int { 0 }
+    @discardableResult
+    public func pruneExpiredPrograms(referenceDate: Date = Date(), saveAfterPrune: Bool = true) -> Int { 0 }
+    public func refreshIfNeeded(epgURLs: [String], force: Bool = false) async {}
+    public func scheduleRefresh(epgURLs: [String], force: Bool = false) {}
+    public func clearCache() {}
 }
 
 @MainActor
@@ -3458,10 +3588,89 @@ public struct SilkCloudSyncRecord: Codable, Sendable, Equatable {
     }
 }
 
+public struct SilkLiveCloudSyncSource: Codable, Sendable, Equatable {
+    public let id: String
+    public var name: String
+    public var urlOrPath: String
+    public var defaultUserAgent: String?
+    public var defaultReferer: String?
+    public var refreshPolicy: SilkLiveRefreshPolicy
+    public var epgUrl: String?
+    public var createdAt: Double
+    public var updatedAt: Double
+    public var isDeleted: Bool
+
+    public init(
+        id: String,
+        name: String,
+        urlOrPath: String,
+        defaultUserAgent: String? = nil,
+        defaultReferer: String? = nil,
+        refreshPolicy: SilkLiveRefreshPolicy = .every24Hours,
+        epgUrl: String? = nil,
+        createdAt: Double,
+        updatedAt: Double,
+        isDeleted: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.urlOrPath = urlOrPath
+        self.defaultUserAgent = defaultUserAgent
+        self.defaultReferer = defaultReferer
+        self.refreshPolicy = refreshPolicy
+        self.epgUrl = epgUrl
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.isDeleted = isDeleted
+    }
+}
+
+public struct SilkLiveCloudSyncFavorite: Codable, Sendable, Equatable {
+    public let sourceId: String
+    public let canonicalKey: String
+    public var channelName: String
+    public var isFavorite: Bool
+    public var updatedAt: Double
+
+    public init(sourceId: String, canonicalKey: String, channelName: String, isFavorite: Bool, updatedAt: Double) {
+        self.sourceId = sourceId
+        self.canonicalKey = canonicalKey
+        self.channelName = channelName
+        self.isFavorite = isFavorite
+        self.updatedAt = updatedAt
+    }
+
+    public var compositeKey: String { "\(sourceId)::\(canonicalKey)" }
+}
+
+public struct SilkLiveCloudSyncPayload: Codable, Sendable, Equatable {
+    public static let maxSyncedSources = 100
+    public static let maxSyncedFavorites = 1000
+    public var updatedAt: Double
+    public var sources: [SilkLiveCloudSyncSource]
+    public var favorites: [SilkLiveCloudSyncFavorite]
+
+    public init(
+        updatedAt: Double = Date().timeIntervalSince1970,
+        sources: [SilkLiveCloudSyncSource] = [],
+        favorites: [SilkLiveCloudSyncFavorite] = []
+    ) {
+        self.updatedAt = updatedAt
+        self.sources = sources
+        self.favorites = favorites
+    }
+
+    public static func merge(local: SilkLiveCloudSyncPayload, remote: SilkLiveCloudSyncPayload) -> SilkLiveCloudSyncPayload {
+        remote
+    }
+}
+
 @MainActor
 public final class SilkCloudSyncService: ObservableObject {
     public static let shared = SilkCloudSyncService()
+    public var storageDirectoryOverride: URL? = nil
     public var onRemoteRecordsMerged: (([SilkCloudSyncRecord]) -> Void)?
+    public var onRemoteLiveStateMerged: ((SilkLiveCloudSyncPayload) -> Void)?
     nonisolated public static func resolveMountedVolumeURL(
         forSMBURL smbURL: URL,
         mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
@@ -3496,7 +3705,9 @@ public final class SilkCloudSyncService: ObservableObject {
         "\(fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())::\(Int(durationSeconds))"
     }
     public func publish(record: SilkCloudSyncRecord) {}
+    public func publishLiveState(_ payload: SilkLiveCloudSyncPayload) {}
     public func pullRemoteChanges() {}
+    public func pullRemoteLiveChanges() {}
     @discardableResult
     public func clearCloudSyncStorage() -> Bool { true }
 }

@@ -346,6 +346,7 @@ public protocol PlayerControllable: AnyObject {
     func toggleInspectorToStreams()
     func refreshMediaTelemetry()
     func togglePlaylistDrawer()
+    func toggleQuickChannelDock()
     func toggleMusicQueueCollapsed()
     func applyContentAspectRatioLock()
     func setFullscreenState(_ fullscreen: Bool)
@@ -362,6 +363,7 @@ public extension PlayerControllable {
     var hasLiveChannelContext: Bool { false }
     func switchLiveChannel(delta: Int) {}
     func reconnectCurrentStream() {}
+    func toggleQuickChannelDock() {}
     var presentationMode: PlaybackPresentationMode {
         guard isAudioOnly || isLoaded || isPlaying else { return .idle }
         if !isAudioOnly { return .video }

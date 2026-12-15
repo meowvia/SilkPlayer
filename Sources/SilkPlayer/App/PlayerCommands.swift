@@ -159,6 +159,12 @@ public struct PlayerCommands: Commands {
                     activePlayer?.reconnectCurrentStream()
                 }
                 .keyboardShortcut("r", modifiers: [])
+
+                Button(L10n.localized("silk.app.ui.quick_channel_dock", defaultValue: "Quick Channel Dock")) {
+                    activePlayer?.toggleQuickChannelDock()
+                }
+                .keyboardShortcut("c", modifiers: [])
+                .disabled(!hasLiveContext)
             }
 
             Divider()

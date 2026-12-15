@@ -402,6 +402,7 @@ public struct PlayerHUDView: View {
     @State private var isCursorHidden: Bool = false
     @State private var showPosterProHint: Bool = false
     @State private var posterProHintTask: Task<Void, Never>? = nil
+    @State private var quickChannelDockDismissTask: Task<Void, Never>? = nil
 
     public init(
         player: PlayerCore,
@@ -469,6 +470,44 @@ public struct PlayerHUDView: View {
                     Spacer()
                         .allowsHitTesting(false)
 
+                    if LiveQuickChannelDockLayout.shouldDisplayDock(
+                        isLiveStream: player.isLiveStream,
+                        hasChannelContext: player.hasLiveChannelContext,
+                        isHUDActive: isHUDActive,
+                        isDrawerVisible: player.isPlaylistDrawerVisible,
+                        isDockVisible: player.isQuickChannelDockVisible,
+                        isHoveringDock: player.isHoveringQuickChannelDock
+                    ) {
+                        SilkLiveQuickChannelDockView(
+                            player: player,
+                            tier: tier,
+                            availableWidth: availableWidth,
+                            onHoverChange: { hovering in
+                                player.isHoveringQuickChannelDock = hovering
+                                if hovering {
+                                    quickChannelDockDismissTask?.cancel()
+                                    registerUserActivity()
+                                } else if player.isQuickChannelDockVisible {
+                                    scheduleQuickChannelDockAutoDismiss()
+                                }
+                            },
+                            onInteraction: {
+                                registerUserActivity()
+                                scheduleQuickChannelDockAutoDismiss()
+                            },
+                            onClose: {
+                                quickChannelDockDismissTask?.cancel()
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    player.setQuickChannelDockVisible(false)
+                                }
+                            }
+                        )
+                        .padding(.horizontal, tier == .minimal ? 10 : 20)
+                        .padding(.bottom, LiveQuickChannelDockLayout.minimumBottomBarClearance)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .zIndex(25)
+                    }
+
                     bottomControls(tier: tier, width: availableWidth)
                         .padding(player.isFullscreen ? 0 : 8)
                         .opacity(isHUDActive ? 1.0 : 0.0)
@@ -476,6 +515,7 @@ public struct PlayerHUDView: View {
                 }
                 .animation(.easeInOut(duration: 0.22), value: isHUDActive)
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: tier)
+                .animation(.spring(response: 0.26, dampingFraction: 0.85), value: player.isQuickChannelDockVisible)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -484,7 +524,20 @@ public struct PlayerHUDView: View {
             registerUserActivity()
         }
         .onDisappear {
+            quickChannelDockDismissTask?.cancel()
             teardownMouseMonitor()
+        }
+        .onChange(of: player.isQuickChannelDockVisible) { _, isVisible in
+            if isVisible {
+                scheduleQuickChannelDockAutoDismiss()
+            } else {
+                quickChannelDockDismissTask?.cancel()
+            }
+        }
+        .onChange(of: isControlsVisible) { _, visible in
+            if !visible && player.isQuickChannelDockVisible && !player.isHoveringQuickChannelDock {
+                player.setQuickChannelDockVisible(false)
+            }
         }
         .onChange(of: player.isPlaying) { _, isPlaying in
             if !isPlaying || player.isAudioOnly {
@@ -948,7 +1001,7 @@ public struct PlayerHUDView: View {
                     // 1. 倍速 (1.0x 常态弱化次级色，非 1.0x 高亮；直播流隐藏倍速)
                     HUDSpeedMenuButton(player: player)
                 } else {
-                    // 直播态快速重连按钮
+                    // 直播态快速重连按钮与快捷频道轨道开关
                     HUDTransportButton(
                         icon: "arrow.clockwise",
                         size: 13.5,
@@ -959,6 +1012,21 @@ public struct PlayerHUDView: View {
                         player.reconnectCurrentStream()
                     }
                     .accessibilityLabel(L10n.localized("silk.app.ui.reconnect_live_stream", defaultValue: "Reconnect Live Stream"))
+
+                    if player.hasLiveChannelContext {
+                        HUDTransportButton(
+                            icon: player.isQuickChannelDockVisible ? "rectangle.grid.1x2.fill" : "rectangle.grid.1x2",
+                            size: 13.5,
+                            weight: .medium,
+                            color: player.isQuickChannelDockVisible ? .cyan : .white.opacity(0.90),
+                            helpText: L10n.localized("silk.app.ui.quick_channel_dock_c", defaultValue: "Quick Channel Dock (C)")
+                        ) {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                                player.toggleQuickChannelDock()
+                            }
+                        }
+                        .accessibilityLabel(L10n.localized("silk.app.ui.channel_dock", defaultValue: "Channels"))
+                    }
                 }
 
                 // 2. 截屏（单帧截图 / 海报截图双选项菜单）
@@ -1411,6 +1479,22 @@ public struct PlayerHUDView: View {
                     hideCursor()
                 }
                 break
+            }
+        }
+    }
+
+    private func scheduleQuickChannelDockAutoDismiss() {
+        quickChannelDockDismissTask?.cancel()
+        guard player.isQuickChannelDockVisible else { return }
+        quickChannelDockDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            guard !Task.isCancelled else { return }
+            if player.isHoveringQuickChannelDock {
+                scheduleQuickChannelDockAutoDismiss()
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.22)) {
+                player.setQuickChannelDockVisible(false)
             }
         }
     }

@@ -11,6 +11,7 @@ public struct SilkPlaylistDrawerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var settings = AppSettings.shared
     @ObservedObject var player: PlayerCore
+    @ObservedObject private var epgService = SilkLiveEPGService.shared
     var playlist: PlaylistManager
     public var drawerWidth: CGFloat
     public var onSelectPlaylistItem: (PlaylistItem) -> Void
@@ -588,6 +589,7 @@ public struct SilkPlaylistDrawerView: View {
                     .frame(maxWidth: .infinity)
                 } else {
                     LazyVStack(spacing: 3) {
+                        let _ = epgService.snapshotVersion
                         ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
                             let isCurrent = channel.id == player.currentLiveChannel?.id
                             LiveChannelDrawerRowView(
@@ -595,6 +597,7 @@ public struct SilkPlaylistDrawerView: View {
                                 isCurrent: isCurrent,
                                 isHovered: hoveredIndex == index,
                                 theme: theme,
+                                epgSnapshot: epgService.snapshot(for: channel),
                                 onSelect: {
                                     player.switchLiveChannel(to: channel)
                                 },
@@ -1705,6 +1708,7 @@ private struct LiveChannelDrawerRowView: View {
     let isCurrent: Bool
     let isHovered: Bool
     var theme: SilkLibraryTheme = .shenghui
+    var epgSnapshot: SilkLiveChannelEPGSnapshot? = nil
     let onSelect: () -> Void
     let onHoverChange: (Bool) -> Void
 
@@ -1713,6 +1717,9 @@ private struct LiveChannelDrawerRowView: View {
     }
 
     private var subtitleText: String {
+        if let currentProgram = epgSnapshot?.current {
+            return currentProgram.title
+        }
         let routeCount = channel.streams.count
         let routesLabel = L10n.localizedFormat("silk.app.plural.live_routes", defaultFormat: "%lld routes", routeCount)
         let trimmedGroup = channel.localizedGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1725,6 +1732,14 @@ private struct LiveChannelDrawerRowView: View {
             trimmedGroup,
             routesLabel
         )
+    }
+
+    private var epgHelpText: String? {
+        guard let cur = epgSnapshot?.current else { return nil }
+        let line = "\(cur.formattedTimeRange()) \(cur.title)"
+        guard let next = epgSnapshot?.next else { return line }
+        let nextPrefix = L10n.localized("silk.app.ui.epg_next", defaultValue: "Next")
+        return "\(line)\n\(nextPrefix): \(next.formattedTimeRange()) \(next.title)"
     }
 
     private var titleColor: Color {
@@ -1781,6 +1796,7 @@ private struct LiveChannelDrawerRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .help(epgHelpText ?? "")
 
             Spacer(minLength: 6)
 

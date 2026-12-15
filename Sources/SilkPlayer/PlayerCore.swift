@@ -200,11 +200,25 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             if isPlaylistDrawerVisible && isInspectorVisible {
                 isInspectorVisible = false
             }
+            if isPlaylistDrawerVisible && isQuickChannelDockVisible {
+                isQuickChannelDockVisible = false
+            }
             if isPlaylistDrawerVisible != oldValue {
                 PlayerWindowManager.shared.syncCommandState()
             }
         }
     }
+    @Published public var isQuickChannelDockVisible: Bool = false {
+        didSet {
+            if isQuickChannelDockVisible && isPlaylistDrawerVisible {
+                isPlaylistDrawerVisible = false
+            }
+            if isQuickChannelDockVisible {
+                isInspectorVisible = false
+            }
+        }
+    }
+    public var isHoveringQuickChannelDock: Bool = false
     @Published public var activeOSD: OSDNotification? = nil
     public var hasAppliedInitialWindowSize: Bool = false
     public var pendingAudioGeometryAfterExitFullScreen: Bool = false
@@ -977,6 +991,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             currentLiveChannel = nil
             currentLiveStream = nil
             liveChannelsContext = []
+            isQuickChannelDockVisible = false
+            isHoveringQuickChannelDock = false
             renderContainer?.clearTailFrameImmediately()
         }
         if !isRemoteStream && !isLikelyLive {
@@ -2710,6 +2726,22 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
     }
 
+    public func toggleQuickChannelDock() {
+        guard isLiveStream && hasLiveChannelContext else { return }
+        setQuickChannelDockVisible(!isQuickChannelDockVisible)
+    }
+
+    public func setQuickChannelDockVisible(_ visible: Bool) {
+        if visible {
+            guard isLiveStream && hasLiveChannelContext else { return }
+            isQuickChannelDockVisible = true
+            reportUserActivity()
+        } else {
+            isQuickChannelDockVisible = false
+            isHoveringQuickChannelDock = false
+        }
+    }
+
     public func reportUserActivity() {
         if !isHUDVisible {
             isHUDVisible = true
@@ -2719,7 +2751,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func isMouseInProtectedHUDZone() -> Bool {
-        if isPlaylistDrawerVisible || isInspectorVisible || isVolumeHUDVisible || isSubtitlePopoverVisible {
+        if isPlaylistDrawerVisible || isInspectorVisible || isVolumeHUDVisible || isSubtitlePopoverVisible || (isQuickChannelDockVisible && isHoveringQuickChannelDock) {
             return true
         }
         guard let window = hostWindow, window.isKeyWindow,
@@ -2994,6 +3026,12 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         case 35: // P
             togglePlaylistDrawer()
             return nil
+        case 8: // C
+            if isLiveStream && hasLiveChannelContext {
+                toggleQuickChannelDock()
+                return nil
+            }
+            return event
         case 30: // ] Next Frame
             guard !isLiveStream else { return nil }
             stepFrame(forward: true)
@@ -3012,7 +3050,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             toggleHDR()
             return nil
         case 53: // Escape
-            if isPlaylistDrawerVisible || isInspectorVisible {
+            if isQuickChannelDockVisible {
+                setQuickChannelDockVisible(false)
+            } else if isPlaylistDrawerVisible || isInspectorVisible {
                 isPlaylistDrawerVisible = false
                 isInspectorVisible = false
             } else if isFullscreen {

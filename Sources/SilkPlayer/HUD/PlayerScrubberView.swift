@@ -53,6 +53,7 @@ public struct PlayerProgressSection: View {
     var tier: HUDLayoutTier = .expanded
     var showsHoverPreview: Bool = true
     var compactScrubberHeight: CGFloat? = nil
+    @ObservedObject private var epgService = SilkLiveEPGService.shared
     @State private var showRemainingTime: Bool = false
     @State private var isLiveRoutePopoverPresented: Bool = false
     @AppStorage(SilkLibraryTheme.userDefaultsKey) private var selectedThemeRaw: String = SilkLibraryTheme.shenghui.rawValue
@@ -156,6 +157,8 @@ public struct PlayerProgressSection: View {
             .fixedSize()
 
             if let channel = player.currentLiveChannel {
+                let _ = epgService.snapshotVersion
+                let epgSnapshot = epgService.snapshot(for: channel)
                 if tier != .minimal {
                     SilkLiveChannelLogoView(
                         channel: channel,
@@ -174,6 +177,17 @@ public struct PlayerProgressSection: View {
 
                 liveLineSwitcherCapsule(channel: channel)
                     .fixedSize()
+
+                if (tier == .expanded || tier == .standard),
+                   let currentProgram = epgSnapshot?.current {
+                    Text(currentProgram.title)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundColor(.white.opacity(0.76))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: tier == .expanded ? 220 : 130, alignment: .leading)
+                        .help(liveEPGHelpText(current: currentProgram, next: epgSnapshot?.next))
+                }
             } else if !player.mediaTitle.isEmpty {
                 Text(player.mediaTitle)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -212,6 +226,13 @@ public struct PlayerProgressSection: View {
                 .shadow(color: .black.opacity(0.60), radius: 2, x: 0, y: 1)
                 .fixedSize()
         }
+    }
+
+    private func liveEPGHelpText(current: SilkLiveEPGProgram, next: SilkLiveEPGProgram?) -> String {
+        let curLine = "\(current.formattedTimeRange()) \(current.title)"
+        guard let next else { return curLine }
+        let nextPrefix = L10n.localized("silk.app.ui.epg_next", defaultValue: "Next")
+        return "\(curLine)\n\(nextPrefix): \(next.formattedTimeRange()) \(next.title)"
     }
 
     @ViewBuilder
