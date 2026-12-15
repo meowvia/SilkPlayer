@@ -6,10 +6,7 @@
 
 ### 活跃技术债与触发提醒清单
 
-- **ISSUE-040｜`Libavcodec` 内嵌 `dav1d 1.1.0` 升级与 `videotoolbox.c` 补丁公开对齐**（合规与安全债）
-  - **位置**：`SilkPlayer_LGPL_Build`、`SilkPlayer/Packages/Libavcodec.xcframework`、`THIRD_PARTY.md`
-  - **现状**：实测内嵌 `dav1d` 为 `1.1.0-0-g9593e62`（文档写 `1.2.1`），且本地修改 `videotoolbox.c`（`kCVPixelBufferMetalCompatibilityKey`）的 2 行补丁未随开源构建说明公开。
-  - **触发提醒时机**：**2.6.0 第三梯队启动依赖升级维护回合时**升级 `dav1d` 至 1.4.x+ 并同步公开补丁。
+- 当前无活跃未核销技术债。
 
 ---
 
@@ -22,6 +19,8 @@
 ---
 
 ### 已核销记录（2026-12-15 · feat/2.6.0）
+
+- **ISSUE-040｜`Libavcodec` 内嵌 `dav1d` 升级至 `1.5.5` 与 `videotoolbox.c` 补丁公开对齐**：`SilkPlayer_LGPL_Build/build_dual_arch_with_dav1d.sh` 改为拉取并校验官方 `dav1d-1.5.5.tar.xz`（SHA-256: `ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e`），通过 Meson + Ninja 原生双架构编译 `libdav1d.a`（API `7.0.0`）并重新构建部署 `SilkPlayer/Packages/Libav*.xcframework`；同时将 `libavcodec/videotoolbox.c`（`kCVPixelBufferMetalCompatibilityKey`）2 行补丁公开至 `Documentation/patches/ffmpeg-8.1.4-videotoolbox-metal.patch`，同步更新 `Documentation/THIRD_PARTY.md`。
 
 - **ISSUE-039｜双窗口缩略图单例 `reset()` 串扰**：`PlayerCore` 引入 `thumbnailSessionID`，`SilkThumbnailEngine` 新增 `activeSessionPaths` 会话所有权追踪与 `shouldResetActivePath` / `reset(forSession:)`，停播仅清理当前独占文件且不再误伤另一活跃窗口。
 - **ISSUE-041（台标下载部分）｜IPTV 台标单次响应体大小上限**：`SilkLiveLogoCacheService` 默认远程抓取改用 `URLSession.bytes(for:)` 流式读取并设置 `defaultMaxRemoteResponseBytes = 5 MB` 硬上限（同步拦截 `expectedContentLength` 超限与流式字节超限）。
