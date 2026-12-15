@@ -42,17 +42,20 @@ public struct SilkStreamOpenOptions: Sendable, Equatable {
     public var referer: String?
     public var customHeaders: [String: String]
     public var isLiveHint: Bool
+    public var allowInsecureTLS: Bool
 
     public init(
         userAgent: String? = nil,
         referer: String? = nil,
         customHeaders: [String: String] = [:],
-        isLiveHint: Bool = false
+        isLiveHint: Bool = false,
+        allowInsecureTLS: Bool = false
     ) {
         self.userAgent = userAgent
         self.referer = referer
         self.customHeaders = customHeaders
         self.isLiveHint = isLiveHint
+        self.allowInsecureTLS = allowInsecureTLS
     }
 }
 
@@ -387,6 +390,11 @@ public final class SilkPlayerEngine: ObservableObject {
     }
 
     public init() {}
+    public static func debugNetworkOptions(
+        for url: URL,
+        options: SilkStreamOpenOptions,
+        isLive: Bool = false
+    ) -> [String: String] { [:] }
     public func open(url: URL, streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions()) -> Bool {
         if !url.isFileURL && !SilkProLicenseEngine.shared.isProActive {
             return false
@@ -1418,6 +1426,30 @@ public enum SilkLibrarySourceKind: String, Codable, Sendable, CaseIterable {
     case local
     case smb
     case nfs
+    case webdav
+    case jellyfin
+    case emby
+}
+
+public enum SilkMediaServerKind: String, Codable, Sendable, CaseIterable {
+    case jellyfin
+    case emby
+
+    public var displayName: String {
+        switch self {
+        case .jellyfin: return "Jellyfin"
+        case .emby: return "Emby"
+        }
+    }
+
+    public var sourceKind: SilkLibrarySourceKind {
+        switch self {
+        case .jellyfin: return .jellyfin
+        case .emby: return .emby
+        }
+    }
+
+    public var defaultPort: Int { 8096 }
 }
 
 public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
@@ -1428,6 +1460,14 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
     public var smbHost: String?
     public var smbShare: String?
     public var smbUsername: String?
+    public var webdavURL: String?
+    public var webdavUsername: String?
+    public var webdavAllowInsecureTLS: Bool?
+    public var mediaServerURL: String?
+    public var mediaServerUserId: String?
+    public var mediaServerUsername: String?
+    public var mediaServerAllowInsecureTLS: Bool?
+    public var mediaServerLibraryIds: [String]?
     public var bookmarkData: Data?
     public var autoScan: Bool
     public var includedRelativePaths: [String]
@@ -1443,6 +1483,14 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
         smbHost: String? = nil,
         smbShare: String? = nil,
         smbUsername: String? = nil,
+        webdavURL: String? = nil,
+        webdavUsername: String? = nil,
+        webdavAllowInsecureTLS: Bool? = nil,
+        mediaServerURL: String? = nil,
+        mediaServerUserId: String? = nil,
+        mediaServerUsername: String? = nil,
+        mediaServerAllowInsecureTLS: Bool? = nil,
+        mediaServerLibraryIds: [String]? = nil,
         bookmarkData: Data? = nil,
         autoScan: Bool = true,
         includedRelativePaths: [String] = [],
@@ -1457,6 +1505,14 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
         self.smbHost = smbHost
         self.smbShare = smbShare
         self.smbUsername = smbUsername
+        self.webdavURL = webdavURL
+        self.webdavUsername = webdavUsername
+        self.webdavAllowInsecureTLS = webdavAllowInsecureTLS
+        self.mediaServerURL = mediaServerURL
+        self.mediaServerUserId = mediaServerUserId
+        self.mediaServerUsername = mediaServerUsername
+        self.mediaServerAllowInsecureTLS = mediaServerAllowInsecureTLS
+        self.mediaServerLibraryIds = mediaServerLibraryIds
         self.bookmarkData = bookmarkData
         self.autoScan = autoScan
         self.includedRelativePaths = includedRelativePaths
@@ -1464,6 +1520,294 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
         self.lastScannedAt = lastScannedAt
         self.itemCount = itemCount
     }
+}
+
+public enum SilkWebDAVAuthMode: String, Codable, Sendable, Equatable {
+    case none
+    case basic
+    case digest
+}
+
+public struct SilkWebDAVConfig: Codable, Sendable, Equatable {
+    public var baseURL: URL
+    public var username: String
+    public var allowInsecureTLS: Bool
+
+    public init(baseURL: URL, username: String = "", allowInsecureTLS: Bool = false) {
+        self.baseURL = baseURL
+        self.username = username
+        self.allowInsecureTLS = allowInsecureTLS
+    }
+}
+
+public struct SilkWebDAVEntry: Sendable, Equatable, Identifiable {
+    public var id: String { url.absoluteString }
+    public let url: URL
+    public let path: String
+    public let name: String
+    public let isDirectory: Bool
+    public let contentLength: Int64?
+    public let contentType: String?
+    public let modifiedAt: Date?
+    public let etag: String?
+
+    public init(
+        url: URL,
+        path: String,
+        name: String,
+        isDirectory: Bool,
+        contentLength: Int64? = nil,
+        contentType: String? = nil,
+        modifiedAt: Date? = nil,
+        etag: String? = nil
+    ) {
+        self.url = url
+        self.path = path
+        self.name = name
+        self.isDirectory = isDirectory
+        self.contentLength = contentLength
+        self.contentType = contentType
+        self.modifiedAt = modifiedAt
+        self.etag = etag
+    }
+}
+
+public enum SilkWebDAVError: Error, LocalizedError, Sendable, Equatable {
+    case invalidURL(String)
+    case authenticationRequired
+    case unauthorized
+    case forbidden
+    case notFound
+    case httpError(statusCode: Int, message: String)
+    case invalidResponse
+    case xmlParseFailed(String)
+    case networkError(String)
+    case timeout
+}
+
+public final class SilkWebDAVClient: @unchecked Sendable {
+    public static let shared = SilkWebDAVClient()
+
+    public init(session: URLSession? = nil) {}
+
+    public static func saveCredential(url: String, username: String, password: String) {}
+    public static func loadCredential(url: String, username: String) -> String? { nil }
+    public static func deleteCredential(url: String, username: String) {}
+
+    public static func normalizeBaseURL(_ raw: String) -> URL? {
+        URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    public static func encodePathPreservingValidEscapes(_ rawPath: String) -> String { rawPath }
+    public static func resolveHref(_ rawHref: String, relativeTo requestURL: URL) -> URL? {
+        URL(string: rawHref, relativeTo: requestURL)?.absoluteURL
+    }
+    public static func decodedPath(for url: URL) -> String { url.path }
+    public static func buildBasicAuthorizationHeader(username: String, password: String) -> String { "" }
+    public static func buildDigestAuthorizationHeader(
+        challengeHeader: String,
+        method: String,
+        uriPath: String,
+        username: String,
+        password: String,
+        nc: String = "00000001",
+        cnonce: String? = nil
+    ) -> String? { nil }
+    public static func parsePropfindResponse(data: Data, requestURL: URL) throws -> [SilkWebDAVEntry] { [] }
+    public static func authorizationHeader(
+        for url: URL,
+        method: String = "GET",
+        username: String,
+        password: String,
+        wwwAuthenticateChallenge: String? = nil
+    ) -> String? { nil }
+
+    public func testConnection(
+        baseURL: URL,
+        username: String = "",
+        password: String = "",
+        allowInsecureTLS: Bool = false
+    ) async -> Result<Int, SilkWebDAVError> {
+        .failure(.unauthorized)
+    }
+
+    public func listDirectory(
+        at url: URL,
+        username: String = "",
+        password: String = "",
+        depth: String = "1",
+        allowInsecureTLS: Bool = false
+    ) async throws -> [SilkWebDAVEntry] {
+        []
+    }
+}
+
+public struct SilkMediaServerAuthSession: Codable, Sendable, Equatable {
+    public let serverKind: SilkMediaServerKind
+    public let serverURL: String
+    public let serverId: String
+    public let userId: String
+    public let username: String
+    public let accessToken: String
+
+    public init(
+        serverKind: SilkMediaServerKind,
+        serverURL: String,
+        serverId: String,
+        userId: String,
+        username: String,
+        accessToken: String
+    ) {
+        self.serverKind = serverKind
+        self.serverURL = serverURL
+        self.serverId = serverId
+        self.userId = userId
+        self.username = username
+        self.accessToken = accessToken
+    }
+}
+
+public struct SilkMediaServerView: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let collectionType: String?
+
+    public init(id: String, name: String, collectionType: String? = nil) {
+        self.id = id
+        self.name = name
+        self.collectionType = collectionType
+    }
+}
+
+public struct SilkMediaServerItem: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let originalTitle: String?
+    public let type: String
+    public let seriesName: String?
+    public let seriesId: String?
+    public let seasonNumber: Int?
+    public let episodeNumber: Int?
+    public let overview: String?
+    public let productionYear: Int?
+    public let communityRating: Double?
+    public let tmdbId: Int?
+    public let genres: [String]
+    public let countryCodes: [String]
+    public let credits: [SilkMediaCreditPerson]
+    public let durationSeconds: Double
+    public let fileSizeBytes: Int64
+    public let container: String?
+    public let fileName: String
+    public let mediaSourceId: String?
+    public let resolutionTag: String
+    public let videoCodecTag: String
+    public let audioSpecTag: String
+    public let isHDR: Bool
+    public let isDolbyVision: Bool
+    public let posterUrl: String?
+    public let backdropUrl: String?
+    public let clearLogoUrl: String?
+    public let directStreamUrl: String
+
+    public init(
+        id: String,
+        name: String,
+        originalTitle: String? = nil,
+        type: String,
+        seriesName: String? = nil,
+        seriesId: String? = nil,
+        seasonNumber: Int? = nil,
+        episodeNumber: Int? = nil,
+        overview: String? = nil,
+        productionYear: Int? = nil,
+        communityRating: Double? = nil,
+        tmdbId: Int? = nil,
+        genres: [String] = [],
+        countryCodes: [String] = [],
+        credits: [SilkMediaCreditPerson] = [],
+        durationSeconds: Double = 0,
+        fileSizeBytes: Int64 = 0,
+        container: String? = nil,
+        fileName: String,
+        mediaSourceId: String? = nil,
+        resolutionTag: String = "",
+        videoCodecTag: String = "",
+        audioSpecTag: String = "",
+        isHDR: Bool = false,
+        isDolbyVision: Bool = false,
+        posterUrl: String? = nil,
+        backdropUrl: String? = nil,
+        clearLogoUrl: String? = nil,
+        directStreamUrl: String
+    ) {
+        self.id = id
+        self.name = name
+        self.originalTitle = originalTitle
+        self.type = type
+        self.seriesName = seriesName
+        self.seriesId = seriesId
+        self.seasonNumber = seasonNumber
+        self.episodeNumber = episodeNumber
+        self.overview = overview
+        self.productionYear = productionYear
+        self.communityRating = communityRating
+        self.tmdbId = tmdbId
+        self.genres = genres
+        self.countryCodes = countryCodes
+        self.credits = credits
+        self.durationSeconds = durationSeconds
+        self.fileSizeBytes = fileSizeBytes
+        self.container = container
+        self.fileName = fileName
+        self.mediaSourceId = mediaSourceId
+        self.resolutionTag = resolutionTag
+        self.videoCodecTag = videoCodecTag
+        self.audioSpecTag = audioSpecTag
+        self.isHDR = isHDR
+        self.isDolbyVision = isDolbyVision
+        self.posterUrl = posterUrl
+        self.backdropUrl = backdropUrl
+        self.clearLogoUrl = clearLogoUrl
+        self.directStreamUrl = directStreamUrl
+    }
+}
+
+public enum SilkMediaServerError: Error, LocalizedError, Sendable, Equatable {
+    case invalidURL(String)
+    case unauthorized
+    case forbidden
+    case notFound
+    case httpError(statusCode: Int, message: String)
+    case decodingFailed(String)
+    case networkError(String)
+    case timeout
+}
+
+public final class SilkMediaServerClient: @unchecked Sendable {
+    public static let shared = SilkMediaServerClient()
+    public init(session: URLSession? = nil) {}
+
+    public static func saveToken(kind: SilkMediaServerKind, serverURL: String, userId: String, token: String) {}
+    public static func loadToken(kind: SilkMediaServerKind, serverURL: String, userId: String) -> String? { nil }
+    public static func deleteToken(kind: SilkMediaServerKind, serverURL: String, userId: String) {}
+    public static func normalizeServerURL(_ raw: String) -> URL? { URL(string: raw) }
+    public static func buildAuthorizationHeader(kind: SilkMediaServerKind, deviceId: String = "mock", token: String? = nil) -> String { "" }
+    public static func buildAuthHeaders(kind: SilkMediaServerKind, token: String? = nil, deviceId: String = "mock") -> [String: String] { [:] }
+    public static func buildDirectStreamURL(baseURL: URL, kind: SilkMediaServerKind, itemId: String, isAudio: Bool = false, mediaSourceId: String? = nil, container: String? = nil, token: String? = nil) -> URL? { nil }
+    public static func buildImageURL(baseURL: URL, itemId: String, imageType: String, tag: String?, maxWidth: Int = 720) -> String? { nil }
+    public static func decodeAuthResponse(data: Data, kind: SilkMediaServerKind, baseURL: URL) throws -> SilkMediaServerAuthSession {
+        throw SilkMediaServerError.unauthorized
+    }
+    public static func decodeViewsResponse(data: Data) throws -> [SilkMediaServerView] { [] }
+    public static func decodeItemsResponse(data: Data, kind: SilkMediaServerKind, baseURL: URL) throws -> (items: [SilkMediaServerItem], totalRecordCount: Int) { ([], 0) }
+
+    public func authenticate(kind: SilkMediaServerKind, baseURL: URL, username: String, password: String, allowInsecureTLS: Bool = false) async throws -> SilkMediaServerAuthSession {
+        throw SilkMediaServerError.unauthorized
+    }
+    public func fetchLibraryViews(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerView] { [] }
+    public func fetchLibraryItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, parentId: String? = nil, startIndex: Int = 0, limit: Int = 200, allowInsecureTLS: Bool = false) async throws -> (items: [SilkMediaServerItem], totalRecordCount: Int) { ([], 0) }
+    public func fetchAllLibraryItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, libraryIds: [String]? = nil, pageSize: Int = 250, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerItem] { [] }
 }
 
 public enum SilkLibraryMediaKind: String, Codable, Sendable, CaseIterable {
@@ -1931,11 +2275,20 @@ public final class SilkMediaLibraryEngine: ObservableObject {
         return false
     }
 
+    public var webDAVSessionOverride: URLSession? = nil
+    public var mediaServerSessionOverride: URLSession? = nil
     public init(databaseURL: URL? = nil, usePersistentBookmarkStorage: Bool = true) {}
+    public func isMediaServerSource(id sourceId: String) -> Bool { false }
     public func loadFromDatabase() async {}
     @discardableResult
     public func addLocalSource(url: URL, displayName: String? = nil, autoScan: Bool = true, includedRelativePaths: [String] = [], excludedRelativePaths: [String] = [], scanImmediately: Bool = true) async -> SilkLibrarySource? { nil }
     public func addSMBSource(host: String, share: String, shareProtocol: SilkNetworkShareProtocol = .smb, username: String = "", password: String = "", isGuest: Bool = false, displayName: String? = nil, autoScan: Bool = true, includedRelativePaths: [String] = [], excludedRelativePaths: [String] = [], scanImmediately: Bool = true) async -> Result<SilkLibrarySource, Error> {
+        .failure(NSError(domain: "SilkCoreKitMock", code: 0))
+    }
+    public func addWebDAVSource(url rawURL: String, username: String = "", password: String = "", allowInsecureTLS: Bool = false, displayName: String? = nil, autoScan: Bool = true, includedRelativePaths: [String] = [], excludedRelativePaths: [String] = [], scanImmediately: Bool = true) async -> Result<SilkLibrarySource, Error> {
+        .failure(NSError(domain: "SilkCoreKitMock", code: 0))
+    }
+    public func addMediaServerSource(kind: SilkMediaServerKind, url rawURL: String, username: String, password: String = "", allowInsecureTLS: Bool = false, selectedLibraryIds: [String]? = nil, displayName: String? = nil, autoScan: Bool = true, scanImmediately: Bool = true) async -> Result<SilkLibrarySource, Error> {
         .failure(NSError(domain: "SilkCoreKitMock", code: 0))
     }
     public func updateSourceFolderFilters(id: String, includedRelativePaths: [String], excludedRelativePaths: [String], rescan: Bool = true) async {}
@@ -1962,6 +2315,7 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     public func deleteMediaItemFile(path: String) async -> Result<Void, Error> { .success(()) }
     public func deleteSeriesFiles(paths: [String]) async -> Result<Int, Error> { .success(0) }
     public func resolvePlayableURL(for path: String) async -> URL? { URL(fileURLWithPath: path) }
+    public func resolveStreamOptions(for pathOrURL: String) async -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
     public func updateRecordMetadata(
         path rawPath: String,
         genres: [String],

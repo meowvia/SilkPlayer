@@ -768,7 +768,12 @@ public struct AppShellView: View {
         }
     }
 
-    private func startPlayback(path: String, startTime: Double = 0.0, autoPlay: Bool? = nil) {
+    private func startPlayback(
+        path: String,
+        startTime: Double = 0.0,
+        autoPlay: Bool? = nil,
+        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions()
+    ) {
         if !isPlaying,
            let w = player.hostWindow,
            !w.styleMask.contains(.fullScreen) {
@@ -789,7 +794,7 @@ public struct AppShellView: View {
                 navigationModel.state = .playing(url: url)
             }
         }
-        player.loadMediaWithCrossfade(path: path, startTime: startTime, autoPlay: autoPlay)
+        player.loadMediaWithCrossfade(path: path, startTime: startTime, autoPlay: autoPlay, streamOptions: streamOptions)
         if cat == .audio && !isSecondaryWindow {
             SilkMusicPlayerHost.persistSnapshot(
                 player: player,
@@ -975,7 +980,7 @@ public struct AppShellView: View {
                 return
             }
 
-            let effectivePath = resolvedURL.path
+            let effectivePath = resolvedURL.isFileURL ? resolvedURL.path : resolvedURL.absoluteString
             let playlistItems = Self.remappedPlaylistItems(
                 from: orderedQueue,
                 originalTargetPath: effectiveTarget.path,
@@ -998,7 +1003,14 @@ public struct AppShellView: View {
             } else {
                 resumeTime = AppSettings.shared.getSavedPosition(for: effectivePath)
             }
-            startPlayback(path: effectivePath, startTime: resumeTime, autoPlay: true)
+            let streamOptions: SilkStreamOpenOptions
+            if resolvedURL.isFileURL {
+                streamOptions = SilkStreamOpenOptions()
+            } else {
+                streamOptions = await SilkMediaLibraryEngine.shared.resolveStreamOptions(for: effectivePath)
+            }
+            guard !Task.isCancelled, requestGen == playRequestGeneration else { return }
+            startPlayback(path: effectivePath, startTime: resumeTime, autoPlay: true, streamOptions: streamOptions)
         }
     }
 
@@ -1048,7 +1060,14 @@ public struct AppShellView: View {
     private func playPlaylistItem(_ item: PlaylistItem, forceStartFromBeginning: Bool = false) {
         playlistManager.selectItem(item)
         let resumeTime = forceStartFromBeginning ? 0.0 : AppSettings.shared.getSavedPosition(for: item.path)
-        startPlayback(path: item.path, startTime: resumeTime, autoPlay: true)
+        if item.path.contains("://") {
+            Task { @MainActor in
+                let streamOptions = await SilkMediaLibraryEngine.shared.resolveStreamOptions(for: item.path)
+                startPlayback(path: item.path, startTime: resumeTime, autoPlay: true, streamOptions: streamOptions)
+            }
+        } else {
+            startPlayback(path: item.path, startTime: resumeTime, autoPlay: true)
+        }
     }
 
     private func playNext() {
