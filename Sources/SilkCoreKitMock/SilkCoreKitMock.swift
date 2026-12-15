@@ -4418,9 +4418,12 @@ public enum SilkDynamicVisionPackager: Sendable {
         isHDR10: Bool,
         isHLG: Bool,
         isDoviProfile84: Bool,
-        isHDR10Plus: Bool
+        isHDR10Plus: Bool,
+        videoWidth: Int = 0,
+        videoHeight: Int = 0
     ) -> SilkDynamicVisionMode {
         guard isPassthroughEnabled, isHEVC else { return .none }
+        if videoWidth > 4096 || videoHeight > 2304 { return .none }
         if dolbyVisionProfile == 5 { return .dolbyVisionP5 }
         if dolbyVisionProfile == 8 {
             if isDoviProfile84 || doviCompatId == 4 || isHLG { return .dolbyVisionP84 }
@@ -4490,6 +4493,11 @@ public enum SilkDynamicVisionPackager: Sendable {
         var normalized = extradata
         normalized[normalized.startIndex + 21] = (normalized[normalized.startIndex + 21] & 0xFC) | 0x03
         return (normalized, nalLengthSize)
+    }
+
+    public static func hasParameterSetsInHVCC(_ hvcC: Data) -> Bool {
+        guard hvcC.count > 23, hvcC[hvcC.startIndex] == 1 else { return false }
+        return hvcC[hvcC.startIndex + 22] > 0
     }
 
     public static func splitAnnexBNALUnits(_ data: Data) -> [Data]? {

@@ -599,4 +599,30 @@ final class DolbyVisionRoutingTests: XCTestCase {
         XCTAssertTrue(formatted.contains("Dolby Vision P7 -> P8.1"))
         XCTAssertTrue(formatted.contains("AVSampleBufferDisplayLayer (DV P7 -> P8.1)"))
     }
+
+    // 17. 8K 分辨率直通拦截与空 23 字节 hvcC 参数集校验
+    func test8KPassthroughCeilingAndEmptyHVCCParameterSetGuard() {
+        let p5At4K = SilkDynamicVisionPackager.resolvePassthroughMode(
+            isPassthroughEnabled: true, isHEVC: true, dolbyVisionProfile: 5,
+            doviCompatId: 0, isHDR10: false, isHLG: false, isDoviProfile84: false, isHDR10Plus: false,
+            videoWidth: 3840, videoHeight: 2160
+        )
+        XCTAssertEqual(p5At4K, .dolbyVisionP5)
+
+        let p5At8K = SilkDynamicVisionPackager.resolvePassthroughMode(
+            isPassthroughEnabled: true, isHEVC: true, dolbyVisionProfile: 5,
+            doviCompatId: 0, isHDR10: false, isHLG: false, isDoviProfile84: false, isHDR10Plus: false,
+            videoWidth: 7680, videoHeight: 4320
+        )
+        XCTAssertEqual(p5At8K, .none, "8K 流必须直接走 Metal VideoToolbox 避免 AVSampleBufferDisplayLayer 起播卡顿回退")
+
+        var emptyHVCC = Data(repeating: 0, count: 23)
+        emptyHVCC[0] = 1
+        XCTAssertFalse(SilkDynamicVisionPackager.hasParameterSetsInHVCC(emptyHVCC))
+
+        var populatedHVCC = Data(repeating: 0, count: 28)
+        populatedHVCC[0] = 1
+        populatedHVCC[22] = 3
+        XCTAssertTrue(SilkDynamicVisionPackager.hasParameterSetsInHVCC(populatedHVCC))
+    }
 }
