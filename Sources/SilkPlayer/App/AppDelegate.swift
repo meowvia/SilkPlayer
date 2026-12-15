@@ -5,6 +5,7 @@ import SilkCoreKit
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     public static var pendingFiles: [String] = []
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     public override init() {
         super.init()
@@ -78,6 +79,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             UpdateService.shared.performColdStartCheckIfNeeded()
         }
+
+        installMemoryPressureObserverIfNeeded()
+    }
+
+    private func installMemoryPressureObserverIfNeeded() {
+        guard memoryPressureSource == nil, !PlayerWindowManager.isRunningTests else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated {
+                SilkLiveLogoCacheService.shared.clearMemoryCache()
+                URLCache.shared.removeAllCachedResponses()
+                Task { @MainActor in
+                    await SilkMediaLibraryEngine.shared.trimInMemoryCaches()
+                }
+                if PlayerWindowManager.shared.sessions.isEmpty {
+                    PlayerCore.trimMemoryFootprint()
+                }
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
@@ -101,6 +123,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if SilkStatusBarManager.shared.isBackgroundPlaybackActive {
             return false
         }
+        if AppSettings.shared.keepInDockOnClose {
+            return false
+        }
         return true
     }
 
@@ -109,7 +134,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             SilkStatusBarManager.shared.exitBackgroundMode()
             return true
         }
-        if !flag {
+        if !flag || PlayerWindowManager.shared.sessions.isEmpty {
             PlayerWindowManager.shared.openNewWindow()
             return true
         }

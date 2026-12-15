@@ -2191,9 +2191,19 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         }
         SilkPlayerApp.purgeSavedWindowFrameAutosave()
         if let core = player as? PlayerCore {
-            core.stop(resetUI: false, preserveAudioMode: true)
+            if let path = core.currentFilePath, core.currentTime > 0 {
+                AppSettings.shared.savePosition(for: path, position: core.currentTime, duration: core.duration)
+            }
+            core.stop(resetUI: true, preserveAudioMode: false)
         } else {
             player?.stop()
+        }
+        if AppSettings.shared.keepInDockOnClose {
+            PlayerWindowManager.shared.sessions.first(where: { $0.window === (notification.object as? NSWindow) })?.playlist?.saveToStorage()
+            URLCache.shared.removeAllCachedResponses()
+            DispatchQueue.global(qos: .utility).async {
+                PlayerCore.trimMemoryFootprint()
+            }
         }
     }
 }

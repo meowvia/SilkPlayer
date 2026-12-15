@@ -7555,6 +7555,88 @@
         }
       }
     },
+    "silk.app.ui.keep_in_dock_on_close": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Schließen des Fensters im Dock behalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep in Dock When Window Closes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener en el Dock al cerrar la ventana"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver dans le Dock à la fermeture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭窗口时保留在程序坞（Dock）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉視窗時保留在 Dock"
+          }
+        }
+      }
+    },
+    "silk.app.ui.keep_in_dock_on_close_desc": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Schließen werden Wiedergaberessourcen freigegeben und die Mediathek bleibt im Dock bereit; Befehl-Q beendet vollständig."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing the window releases playback resources and keeps the library ready in the Dock; Command-Q still quits completely."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar la ventana libera el motor de reproducción y mantiene la biblioteca lista en el Dock; Comando-Q sale por completo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer la fenêtre libère le moteur de lecture et garde la médiathèque prête dans le Dock ; Commande-Q quitte complètement."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭窗口后仅收起并释放播放内核，保留媒体库索引以便快速唤醒；Command-Q 仍彻底退出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉視窗後僅收起並釋放播放核心，保留媒體庫索引以便快速喚醒；Command-Q 仍徹底結束。"
+          }
+        }
+      }
+    },
     "silk.app.ui.keep_window_on_top": {
       "extractionState": "manual",
       "localizations": {

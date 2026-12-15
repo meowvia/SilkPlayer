@@ -282,6 +282,12 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
             PlayerWindowManager.shared.applyAlwaysOnTop(keepWindowOnTop)
         }
     }
+    /// Proposal 061: When enabled, closing the last window hides/destroys playback resources while keeping the app in Dock for instant reopen; Command-Q still quits completely.
+    public var keepInDockOnClose: Bool {
+        didSet {
+            UserDefaults.standard.set(keepInDockOnClose, forKey: "keepInDockOnClose")
+        }
+    }
     public var autoResizeWindow: Bool {
         didSet {
             UserDefaults.standard.set(autoResizeWindow, forKey: "autoResizeWindow")
@@ -593,6 +599,7 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         self.appLanguage = Self.resolveEffectiveLanguage(userDefaults: .standard)
         self.anonymousUsageAnalyticsEnabled = UserDefaults.standard.object(forKey: "anonymousUsageAnalyticsEnabled") as? Bool ?? true
         self.keepWindowOnTop = UserDefaults.standard.bool(forKey: "keepWindowOnTop")
+        self.keepInDockOnClose = UserDefaults.standard.bool(forKey: "keepInDockOnClose")
         self.autoResizeWindow = UserDefaults.standard.object(forKey: "autoResizeWindow") as? Bool ?? true
         self.showLocalTimeInFullscreen = UserDefaults.standard.object(forKey: "showLocalTimeInFullscreen") as? Bool ?? true
         let rawDoubleClick = UserDefaults.standard.string(forKey: "doubleClickAction") ?? DoubleClickAction.toggleFullscreen.rawValue

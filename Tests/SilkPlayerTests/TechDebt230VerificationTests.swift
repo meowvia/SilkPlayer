@@ -132,4 +132,25 @@ final class TechDebt230VerificationTests: XCTestCase {
 
         player.isSubtitlePopoverVisible = false
     }
+
+    @MainActor
+    func testKeepInDockOnCloseLifecycleBehavior() {
+        let defaults = UserDefaults.standard
+        let original = defaults.object(forKey: "keepInDockOnClose")
+        defer {
+            if let original {
+                defaults.set(original, forKey: "keepInDockOnClose")
+            } else {
+                defaults.removeObject(forKey: "keepInDockOnClose")
+            }
+            AppSettings.shared.keepInDockOnClose = defaults.bool(forKey: "keepInDockOnClose")
+        }
+
+        let delegate = AppDelegate()
+        AppSettings.shared.keepInDockOnClose = false
+        XCTAssertTrue(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+
+        AppSettings.shared.keepInDockOnClose = true
+        XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+    }
 }

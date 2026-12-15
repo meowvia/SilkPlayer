@@ -6,20 +6,10 @@
 
 ### 活跃技术债与触发提醒清单
 
-- **ISSUE-039｜双窗口播放时缩略图单例 `reset()` 串扰**（中低优先级）
-  - **位置**：`PlayerCore.swift` (`stop()` 调用 `SilkThumbnailEngine.shared.reset()`)
-  - **现状**：多窗口同时打开视频时，任一窗口停止会重置全局缩略图引擎，导致另一窗口进度条悬停预览失效。
-  - **触发提醒时机**：**2.5.1 / 2.6.0 涉及播放器窗口或 Batch C 文件拆分时**提醒改为按播放会话/路径隔离。
-
 - **ISSUE-040｜`Libavcodec` 内嵌 `dav1d 1.1.0` 升级与 `videotoolbox.c` 补丁公开对齐**（合规与安全债）
   - **位置**：`SilkPlayer_LGPL_Build`、`SilkPlayer/Packages/Libavcodec.xcframework`、`THIRD_PARTY.md`
   - **现状**：实测内嵌 `dav1d` 为 `1.1.0-0-g9593e62`（文档写 `1.2.1`），且本地修改 `videotoolbox.c`（`kCVPixelBufferMetalCompatibilityKey`）的 2 行补丁未随开源构建说明公开。
-  - **触发提醒时机**：**专门启动 `SilkPlayer_LGPL_Build` 依赖升级维护回合（或 2.6.0 规划前）**提醒用户升级 `dav1d` 至 1.4.x+ 并同步公开补丁。
-
-- **ISSUE-041｜IPTV 台标单次下载响应体大小上限**（低优先级，订阅拉取 20 MB 上限已修复）
-  - **位置**：`SilkLiveLogoCacheService.swift`（`SilkLiveLibraryService.swift` 已完成）
-  - **现状**：订阅拉取 `loadPlaylistData` 已改为流式读取并限制 20 MB 上限；台标磁盘缓存已有 20 MB LRU 上限，单次 HTTP 响应体流式上限仍待按需补充。
-  - **触发提醒时机**：**后续直播模块迭代或 2.5.1 稳定性加固时**顺手补充。
+  - **触发提醒时机**：**2.6.0 第三梯队启动依赖升级维护回合时**升级 `dav1d` 至 1.4.x+ 并同步公开补丁。
 
 ---
 
@@ -30,6 +20,11 @@
 - **离线防破解水位（`CREEM1.` 凭据 / UI 层 `isProActive` 门控）与 `tmdb.js` 无 Key 代理**：当前阶段投入产出比低，暂不重构。
 
 ---
+
+### 已核销记录（2026-12-15 · feat/2.6.0）
+
+- **ISSUE-039｜双窗口缩略图单例 `reset()` 串扰**：`PlayerCore` 引入 `thumbnailSessionID`，`SilkThumbnailEngine` 新增 `activeSessionPaths` 会话所有权追踪与 `shouldResetActivePath` / `reset(forSession:)`，停播仅清理当前独占文件且不再误伤另一活跃窗口。
+- **ISSUE-041（台标下载部分）｜IPTV 台标单次响应体大小上限**：`SilkLiveLogoCacheService` 默认远程抓取改用 `URLSession.bytes(for:)` 流式读取并设置 `defaultMaxRemoteResponseBytes = 5 MB` 硬上限（同步拦截 `expectedContentLength` 超限与流式字节超限）。
 
 ### 已核销记录（2026-12-13）
 

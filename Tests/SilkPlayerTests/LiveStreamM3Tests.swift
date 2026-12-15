@@ -102,6 +102,7 @@ final class LiveStreamM3Tests: XCTestCase {
         XCTAssertEqual(SilkLiveLogoCacheService.defaultMaxPixelSize, 128)
         XCTAssertEqual(SilkLiveLogoCacheService.defaultDiskTTLSeconds, 30 * 86_400)
         XCTAssertEqual(SilkLiveLogoCacheService.defaultNegativeCacheTTLSeconds, 24 * 3600)
+        XCTAssertEqual(SilkLiveLogoCacheService.defaultMaxRemoteResponseBytes, 5 * 1024 * 1024)
 
         guard !isCIMockEnvironment else { return }
 
@@ -285,6 +286,25 @@ final class LiveStreamM3Tests: XCTestCase {
         XCTAssertNil(blockedLogo)
         XCTAssertTrue(service.isNegativelyCached(urlString: removedURL.absoluteString))
         XCTAssertEqual(tracker.count(for: removedURL.absoluteString), 0, "removed.png URL must be rejected before network fetch")
+
+        // Step G: Verify ISSUE-041 remote logo response byte cap rejects oversized payloads
+        let oversizedDir = tempDir.appendingPathComponent("oversized_cache", isDirectory: true)
+        let cappedService = SilkLiveLogoCacheService(
+            cacheDirectory: oversizedDir,
+            customLogosDirectory: customDir,
+            maxDiskBytes: 1024 * 1024,
+            maxPixelSize: 128,
+            diskTTLSeconds: 30 * 86_400,
+            negativeCacheTTLSeconds: 24 * 3600,
+            maxRemoteResponseBytes: 1024
+        ) { _ in
+            (png512A, 200)
+        }
+        let oversizedURL = URL(string: "https://logos.example.invalid/oversized.png")!
+        XCTAssertGreaterThan(png512A.count, 1024)
+        let oversizedResult = await cappedService.loadRemoteLogo(url: oversizedURL)
+        XCTAssertNil(oversizedResult)
+        XCTAssertTrue(cappedService.isNegativelyCached(urlString: oversizedURL.absoluteString))
     }
 
     // MARK: - 3. Live View Group Pin/Hide, Filtering, Card Sizing & Hidden Reset

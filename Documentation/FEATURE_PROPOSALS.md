@@ -252,7 +252,7 @@
 
 ---
 
-## 提案 059: 媒体库影片与剧集「地区」单标签下拉筛选 [待排期 / 2.6.0 规划]
+## ~~提案 059: 媒体库影片与剧集「地区」单标签下拉筛选~~ [已在 2.6.0 落地销项]
 
 > 建档日期：2026-12-13 | 排期状态：小功能优化，已定稿交互与归类方案，顺延至 `2.6.0` 实施（`2.5.0` 已本地定稿） | 关联模块：`SilkCoreKit/Pro`（`SilkProModels.swift`、`SilkMediaLibraryEngine.swift`、`SilkMetadataScraperService.swift`、`SilkProLibraryView.swift`）
 
@@ -290,7 +290,7 @@
 
 ---
 
-## 提案 061: 点击关闭按钮留存 Dock 与分层缓存快速唤醒开关 [2.6.0 候选 / 方案已拟定]
+## ~~提案 061: 点击关闭按钮留存 Dock 与分层缓存快速唤醒开关~~ [已在 2.6.0 落地销项]
 
 > 建档日期：2026-12-14 | 排期状态：方案已拟定，待后续版本执行修改（不阻塞 `2.5.0` 发版）| 关联模块：`SilkPlayer`（`AppDelegate.swift`、`PlayerWindowManager.swift`、`AppShellView.swift`、`AppSettings.swift`、`SilkSettingsView.swift`、`PlayerCore.swift`、`PlaylistManager.swift`、`L10n.swift`）、`SilkCoreKit`（播放内核释放与媒体库/封面缓存上限管理）
 

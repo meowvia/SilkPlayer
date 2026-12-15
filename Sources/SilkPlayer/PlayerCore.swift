@@ -32,6 +32,7 @@ import SilkCoreKit
 public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, SilkPlayerLayerDelegate {
     // MARK: - Singleton & Key Bindings
     public static let shared = PlayerCore()
+    public let thumbnailSessionID = UUID()
 
     // MARK: - Decoupled Time Clock
     public let clock = PlayerClock()
@@ -979,7 +980,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             renderContainer?.clearTailFrameImmediately()
         }
         if !isRemoteStream && !isLikelyLive {
-            SilkThumbnailEngine.shared.prepare(for: path)
+            SilkThumbnailEngine.shared.prepare(for: path, sessionID: thumbnailSessionID)
         }
 
         let rawLastComponent = resolvedURL.deletingPathExtension().lastPathComponent
@@ -1189,7 +1190,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         resetLiveElapsedClock()
         // Purge subtitle bitmap and thumbnail engine cache before closing engine so close() trims all freed memory together.
         SubtitleImageCache.shared.clear()
-        SilkThumbnailEngine.shared.reset()
+        SilkThumbnailEngine.shared.reset(forSession: thumbnailSessionID)
 
         let hadLayer = (playerLayer != nil)
         if let layer = playerLayer {

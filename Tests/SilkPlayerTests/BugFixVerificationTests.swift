@@ -150,4 +150,71 @@ final class BugFixVerificationTests: XCTestCase {
         model.clearLiveBitmapCues(at: 11.0, streamIndex: 5)
         XCTAssertEqual(track5.cues[0].endTime, 11.0, accuracy: 0.001)
     }
+
+    @MainActor
+    func testThumbnailEngineSessionResetIsolation() {
+        let sessionA = UUID()
+        let sessionB = UUID()
+
+        // 1. Verify session ownership isolation logic across both Mock and binary tracks
+        var sessions: [UUID: String] = [
+            sessionA: "/tmp/movieA.mp4",
+            sessionB: "/tmp/movieB.mp4"
+        ]
+        // When sessionA is currently previewing movieA, stopping sessionB must NOT reset movieA.
+        XCTAssertFalse(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionB,
+                currentFilePath: "/tmp/movieA.mp4"
+            )
+        )
+        XCTAssertEqual(sessions.count, 1)
+
+        // When both sessions opened the same file, stopping sessionB must NOT reset it while sessionA remains.
+        sessions[sessionB] = "/tmp/movieA.mp4"
+        XCTAssertFalse(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionB,
+                currentFilePath: "/tmp/movieA.mp4"
+            )
+        )
+
+        // When sessionB owned the active movieB preview, stopping sessionB resets movieB cleanly.
+        sessions[sessionB] = "/tmp/movieB.mp4"
+        XCTAssertTrue(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionB,
+                currentFilePath: "/tmp/movieB.mp4"
+            )
+        )
+
+        // Stopping the final active session resets everything.
+        XCTAssertTrue(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionA,
+                currentFilePath: "/tmp/movieA.mp4"
+            )
+        )
+        XCTAssertTrue(sessions.isEmpty)
+
+        // 2. Verify instance API end-to-end when running under Mock or authorized bundle ID
+        let bundleID = Bundle.main.bundleIdentifier
+        if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+            || bundleID == nil
+            || bundleID == "com.silkplayer.SilkPlayer"
+            || bundleID == "org.silkplayer.SilkPlayer" {
+            let engine = SilkThumbnailEngine()
+            engine.prepare(for: "/tmp/movieA.mp4", sessionID: sessionA)
+            engine.prepare(for: "/tmp/movieB.mp4", sessionID: sessionB)
+            engine.prepare(for: "/tmp/movieA.mp4", sessionID: sessionA)
+            engine.reset(forSession: sessionB)
+            XCTAssertEqual(engine.currentFilePath, "/tmp/movieA.mp4")
+            engine.reset(forSession: sessionA)
+            XCTAssertNil(engine.currentFilePath)
+        }
+    }
 }

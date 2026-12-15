@@ -406,6 +406,14 @@ public struct SilkSettingsView: View {
 
                     cardRowDivider
 
+                    settingsToggleRow(
+                        title: L10n.localized("silk.app.ui.keep_in_dock_on_close", defaultValue: "Keep in Dock When Window Closes"),
+                        subtitle: L10n.localized("silk.app.ui.keep_in_dock_on_close_desc", defaultValue: "Closing the window releases playback resources and keeps the library ready in the Dock; Command-Q still quits completely."),
+                        isOn: $settings.keepInDockOnClose
+                    )
+
+                    cardRowDivider
+
                     // Screenshots Directory
                     HStack {
                         Text(L10n.localized("silk.app.ui.screenshots_directory", defaultValue: "Screenshots Directory"))

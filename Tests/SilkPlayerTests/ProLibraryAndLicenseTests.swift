@@ -1546,4 +1546,58 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         }
         XCTAssertEqual(engine.items.count, 1)
     }
+
+    func testRegionFilterMatchingAndNFOCountryParsing() async throws {
+        // 1. Verify 7-bucket region classification and co-production matching (both Mock and real binary)
+        XCTAssertEqual(SilkMediaRegionFilter.allCases.count, 7)
+        XCTAssertTrue(SilkMediaRegionFilter.all.matches(countryCodes: []))
+        XCTAssertTrue(SilkMediaRegionFilter.mainlandChina.matches(countryCodes: ["CN", "HK"]))
+        XCTAssertTrue(SilkMediaRegionFilter.hongKong.matches(countryCodes: ["CN", "HK"]))
+        XCTAssertFalse(SilkMediaRegionFilter.taiwan.matches(countryCodes: ["CN", "HK"]))
+        XCTAssertTrue(SilkMediaRegionFilter.taiwan.matches(countryCodes: ["TW"]))
+        XCTAssertTrue(SilkMediaRegionFilter.japanKorea.matches(countryCodes: ["JP"]))
+        XCTAssertTrue(SilkMediaRegionFilter.japanKorea.matches(countryCodes: ["KR"]))
+        XCTAssertTrue(SilkMediaRegionFilter.europeAmerica.matches(countryCodes: ["US"]))
+        XCTAssertTrue(SilkMediaRegionFilter.europeAmerica.matches(countryCodes: ["GB", "FR", "DE"]))
+        XCTAssertTrue(SilkMediaRegionFilter.other.matches(countryCodes: []))
+        XCTAssertTrue(SilkMediaRegionFilter.other.matches(countryCodes: ["IN"]))
+        XCTAssertFalse(SilkMediaRegionFilter.other.matches(countryCodes: ["JP"]))
+
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+
+        // 2. Verify NFO <country> parsing and SQLite persistence on real SilkCoreKit
+        let nfoContent = """
+        <movie>
+          <title>Sample Co-Production</title>
+          <country>中国大陆 / 香港</country>
+          <country>Japan</country>
+        </movie>
+        """
+        let parsedNFO = SilkNFOParser.parse(content: nfoContent)
+        XCTAssertEqual(parsedNFO.countryCodes, ["CN", "HK", "JP"])
+
+        let root = try makeTempDir()
+        let dbURL = root.appendingPathComponent("region_library.sqlite")
+        let mediaRoot = root.appendingPathComponent("RegionMedia", isDirectory: true)
+        try FileManager.default.createDirectory(at: mediaRoot, withIntermediateDirectories: true)
+
+        let movieURL = mediaRoot.appendingPathComponent("Sample.Movie.2026.mkv")
+        let nfoURL = mediaRoot.appendingPathComponent("Sample.Movie.2026.nfo")
+        try Data("video".utf8).write(to: movieURL)
+        try Data(nfoContent.utf8).write(to: nfoURL)
+
+        let engine = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
+        _ = await engine.addLocalSource(url: mediaRoot, displayName: "RegionTest", scanImmediately: true)
+        let deadline = Date().addingTimeInterval(3.0)
+        while engine.items.isEmpty && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(engine.items.count, 1)
+        XCTAssertEqual(engine.items.first?.countryCodes, ["CN", "HK", "JP"])
+
+        // Reload from fresh SQLite engine instance to verify persisted column round-trip
+        let reloaded = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
+        await reloaded.reloadItems()
+        XCTAssertEqual(reloaded.items.first?.countryCodes, ["CN", "HK", "JP"])
+    }
 }

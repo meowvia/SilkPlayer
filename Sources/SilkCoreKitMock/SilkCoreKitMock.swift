@@ -1200,13 +1200,58 @@ public final class SilkThumbnailEngine: ObservableObject {
         return nil
     }
 
+    public private(set) var currentFilePath: String? = nil
+    private var activeSessionPaths: [UUID: String] = [:]
+
     public init() {}
-    public func prepare(for filePath: String?) {}
+    public func prepare(for filePath: String?, sessionID: UUID? = nil) {
+        guard let raw = filePath, !raw.isEmpty else {
+            if let sessionID {
+                reset(forSession: sessionID)
+            } else {
+                reset()
+            }
+            return
+        }
+        if let sessionID {
+            activeSessionPaths[sessionID] = raw
+        }
+        currentFilePath = raw
+    }
     public func prewarmIfNeeded(for filePath: String?) {}
     public func setScrubbing(_ active: Bool, videoWidth: Int = 0) {}
     public func requestThumbnail(for filePath: String?, at time: Double) {}
     public func clearCurrent() {}
-    public func reset() {}
+    public func reset() {
+        activeSessionPaths.removeAll()
+        currentFilePath = nil
+    }
+    nonisolated public static func shouldResetActivePath(
+        activeSessionPaths: inout [UUID: String],
+        stoppingSessionID: UUID,
+        currentFilePath: String?
+    ) -> Bool {
+        let stoppedPath = activeSessionPaths.removeValue(forKey: stoppingSessionID)
+        if activeSessionPaths.isEmpty {
+            return true
+        }
+        if let active = currentFilePath, activeSessionPaths.values.contains(active) {
+            return false
+        }
+        if let stoppedPath, currentFilePath == stoppedPath {
+            return true
+        }
+        return false
+    }
+    public func reset(forSession sessionID: UUID) {
+        if Self.shouldResetActivePath(
+            activeSessionPaths: &activeSessionPaths,
+            stoppingSessionID: sessionID,
+            currentFilePath: currentFilePath
+        ) {
+            currentFilePath = nil
+        }
+    }
     public func captureScreenshot(for filePath: String?, at time: Double) async -> NSImage? { nil }
     public func captureScreenshotCGImage(for filePath: String?, at time: Double) async -> CGImage? { nil }
     public func captureScreenshotSync(for filePath: String?, at time: Double) -> NSImage? { nil }
@@ -1484,6 +1529,71 @@ public struct SilkMediaCreditPerson: Identifiable, Codable, Sendable, Equatable,
     }
 }
 
+public enum SilkMediaRegionFilter: String, Codable, Sendable, CaseIterable, Identifiable {
+    case all
+    case mainlandChina
+    case hongKong
+    case taiwan
+    case japanKorea
+    case europeAmerica
+    case other
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .all: return "All Regions"
+        case .mainlandChina: return "Mainland China"
+        case .hongKong: return "Hong Kong"
+        case .taiwan: return "Taiwan"
+        case .japanKorea: return "Japan & Korea"
+        case .europeAmerica: return "Europe & Americas"
+        case .other: return "Other"
+        }
+    }
+
+    private static let europeAmericaCodes: Set<String> = [
+        "US", "CA", "GB", "UK", "FR", "DE", "IT", "ES", "AU", "NZ",
+        "IE", "NL", "BE", "CH", "AT", "SE", "NO", "DK", "FI", "PT",
+        "PL", "CZ", "HU", "GR", "RU", "UA", "MX", "BR", "AR", "SU"
+    ]
+
+    private static let namedBucketCodes: Set<String> = {
+        var s: Set<String> = ["CN", "HK", "TW", "JP", "KR"]
+        s.formUnion(europeAmericaCodes)
+        return s
+    }()
+
+    public static func normalizeCountryCodes(_ rawValues: [String]) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for raw in rawValues {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let upper = trimmed.uppercased()
+            let normalized = (upper == "UK") ? "GB" : upper
+            if seen.insert(normalized).inserted {
+                result.append(normalized)
+            }
+        }
+        return result
+    }
+
+    public func matches(countryCodes: [String]) -> Bool {
+        if self == .all { return true }
+        let codes = Set(Self.normalizeCountryCodes(countryCodes))
+        switch self {
+        case .all: return true
+        case .mainlandChina: return codes.contains("CN")
+        case .hongKong: return codes.contains("HK")
+        case .taiwan: return codes.contains("TW")
+        case .japanKorea: return codes.contains("JP") || codes.contains("KR")
+        case .europeAmerica: return !codes.isDisjoint(with: Self.europeAmericaCodes)
+        case .other: return codes.isEmpty || codes.contains { !Self.namedBucketCodes.contains($0) }
+        }
+    }
+}
+
 public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable {
     public var id: String { path }
     public let sourceId: String
@@ -1524,6 +1634,7 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
     public var clearLogoPath: String?
     public var clearLogoUrl: String?
     public var credits: [SilkMediaCreditPerson]
+    public var countryCodes: [String]
 
     public init(
         sourceId: String,
@@ -1563,7 +1674,8 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         backdropUrl: String? = nil,
         clearLogoPath: String? = nil,
         clearLogoUrl: String? = nil,
-        credits: [SilkMediaCreditPerson] = []
+        credits: [SilkMediaCreditPerson] = [],
+        countryCodes: [String] = []
     ) {
         self.sourceId = sourceId
         self.path = path
@@ -1603,6 +1715,7 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         self.clearLogoPath = clearLogoPath
         self.clearLogoUrl = clearLogoUrl
         self.credits = credits
+        self.countryCodes = countryCodes
     }
 
     public var progressFraction: Double {
@@ -1834,10 +1947,12 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     public func rescanAll() async {}
     public func rescanAutoSourcesOnLaunch() async {}
     public func rescanSource(id: String) async {}
+    public func reloadItems() async {}
     public func search(query: String) async -> [SilkMediaLibraryRecord] { items }
     public func recordPlaybackProgress(path: String, position: Double, duration: Double) async {}
     public func setWatchState(path: String, state: SilkWatchState) async {}
     public func clearAllWatchMemory() async {}
+    public func trimInMemoryCaches() async {}
     public func clearPosterCache() async {}
     public func reclaimMemory() async {}
     public func renameMediaItem(path: String, newTitle: String) async {}
@@ -1861,7 +1976,8 @@ public final class SilkMediaLibraryEngine: ObservableObject {
         canonicalSeriesName: String? = nil,
         clearLogoUrl: String? = nil,
         localClearLogoPath: String? = nil,
-        credits: [SilkMediaCreditPerson]? = nil
+        credits: [SilkMediaCreditPerson]? = nil,
+        countryCodes: [String] = []
     ) async {}
     nonisolated public static func needsSpecEnrichment(for record: SilkMediaLibraryRecord, force: Bool = false) -> Bool {
         guard record.kind != .audio else { return false }
@@ -2800,6 +2916,7 @@ public final class SilkLiveLogoCacheService: @unchecked Sendable {
     public static let defaultMaxPixelSize: Int = 128
     public static let defaultDiskTTLSeconds: TimeInterval = 30 * 86_400
     public static let defaultNegativeCacheTTLSeconds: TimeInterval = 24 * 3600
+    public static let defaultMaxRemoteResponseBytes: Int = 5 * 1024 * 1024
     public static let hiddenLogoSentinel = "__silk_hidden_logo__"
     public static let blockedPlaceholderSHA256Digests: Set<String> = [
         "9b5936f4006146e4e1e9025b474c02863c0b5614132ad40db4b925a10e8bfbb9"
@@ -2814,6 +2931,7 @@ public final class SilkLiveLogoCacheService: @unchecked Sendable {
         maxPixelSize: Int = SilkLiveLogoCacheService.defaultMaxPixelSize,
         diskTTLSeconds: TimeInterval = SilkLiveLogoCacheService.defaultDiskTTLSeconds,
         negativeCacheTTLSeconds: TimeInterval = SilkLiveLogoCacheService.defaultNegativeCacheTTLSeconds,
+        maxRemoteResponseBytes: Int = SilkLiveLogoCacheService.defaultMaxRemoteResponseBytes,
         dataFetcher: RemoteDataFetcher? = nil
     ) {}
 
@@ -2832,6 +2950,7 @@ public final class SilkLiveLogoCacheService: @unchecked Sendable {
     public func loadLocalImage(atPath path: String) async -> NSImage? { nil }
     public func loadRemoteLogo(url: URL) async -> NSImage? { nil }
     public func isNegativelyCached(urlString: String, now: Date = Date()) -> Bool { false }
+    public func clearMemoryCache() {}
     public func currentDiskUsageBytes() async -> Int64 { 0 }
     public func cachedFileURLIfPresent(for remoteURL: String) -> URL? { nil }
     public func saveCustomLogo(from sourceURL: URL, channelId: String) async -> String? { nil }
@@ -3407,6 +3526,7 @@ public struct SilkNFOMetadata: Sendable, Equatable {
     public var backdropUrl: String?
     public var clearLogoUrl: String?
     public var credits: [SilkMediaCreditPerson] = []
+    public var countryCodes: [String] = []
 
     public init(
         title: String? = nil,
@@ -3422,7 +3542,8 @@ public struct SilkNFOMetadata: Sendable, Equatable {
         posterUrl: String? = nil,
         backdropUrl: String? = nil,
         clearLogoUrl: String? = nil,
-        credits: [SilkMediaCreditPerson] = []
+        credits: [SilkMediaCreditPerson] = [],
+        countryCodes: [String] = []
     ) {
         self.title = title
         self.originalTitle = originalTitle
@@ -3438,6 +3559,7 @@ public struct SilkNFOMetadata: Sendable, Equatable {
         self.backdropUrl = backdropUrl
         self.clearLogoUrl = clearLogoUrl
         self.credits = credits
+        self.countryCodes = countryCodes
     }
 }
 
