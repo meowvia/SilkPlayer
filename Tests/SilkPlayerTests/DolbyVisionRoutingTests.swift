@@ -151,13 +151,20 @@ final class DolbyVisionRoutingTests: XCTestCase {
         XCTAssertEqual(hdr10Plus, .hdr10Plus)
         XCTAssertTrue(SilkDynamicVisionPackager.shouldBypassMetalEffects(for: hdr10Plus))
 
-        // 候选 5（P7 转 P8.1）保持搁置：Profile 7 必须继续回退 Metal HDR10
+        // 提案 063：Profile 7 -> P8.1 硬件直通放行（须为 HDR10 BL）
         let p7 = SilkDynamicVisionPackager.resolvePassthroughMode(
             isPassthroughEnabled: true, isHEVC: true, dolbyVisionProfile: 7,
             doviCompatId: 6, isHDR10: true, isHLG: false, isDoviProfile84: false, isHDR10Plus: false
         )
-        XCTAssertEqual(p7, .none)
-        XCTAssertFalse(SilkDynamicVisionPackager.shouldBypassMetalEffects(for: p7))
+        XCTAssertEqual(p7, .dolbyVisionP7ToP81)
+        XCTAssertEqual(p7.displayName, "AVSampleBufferDisplayLayer (DV P7 -> P8.1)")
+        XCTAssertTrue(SilkDynamicVisionPackager.shouldBypassMetalEffects(for: p7))
+
+        let p7NonHDR10 = SilkDynamicVisionPackager.resolvePassthroughMode(
+            isPassthroughEnabled: true, isHEVC: true, dolbyVisionProfile: 7,
+            doviCompatId: 6, isHDR10: false, isHLG: false, isDoviProfile84: false, isHDR10Plus: false
+        )
+        XCTAssertEqual(p7NonHDR10, .none)
 
         // Profile 8.2 SDR 回退不触发直通；开关关闭不触发直通
         let p82 = SilkDynamicVisionPackager.resolvePassthroughMode(
@@ -195,6 +202,12 @@ final class DolbyVisionRoutingTests: XCTestCase {
         XCTAssertEqual(recP81[2], 8 << 1)
         XCTAssertEqual(recP81[3], (9 << 3) | 0x05)
         XCTAssertEqual(recP81[4], 1 << 4)
+
+        let recP7Source = SilkDynamicVisionPackager.buildDoviConfigRecord(
+            SilkDoviConfigInput(profile: 7, level: 9, rpuPresent: true, elPresent: true, blPresent: true, compatibilityId: 6)
+        )
+        let recP7Converted = SilkDynamicVisionPackager.buildProfile81ConfigRecord(from: recP7Source)
+        XCTAssertEqual(recP7Converted, recP81)
     }
 
     // 9. Annex B -> HVCC (hvc1/dvh1) 封装、RPU NAL 62 保留及 FormatDescription 构建断言
@@ -270,6 +283,28 @@ final class DolbyVisionRoutingTests: XCTestCase {
         XCTAssertNotNil(descP81)
         if let descP81 {
             XCTAssertEqual(CMFormatDescriptionGetMediaSubType(descP81), kCMVideoCodecType_HEVC)
+        }
+
+        let doviP7 = SilkDynamicVisionPackager.buildDoviConfigRecord(
+            SilkDoviConfigInput(profile: 7, level: 6, rpuPresent: true, elPresent: true, blPresent: true, compatibilityId: 6)
+        )
+        let descP7ToP81 = SilkDynamicVisionPackager.makeFormatDescription(
+            mode: .dolbyVisionP7ToP81,
+            width: 3840,
+            height: 2160,
+            hvcC: norm!.hvcC,
+            doviRecord: doviP7,
+            isFullRange: false
+        )
+        XCTAssertNotNil(descP7ToP81)
+        if let descP7ToP81 {
+            XCTAssertEqual(CMFormatDescriptionGetMediaSubType(descP7ToP81), kCMVideoCodecType_HEVC)
+            let atoms = CMFormatDescriptionGetExtension(
+                descP7ToP81,
+                extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms
+            ) as? NSDictionary
+            let dvvC = atoms?["dvvC"] as? Data
+            XCTAssertEqual(dvvC, SilkDynamicVisionPackager.buildProfile81ConfigRecord(from: doviP7))
         }
     }
 
@@ -541,5 +576,27 @@ final class DolbyVisionRoutingTests: XCTestCase {
             hdrFormatTag: ""
         )
         XCTAssertFalse(SilkMediaLibraryEngine.needsSpecEnrichment(for: audioRecord))
+    }
+
+    // 16. 检查器 P7 -> P8.1 动态范围标签透出校验
+    @MainActor
+    func testInspectorDolbyVisionP7ToP81LabelPropagation() {
+        let tel = SilkMediaTelemetrySnapshot(
+            videoCodecDescription: "HEVC",
+            videoDecoderMode: SilkDynamicVisionMode.dolbyVisionP7ToP81.displayName,
+            isHardwareDecoding: true
+        )
+        let formatted = SilkMediaFormatHelper.formattedMediaInfo(
+            title: "UHD.Remux.P7.mkv",
+            videoWidth: 3840,
+            videoHeight: 2160,
+            videoCodec: "HEVC",
+            isHDRContent: true,
+            isDolbyVision: true,
+            hdrFormatString: "Dolby Vision Profile 7",
+            telemetry: tel
+        )
+        XCTAssertTrue(formatted.contains("Dolby Vision P7 -> P8.1"))
+        XCTAssertTrue(formatted.contains("AVSampleBufferDisplayLayer (DV P7 -> P8.1)"))
     }
 }

@@ -1205,6 +1205,9 @@ public struct SilkMediaInspectorView: View {
 
                 let dynamicRangeValue: String = {
                     if player.isDolbyVision {
+                        if player.mediaTelemetry.videoDecoderMode.contains("DV P7 -> P8.1") {
+                            return "Dolby Vision P7 -> P8.1"
+                        }
                         return player.hdrFormatString.isEmpty ? "Dolby Vision" : player.hdrFormatString
                     } else if player.isHDRContent {
                         return player.hdrFormatString.isEmpty ? "HDR10" : player.hdrFormatString

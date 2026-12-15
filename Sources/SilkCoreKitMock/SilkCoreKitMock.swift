@@ -4264,6 +4264,10 @@ public enum SilkColorArbitration: Sendable {
             }
         }
 
+        // 4. Profile 7 (UHD Blu-ray HDR10 Base Layer; reject BT.709 counterfeit streams)
+        if effectiveProfile == 7 && isBT709Primaries && !isPQTransfer {
+            effectiveProfile = 0
+        }
         if effectiveProfile == 7 {
             return SilkColorRoutingResult(
                 dolbyVisionProfile: 7,
@@ -4336,6 +4340,7 @@ public enum SilkDynamicVisionMode: String, Sendable, Equatable {
     case dolbyVisionP5
     case dolbyVisionP81
     case dolbyVisionP84
+    case dolbyVisionP7ToP81
     case hdr10Plus
 
     public var displayName: String {
@@ -4344,6 +4349,7 @@ public enum SilkDynamicVisionMode: String, Sendable, Equatable {
         case .dolbyVisionP5: return "AVSampleBufferDisplayLayer (DV P5)"
         case .dolbyVisionP81: return "AVSampleBufferDisplayLayer (DV P8.1)"
         case .dolbyVisionP84: return "AVSampleBufferDisplayLayer (DV P8.4)"
+        case .dolbyVisionP7ToP81: return "AVSampleBufferDisplayLayer (DV P7 -> P8.1)"
         case .hdr10Plus: return "AVSampleBufferDisplayLayer (HDR10+)"
         }
     }
@@ -4422,7 +4428,8 @@ public enum SilkDynamicVisionPackager: Sendable {
             if doviCompatId == 1 || isHDR10 { return .dolbyVisionP81 }
             return .none
         }
-        if dolbyVisionProfile == 7 || dolbyVisionProfile > 0 { return .none }
+        if dolbyVisionProfile == 7 { return isHDR10 ? .dolbyVisionP7ToP81 : .none }
+        if dolbyVisionProfile > 0 { return .none }
         if isHDR10Plus && isHDR10 { return .hdr10Plus }
         return .none
     }
@@ -4450,6 +4457,30 @@ public enum SilkDynamicVisionPackager: Sendable {
         let comp2 = input.compression & 0x03
         bytes[4] = (compat4 << 4) | (comp2 << 2)
         return Data(bytes)
+    }
+
+    public static func buildProfile81ConfigRecord(from sourceRecord: Data? = nil) -> Data {
+        guard let sourceRecord, sourceRecord.count == doviConfigRecordByteCount else {
+            return buildDoviConfigRecord(SilkDoviConfigInput(profile: 8, level: 6, rpuPresent: true, elPresent: false, blPresent: true, compatibilityId: 1))
+        }
+        let b2 = sourceRecord[sourceRecord.startIndex + 2]
+        let b3 = sourceRecord[sourceRecord.startIndex + 3]
+        let b4 = sourceRecord[sourceRecord.startIndex + 4]
+        let level = ((b2 & 0x01) << 5) | ((b3 >> 3) & 0x1F)
+        let compression = (b4 >> 2) & 0x03
+        return buildDoviConfigRecord(
+            SilkDoviConfigInput(
+                versionMajor: sourceRecord[sourceRecord.startIndex],
+                versionMinor: sourceRecord[sourceRecord.startIndex + 1],
+                profile: 8,
+                level: level,
+                rpuPresent: true,
+                elPresent: false,
+                blPresent: true,
+                compatibilityId: 1,
+                compression: compression
+            )
+        )
     }
 
     public static func normalizeHVCCExtradata(_ extradata: Data) -> (hvcC: Data, nalLengthSize: Int)? {
@@ -4571,7 +4602,8 @@ public enum SilkDynamicVisionPackager: Sendable {
     public static func packageHEVCSamplePayload(
         packetData: Data,
         sourceNalLengthSize: Int,
-        packetIsKeyFlag: Bool
+        packetIsKeyFlag: Bool,
+        convertDoviP7ToP81: Bool = false
     ) -> SilkHEVCPackagedSample? {
         let nalus: [Data]?
         if sourceNalLengthSize > 0, let hvcc = splitHVCCNALUnits(packetData, lengthSize: sourceNalLengthSize) {
@@ -4594,6 +4626,7 @@ public enum SilkDynamicVisionPackager: Sendable {
             case 32: vps.append(nalu)
             case 33: sps.append(nalu)
             case 34: pps.append(nalu)
+            case 63: continue
             default:
                 if t <= 31 {
                     hasVCL = true
@@ -4601,6 +4634,7 @@ public enum SilkDynamicVisionPackager: Sendable {
                 } else if (t == 39 || t == 40), hdr10PlusPayload == nil {
                     hdr10PlusPayload = extractHDR10PlusT35Payload(fromSEINALU: nalu)
                 }
+                _ = convertDoviP7ToP81
                 keptNALUs.append(nalu)
             }
         }
@@ -4636,6 +4670,10 @@ public enum SilkDynamicVisionPackager: Sendable {
             guard let dovi = doviRecord, dovi.count == doviConfigRecordByteCount else { return nil }
             atoms["dvvC"] = dovi as CFData
             codecType = kCMVideoCodecType_HEVC
+        case .dolbyVisionP7ToP81:
+            let p81Dovi = buildProfile81ConfigRecord(from: doviRecord)
+            atoms["dvvC"] = p81Dovi as CFData
+            codecType = kCMVideoCodecType_HEVC
         case .hdr10Plus:
             codecType = kCMVideoCodecType_HEVC
         case .none:
@@ -4648,7 +4686,7 @@ public enum SilkDynamicVisionPackager: Sendable {
         extensions[kCMFormatDescriptionExtension_FieldCount] = NSNumber(value: 1)
         extensions[kCMFormatDescriptionExtension_FullRangeVideo] = isFullRange ? kCFBooleanTrue : kCFBooleanFalse
         switch mode {
-        case .dolbyVisionP5, .dolbyVisionP81, .hdr10Plus:
+        case .dolbyVisionP5, .dolbyVisionP81, .dolbyVisionP7ToP81, .hdr10Plus:
             extensions[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
         case .dolbyVisionP84:
             extensions[kCMFormatDescriptionExtension_TransferFunction] = kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
