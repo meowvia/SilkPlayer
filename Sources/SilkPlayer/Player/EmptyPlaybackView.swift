@@ -109,7 +109,7 @@ public struct EmptyPlaybackView: View {
                     NSCursor.pop()
                 }
             }
-            .help(L10n.tr("Open Media File (⌘O)", "打开媒体文件 (⌘O)"))
+            .help(L10n.localized("silk.app.ui.open_media_file_o", defaultValue: "Open Media File (⌘O)"))
             .accessibilityLabel(L10n.openFile)
 
             // 4.5 Subtle Media Library Onboarding Pill (Free Users)
@@ -130,10 +130,7 @@ public struct EmptyPlaybackView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 SilkGlassIcon(.cinema, size: 13.5, tint: pulseGlow ? Color.cyan.opacity(0.95) : Color.white.opacity(0.80), isActive: pulseGlow)
-                                Text(L10n.tr(
-                                    "Local, external drive & NAS poster library · Open Settings",
-                                    "支持本地文件夹、外置硬盘与 NAS 海报墙 · 前往媒体库设置"
-                                ))
+                                Text(L10n.localized("silk.app.ui.local_external_drive_nas_poster_libra_852455", defaultValue: "Local, external drive & NAS poster library · Open Settings"))
                                 .font(.system(size: 11.5, weight: .regular))
                                 SilkGlassIcon(.chevronRight, size: 11.5, tint: Color.white.opacity(pulseGlow ? 0.90 : 0.72))
                             }
@@ -154,7 +151,7 @@ public struct EmptyPlaybackView: View {
                             }
                             .buttonStyle(.plain)
                             .focusable(false)
-                            .help(L10n.tr("Dismiss", "关闭提示"))
+                            .help(L10n.localized("silk.app.ui.dismiss", defaultValue: "Dismiss"))
                         }
                     }
                     .padding(.leading, 12)

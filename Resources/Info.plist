@@ -3,11 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh-Hans</string>
+    <string>en</string>
     <key>CFBundleLocalizations</key>
     <array>
-        <string>zh-Hans</string>
         <string>en</string>
+        <string>zh-Hans</string>
+        <string>zh-Hant</string>
+        <string>es</string>
+        <string>fr</string>
+        <string>de</string>
     </array>
     <key>CFBundleExecutable</key>
     <string>SilkPlayer</string>
@@ -51,6 +55,11 @@
     <string>SilkPlayer 需要访问网络共享磁盘以播放视频 / SilkPlayer requires access to network volumes to play videos.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>SilkPlayer 需要发现局域网 SMB/NAS 设备以挂载共享片库 / SilkPlayer discovers LAN SMB/NAS servers to mount your media library.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
     <key>NSBonjourServices</key>
     <array>
         <string>_smb._tcp</string>

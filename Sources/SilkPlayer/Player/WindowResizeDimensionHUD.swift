@@ -14,7 +14,7 @@ public struct WindowDimensionFormatter: Sendable {
         let dimStr = "\(w) × \(h)"
 
         if isAudioOnly {
-            return (dimStr, L10n.tr("Fixed Width", "固定宽度"))
+            return (dimStr, L10n.localized("silk.app.ui.fixed_width", defaultValue: "Fixed Width"))
         }
 
         guard w > 0 && h > 0 else {

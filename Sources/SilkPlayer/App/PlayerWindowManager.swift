@@ -24,6 +24,7 @@ extension Notification.Name {
     public var openPathsHandler: (@MainActor ([String], String?, Bool) -> Void)?
     public var appendPlaylistHandler: (@MainActor ([String]) -> Void)?
     public var openFilePickerHandler: (@MainActor () -> Void)?
+    public var openNetworkStreamHandler: (@MainActor () -> Void)?
     public var onKeyDownHandler: (@MainActor (NSEvent) -> NSEvent?)?
     public var onFullScreenChangedHandler: (@MainActor (Bool) -> Void)?
     public var closePlaybackHandler: (@MainActor () -> Void)?
@@ -345,6 +346,12 @@ public struct MediaImportExpansion: Equatable, Sendable {
                 return nil
             }
 
+            // Command + U (Open Network Stream - Pro only)
+            if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "u" {
+                self.openNetworkStream()
+                return nil
+            }
+
             // Command + N (New Window)
             if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
                 self.requestNewWindow()
@@ -391,16 +398,18 @@ public struct MediaImportExpansion: Equatable, Sendable {
                 }
             }
 
-            // Right Arrow Long-Press Repeat for 2.0x Fast Forward
+            // Right Arrow Long-Press Repeat for 2.0x Fast Forward (disabled on live streams)
             if flags.isEmpty && event.keyCode == 124 {
                 let targetWindow = event.window ?? NSApp?.keyWindow
                 if let targetWindow = targetWindow, targetWindow === self.settingsWindow {
                     return event
                 }
+                let session = (targetWindow != nil ? self.sessions.first(where: { $0.window === targetWindow }) : nil) ?? self.activeSession(preferKey: true)
+                if session?.player?.isLiveStream == true {
+                    return nil
+                }
                 if event.isARepeat {
-                    if let session = (targetWindow != nil ? self.sessions.first(where: { $0.window === targetWindow }) : nil) ?? self.activeSession(preferKey: true) {
-                        session.player?.startFastForward2x()
-                    }
+                    session?.player?.startFastForward2x()
                     return nil
                 } else {
                     self.rightArrowDownTime = ProcessInfo.processInfo.systemUptime
@@ -430,6 +439,10 @@ public struct MediaImportExpansion: Equatable, Sendable {
                     let targetWindow = event.window ?? NSApp?.keyWindow
                     let session = (targetWindow != nil ? self.sessions.first(where: { $0.window === targetWindow }) : nil) ?? self.activeSession(preferKey: true)
                     if let player = session?.player {
+                        if player.isLiveStream {
+                            self.rightArrowDownTime = 0.0
+                            return nil
+                        }
                         if player.isFastForwarding2x {
                             player.stopFastForward2x()
                             self.rightArrowDownTime = 0.0
@@ -509,10 +522,6 @@ public struct MediaImportExpansion: Equatable, Sendable {
         }
     }
 
-    public func fitActiveWindow(scale: Double) {
-        activeSession(preferKey: true)?.player?.fitWindow(scale: scale)
-    }
-
     public func closePlaybackOrReturnToEmpty() {
         // 1. If an attached modal sheet is currently open on the active window, dismiss the sheet first
         let targetWindow = activeSession(preferKey: true)?.window ?? NSApp?.keyWindow
@@ -572,6 +581,28 @@ public struct MediaImportExpansion: Equatable, Sendable {
         }
     }
 
+    public func openNetworkStream() {
+        guard SilkProLicenseEngine.shared.isProActive else {
+            if !Self.isRunningTests {
+                let alert = NSAlert()
+                alert.messageText = L10n.localized("silk.app.ui.silkplayer_pro_feature", defaultValue: "SilkPlayer Pro Feature")
+                alert.informativeText = L10n.localized("silk.app.ui.direct_network_stream_playback_http_h_9181d7", defaultValue: "Direct network stream playback (HTTP, HLS, RTSP, RTMP, UDP/RTP) is available in SilkPlayer Pro.")
+                alert.alertStyle = .informational
+                alert.addButton(withTitle: L10n.localized("silk.app.ui.unlock_pro", defaultValue: "Unlock Pro..."))
+                alert.addButton(withTitle: L10n.localized("silk.app.ui.cancel", defaultValue: "Cancel"))
+                if alert.runModal() == .alertFirstButtonReturn {
+                    openSettings(initialTab: 3)
+                }
+            }
+            return
+        }
+        if let handler = activeSession(preferKey: true)?.openNetworkStreamHandler {
+            handler()
+        } else {
+            openNewWindow()
+        }
+    }
+
 
     public weak var settingsWindow: NSWindow?
 
@@ -602,7 +633,7 @@ public struct MediaImportExpansion: Equatable, Sendable {
             return
         }
 
-        let contentRect = NSRect(x: 0, y: 0, width: 520, height: 460)
+        let contentRect = NSRect(x: 0, y: 0, width: Self.settingsWindowWidth, height: 460)
         let window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -610,7 +641,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
             defer: false
         )
         window.center()
-        window.title = L10n.tr("Settings", "偏好设置")
+        window.identifier = NSUserInterfaceItemIdentifier("silk.settings")
+        window.title = L10n.localized("silk.app.ui.settings", defaultValue: "Settings")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -620,8 +652,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
         // Fullscreen auxiliary space support strictly prevents macOS Space jump
         window.collectionBehavior = [.fullScreenAuxiliary, .canJoinAllSpaces]
         window.level = .floating
-        window.minSize = NSSize(width: 520, height: 340)
-        window.maxSize = NSSize(width: 520, height: 760)
+        window.minSize = NSSize(width: Self.settingsWindowWidth, height: 340)
+        window.maxSize = NSSize(width: Self.settingsWindowWidth, height: 760)
 
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
@@ -646,6 +678,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
         }
     }
 
+    private static let settingsWindowWidth: CGFloat = 580
+
     /// Resizes the Settings window vertically to fit active tab content while pinning the top edge stationary.
     public func updateSettingsWindowHeight(_ contentHeight: CGFloat, animated: Bool) {
         guard let window = settingsWindow, contentHeight > 100 else { return }
@@ -656,7 +690,7 @@ public struct MediaImportExpansion: Equatable, Sendable {
 
         var newFrame = currentFrame
         newFrame.origin.y = currentFrame.maxY - targetHeight
-        newFrame.size.width = 520
+        newFrame.size.width = Self.settingsWindowWidth
         newFrame.size.height = targetHeight
 
         if animated && !Self.isRunningTests && window.isVisible {
@@ -791,11 +825,6 @@ public struct MediaImportExpansion: Equatable, Sendable {
         let files = pendingQueue
         pendingQueue.removeAll()
         return files
-    }
-
-    public func dequeuePendingFile() -> String? {
-        guard !pendingQueue.isEmpty else { return nil }
-        return pendingQueue.removeFirst()
     }
 
     public var hasPendingFiles: Bool {
@@ -1283,7 +1312,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         }
         let isSecondary = session?.isSecondaryWindow ?? false
         let isPlaying = player?.isPlaying ?? false
-        return !isSecondary && !isPlaying && SilkProLicenseEngine.shared.isProActive && AppSettings.shared.proLibraryHomeEnabled && !SilkMediaLibraryEngine.shared.sources.isEmpty
+        return !isSecondary && !isPlaying && SilkProLicenseEngine.shared.isProActive && AppSettings.shared.proLibraryHomeEnabled && (!SilkMediaLibraryEngine.shared.sources.isEmpty || !SilkMediaLibraryEngine.shared.liveSources.isEmpty)
     }
 
     @MainActor
@@ -1534,7 +1563,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
             }
             let isMediaLib = SilkProLicenseEngine.shared.isProActive &&
                 AppSettings.shared.proLibraryHomeEnabled &&
-                !SilkMediaLibraryEngine.shared.sources.isEmpty
+                (!SilkMediaLibraryEngine.shared.sources.isEmpty || !SilkMediaLibraryEngine.shared.liveSources.isEmpty)
             let targetMinW: CGFloat = isMediaLib ? 720 : idleMinW
             let targetMinH: CGFloat = isMediaLib ? 460 : 360
             let res = NSSize(

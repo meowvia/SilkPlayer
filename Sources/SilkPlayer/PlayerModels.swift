@@ -32,6 +32,47 @@ public struct MediaFileClassifier: Sendable {
         "wma", "dsf", "dff", "dsd", "cue", "mka", "ac3", "eac3", "dts", "dtshd", "thd", "mlp", "wv", "tak", "tta", "caf", "pcm", "mid", "midi"
     ]
     
+    public static let supportedNetworkStreamSchemes: Set<String> = [
+        "http", "https", "rtsp", "rtmp", "rtmps", "rtp", "srtp", "udp", "srt", "mms", "mmsh"
+    ]
+
+    public static func isNetworkStreamPath(_ path: String) -> Bool {
+        guard path.contains("://"), let url = URL(string: path), !url.isFileURL else {
+            return false
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        return !scheme.isEmpty
+    }
+
+    public static func isLikelyLiveStreamURL(_ url: URL) -> Bool {
+        guard !url.isFileURL else { return false }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if ["rtsp", "rtmp", "rtmps", "rtp", "srtp", "udp", "srt", "mms", "mmsh"].contains(scheme) {
+            return true
+        }
+        let ext = url.pathExtension.lowercased()
+        if ext == "m3u8" || ext == "flv" {
+            return true
+        }
+        let lowerAbs = url.absoluteString.lowercased()
+        return lowerAbs.contains(".m3u8") || lowerAbs.contains("/live/")
+    }
+
+    public static func validatedNetworkStreamURL(from rawInput: String) -> URL? {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              supportedNetworkStreamSchemes.contains(scheme) else {
+            return nil
+        }
+        if let host = url.host, !host.isEmpty {
+            return url
+        }
+        // udp://@:1234 or rtp://@239.0.0.1:5000 style URLs may carry host or authority in resourceSpecifier
+        return !url.absoluteString.hasSuffix("://") ? url : nil
+    }
+
     public static func classify(url: URL) -> MediaType {
         let ext = url.pathExtension.lowercased()
         if videoExtensions.contains(ext) {
@@ -184,6 +225,7 @@ public enum OSDNotification: Equatable, Sendable {
     case track(type: String, title: String)
     case pictureAdjustment(name: String, value: String)
     case screenshot(filename: String)
+    case liveChannel(channelName: String, lineName: String, canonicalKey: String, logoUrl: String? = nil, customLogoPath: String? = nil)
 }
 
 /// Explicit playback presentation mode governing window geometry and UI chrome.
@@ -209,6 +251,11 @@ public protocol PlayerControllable: AnyObject {
     var isLoaded: Bool { get }
     var isPlaying: Bool { get }
     var isAudioOnly: Bool { get }
+    var isLiveStream: Bool { get }
+    var isSeekable: Bool { get }
+    var hasLiveChannelContext: Bool { get }
+    func switchLiveChannel(delta: Int)
+    func reconnectCurrentStream()
     var presentationMode: PlaybackPresentationMode { get }
     var isProMusicModeActive: Bool { get }
     var isMuted: Bool { get }
@@ -310,6 +357,11 @@ public protocol PlayerControllable: AnyObject {
 }
 
 public extension PlayerControllable {
+    var isLiveStream: Bool { false }
+    var isSeekable: Bool { true }
+    var hasLiveChannelContext: Bool { false }
+    func switchLiveChannel(delta: Int) {}
+    func reconnectCurrentStream() {}
     var presentationMode: PlaybackPresentationMode {
         guard isAudioOnly || isLoaded || isPlaying else { return .idle }
         if !isAudioOnly { return .video }

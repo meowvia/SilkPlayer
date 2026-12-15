@@ -160,9 +160,9 @@ public struct SilkSettingsView: View {
 
             // Tab Content Body (Deterministic non-scrolling height, anchored to top)
             tabContent
-                .frame(width: 520, alignment: .top)
+                .frame(width: 580, alignment: .top)
         }
-        .frame(width: 520, alignment: .top)
+        .frame(width: 580, alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
         .background(
             GeometryReader { geo in
@@ -176,7 +176,7 @@ public struct SilkSettingsView: View {
             settingsBackgroundLayer
             settingsMainStack
         }
-        .frame(width: 520)
+        .frame(width: 580)
         .frame(maxHeight: .infinity, alignment: .top)
         .onPreferenceChange(SettingsContentHeightKey.self) { height in
             guard height > 100 else { return }
@@ -216,48 +216,47 @@ public struct SilkSettingsView: View {
 
     public var body: some View {
         settingsCoreContainer
-            .alert(L10n.tr("Playback History Cleared", "播放历史已清除"), isPresented: $showHistoryClearedAlert) {
-                Button(L10n.tr("OK", "好"), role: .cancel) {}
+            .alert(L10n.localized("silk.app.ui.playback_history_cleared", defaultValue: "Playback History Cleared"), isPresented: $showHistoryClearedAlert) {
+                Button(L10n.localized("silk.app.ui.ok", defaultValue: "OK"), role: .cancel) {}
             } message: {
-                Text(L10n.tr("All media playback positions and history have been cleared.", "所有媒体的历史进度与断点记忆已被清除。"))
+                Text(L10n.localized("silk.app.ui.all_media_playback_positions_and_hist_615daa", defaultValue: "All media playback positions and history have been cleared."))
             }
             .alert(
-                L10n.tr(
-                    "New version \(updateService.latestVersion ?? "") is available. Update now?",
-                    "发现新版本 \(updateService.latestVersion ?? "")，是否立即更新？"
+                L10n.localizedFormat(
+                    "silk.app.fmt.update_available_title",
+                    defaultFormat: "New version %@ is available. Update now?",
+                    updateService.latestVersion ?? ""
                 ),
                 isPresented: $updateService.isShowingUpdateAlert
             ) {
-                Button(L10n.tr("Yes", "是")) {
+                Button(L10n.localized("silk.app.ui.yes", defaultValue: "Yes")) {
                     updateService.userAcceptedUpdate()
                 }
-                Button(L10n.tr("No", "否"), role: .cancel) {
+                Button(L10n.localized("silk.app.ui.no", defaultValue: "No"), role: .cancel) {
                     updateService.userDeclinedUpdate()
                 }
             } message: {
                 Text(updateService.formattedAlertMessage(for: updateService.latestVersion ?? ""))
             }
             .alert(
-                L10n.tr("You're up to date", "当前已是最新版本"),
+                L10n.localized("silk.app.ui.you_re_up_to_date", defaultValue: "You're up to date"),
                 isPresented: $updateService.isShowingUpToDateAlert
             ) {
-                Button(L10n.tr("OK", "好"), role: .cancel) {}
+                Button(L10n.localized("silk.app.ui.ok", defaultValue: "OK"), role: .cancel) {}
             } message: {
-                Text(L10n.tr(
-                    "SilkPlayer \(updateService.currentAppVersion) is currently the latest version.",
-                    "SilkPlayer \(updateService.currentAppVersion) 当前已是最新版本。"
+                Text(L10n.localizedFormat(
+                    "silk.app.fmt.up_to_date_msg",
+                    defaultFormat: "SilkPlayer %@ is currently the latest version.",
+                    updateService.currentAppVersion
                 ))
             }
             .alert(
-                L10n.tr("Purchase Page Pending", "购买页面尚未配置"),
+                L10n.localized("silk.app.ui.purchase_page_pending", defaultValue: "Purchase Page Pending"),
                 isPresented: $showPurchasePendingAlert
             ) {
-                Button(L10n.tr("OK", "好"), role: .cancel) {}
+                Button(L10n.localized("silk.app.ui.ok", defaultValue: "OK"), role: .cancel) {}
             } message: {
-                Text(L10n.tr(
-                    "The purchase link has not been configured yet. If you already have an activation key, enter it above to activate.",
-                    "购买跳转链接暂未配置。如您已获取激活码，可直接在上方输入框完成激活。"
-                ))
+                Text(L10n.localized("silk.app.ui.the_purchase_link_has_not_been_config_d943b9", defaultValue: "The purchase link has not been configured yet. If you already have an activation key, enter it above to activate."))
             }
     }
 
@@ -272,7 +271,7 @@ public struct SilkSettingsView: View {
     private var topTabBar: some View {
         HStack(spacing: 2) {
             SettingsTabButton(
-                title: L10n.tr("General", "通用"),
+                title: L10n.localized("silk.app.ui.general", defaultValue: "General"),
                 icon: "gearshape",
                 tag: 0,
                 isSelected: selectedTab == 0,
@@ -296,7 +295,7 @@ public struct SilkSettingsView: View {
                 action: { selectedTab = 1 }
             )
             SettingsTabButton(
-                title: L10n.tr("Library", "媒体库"),
+                title: L10n.localized("silk.app.ui.library", defaultValue: "Library"),
                 icon: "film.stack",
                 tag: 2,
                 isSelected: selectedTab == 2,
@@ -308,7 +307,7 @@ public struct SilkSettingsView: View {
                 action: { selectedTab = 2 }
             )
             SettingsTabButton(
-                title: L10n.tr("About", "关于"),
+                title: L10n.localized("silk.app.ui.about", defaultValue: "About"),
                 icon: "info.circle",
                 tag: 3,
                 isSelected: selectedTab == 3,
@@ -320,19 +319,19 @@ public struct SilkSettingsView: View {
                 action: { selectedTab = 3 }
             )
         }
-        .padding(2)
-        .frame(width: 352, height: 34)
+        .padding(2.5)
+        .frame(height: 35)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isLightPro ? currentTheme.pillSurface : (isIceBlue ? Color.white.opacity(0.08) : Color.primary.opacity(0.06)))
+                .fill(isLightPro ? currentTheme.pillSurface : (isIceBlue ? Color.white.opacity(0.08) : Color.black.opacity(0.24)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(
                     isLightPro
                         ? currentTheme.borderColor
-                        : (isIceBlue ? Color.white.opacity(0.20) : Color.clear),
-                    lineWidth: 0.65
+                        : (isIceBlue ? Color.white.opacity(0.20) : Color.white.opacity(0.08)),
+                    lineWidth: (isLightPro || isIceBlue) ? 0.65 : 0.5
                 )
         )
     }
@@ -379,7 +378,7 @@ public struct SilkSettingsView: View {
         VStack(spacing: sectionOuterSpacing) {
             // Group 1: 界面外观与个性化
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Appearance & Theme", "外观与主题"))
+                sectionTitle(L10n.localized("silk.app.ui.appearance_theme", defaultValue: "Appearance & Theme"))
                 settingsFormCard {
                     if licenseEngine.isProActive {
                         proThemeRow
@@ -397,14 +396,11 @@ public struct SilkSettingsView: View {
 
             // Group 2: 视窗与存储管理
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Window & Storage", "视窗与存储管理"))
+                sectionTitle(L10n.localized("silk.app.ui.window_storage", defaultValue: "Window & Storage"))
                 settingsFormCard {
                     settingsToggleRow(
-                        title: L10n.tr("Dual Playback Windows", "双播放窗口模式"),
-                        subtitle: L10n.tr(
-                            "Open a second window when main window is already playing",
-                            "主窗口正在播放时，外部视频在第二个独立窗口打开"
-                        ),
+                        title: L10n.localized("silk.app.ui.dual_playback_windows", defaultValue: "Dual Playback Windows"),
+                        subtitle: L10n.localized("silk.app.ui.open_a_second_window_when_main_window_4e50bd", defaultValue: "Open a second window when main window is already playing"),
                         isOn: $settings.dualWindowPlaybackEnabled
                     )
 
@@ -412,7 +408,7 @@ public struct SilkSettingsView: View {
 
                     // Screenshots Directory
                     HStack {
-                        Text(L10n.tr("Screenshots Directory", "截图保存目录"))
+                        Text(L10n.localized("silk.app.ui.screenshots_directory", defaultValue: "Screenshots Directory"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(primaryTextColor)
                         Spacer()
@@ -425,7 +421,7 @@ public struct SilkSettingsView: View {
                                 .frame(maxWidth: 185, alignment: .trailing)
 
                             lanPillButton(
-                                title: L10n.tr("Change…", "更改…"),
+                                title: L10n.localized("silk.app.ui.change", defaultValue: "Change…"),
                                 disabled: false
                             ) {
                                 selectFolder()
@@ -438,13 +434,13 @@ public struct SilkSettingsView: View {
 
                     // Screenshot Format
                     HStack {
-                        Text(L10n.tr("Screenshot Format", "截图保存格式"))
+                        Text(L10n.localized("silk.app.ui.screenshot_format", defaultValue: "Screenshot Format"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(primaryTextColor)
                         Spacer()
                         Picker("", selection: $settings.screenshotFormat) {
-                            Text(L10n.tr("PNG (Lossless)", "PNG (无损原画)")).tag("png")
-                            Text(L10n.tr("JPEG (Compact)", "JPEG (紧凑压缩)")).tag("jpeg")
+                            Text(L10n.localized("silk.app.ui.png_lossless", defaultValue: "PNG (Lossless)")).tag("png")
+                            Text(L10n.localized("silk.app.ui.jpeg_compact", defaultValue: "JPEG (Compact)")).tag("jpeg")
                         }
                         .labelsHidden()
                         .controlSize(.small)
@@ -457,14 +453,14 @@ public struct SilkSettingsView: View {
             // Group 2.5: 海报截图 (PRO)
             VStack(spacing: sectionHeaderSpacing) {
                 HStack(spacing: 6) {
-                    sectionTitle(L10n.tr("Poster Screenshot", "海报截图"))
+                    sectionTitle(L10n.localized("silk.app.ui.poster_screenshot", defaultValue: "Poster Screenshot"))
                     proThemeBadge(isUnlocked: licenseEngine.isProActive)
                     Spacer()
                 }
                 settingsFormCard {
                     VStack(spacing: 10) {
                         HStack {
-                            Text(L10n.tr("Layout Mode", "海报排版模式"))
+                            Text(L10n.localized("silk.app.ui.layout_mode", defaultValue: "Layout Mode"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(primaryTextColor)
                             Spacer()
@@ -483,7 +479,7 @@ public struct SilkSettingsView: View {
                         cardRowDivider
 
                         HStack {
-                            Text(L10n.tr("Mat Style", "海报卡纸风格"))
+                            Text(L10n.localized("silk.app.ui.mat_style", defaultValue: "Mat Style"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(primaryTextColor)
                             Spacer()
@@ -504,21 +500,18 @@ public struct SilkSettingsView: View {
                     .help(
                         licenseEngine.isProActive
                             ? ""
-                            : L10n.tr("Activate SilkPlayer Pro in About to unlock Poster Screenshot", "请在「设置 → 关于」激活 SilkPlayer Pro 解锁海报截图")
+                            : L10n.localized("silk.app.ui.activate_silkplayer_pro_in_about_to_u_b10384", defaultValue: "Activate SilkPlayer Pro in About to unlock Poster Screenshot")
                     )
                 }
             }
 
             // Group 3: 隐私与诊断
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Privacy & Diagnostics", "隐私与诊断"))
+                sectionTitle(L10n.localized("silk.app.ui.privacy_diagnostics", defaultValue: "Privacy & Diagnostics"))
                 settingsFormCard {
                     settingsToggleRow(
-                        title: L10n.tr("Anonymous Crash & Diagnostics", "发送匿名崩溃与诊断数据"),
-                        subtitle: L10n.tr(
-                            "Automatically sends anonymous error and performance diagnostics to improve playback stability.",
-                            "自动发送匿名错误与性能数据，用于持续优化播放稳定性与兼容性。"
-                        ),
+                        title: L10n.localized("silk.app.ui.anonymous_crash_diagnostics", defaultValue: "Anonymous Crash & Diagnostics"),
+                        subtitle: L10n.localized("silk.app.ui.automatically_sends_anonymous_error_a_dc68e9", defaultValue: "Automatically sends anonymous error and performance diagnostics to improve playback stability."),
                         isOn: $settings.anonymousUsageAnalyticsEnabled
                     )
                 }
@@ -533,10 +526,10 @@ public struct SilkSettingsView: View {
     private var freeAppearanceRow: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2.5) {
-                Text(L10n.tr("Appearance", "外观模式"))
+                Text(L10n.localized("silk.app.ui.appearance", defaultValue: "Appearance"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.primary)
-                Text(L10n.tr("System baseline light or dark styling", "系统标准浅色与深色基础外观"))
+                Text(L10n.localized("silk.app.ui.system_baseline_light_or_dark_styling", defaultValue: "System baseline light or dark styling"))
                     .font(.system(size: 10.5))
                     .foregroundColor(.secondary)
             }
@@ -558,14 +551,14 @@ public struct SilkSettingsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 5) {
-                    Text(L10n.tr("Interface Theme", "界面主题"))
+                    Text(L10n.localized("silk.app.ui.interface_theme", defaultValue: "Interface Theme"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.primary)
 
                     proThemeBadge(isUnlocked: false)
                 }
 
-                Text(L10n.tr("Pro exclusive styling · Unlock in About tab", "Pro 专属定制质感 · 激活解锁暖白等个性化主题"))
+                Text(L10n.localized("silk.app.ui.pro_exclusive_styling_unlock_in_about_tab", defaultValue: "Pro exclusive styling · Unlock in About tab"))
                     .font(.system(size: 10.5))
                     .foregroundColor(.secondary)
             }
@@ -586,7 +579,7 @@ public struct SilkSettingsView: View {
                 .disabled(true)
             }
             .opacity(0.60)
-            .help(L10n.tr("Activate SilkPlayer Pro in About to unlock themes", "请在「设置 → 关于」激活 SilkPlayer Pro 解锁主题功能"))
+            .help(L10n.localized("silk.app.ui.activate_silkplayer_pro_in_about_to_u_4fece4", defaultValue: "Activate SilkPlayer Pro in About to unlock themes"))
         }
         .frame(minHeight: 34)
     }
@@ -595,14 +588,14 @@ public struct SilkSettingsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 5) {
-                    Text(L10n.tr("Interface Theme", "界面主题"))
+                    Text(L10n.localized("silk.app.ui.interface_theme", defaultValue: "Interface Theme"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(primaryTextColor)
 
                     proThemeBadge(isUnlocked: true)
                 }
 
-                Text(L10n.tr("Synchronizes app appearance, media library, and music mode", "联动全局外观、媒体库与音乐模式配色"))
+                Text(L10n.localized("silk.app.ui.synchronizes_app_appearance_media_lib_4c7064", defaultValue: "Synchronizes app appearance, media library, and music mode"))
                     .font(.system(size: 10.5))
                     .foregroundColor(secondaryTextColor)
             }
@@ -625,7 +618,7 @@ public struct SilkSettingsView: View {
 
     private var languageRow: some View {
         HStack {
-            Text(L10n.tr("Language", "界面语言"))
+            Text(L10n.localized("silk.app.ui.language", defaultValue: "Language"))
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(primaryTextColor)
             Spacer()
@@ -646,35 +639,35 @@ public struct SilkSettingsView: View {
         VStack(spacing: sectionOuterSpacing) {
             // Group 1: 播放与连续性
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Playback & Continuity", "播放与连续性"))
+                sectionTitle(L10n.localized("silk.app.ui.playback_continuity", defaultValue: "Playback & Continuity"))
                 settingsFormCard {
                     settingsToggleRow(
-                        title: L10n.tr("Auto Play", "自动播放"),
-                        subtitle: L10n.tr("Automatically start playback when opening media", "载入视频时自动开始播放"),
+                        title: L10n.localized("silk.app.ui.auto_play", defaultValue: "Auto Play"),
+                        subtitle: L10n.localized("silk.app.ui.automatically_start_playback_when_ope_636db8", defaultValue: "Automatically start playback when opening media"),
                         isOn: $settings.autoPlayOnLoad
                     )
 
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Continuous Playback", "连续播放"),
-                        subtitle: L10n.tr("Automatically play next item in playlist", "播放结束时自动连播下一集"),
+                        title: L10n.localized("silk.app.ui.continuous_playback", defaultValue: "Continuous Playback"),
+                        subtitle: L10n.localized("silk.app.ui.automatically_play_next_item_in_playlist", defaultValue: "Automatically play next item in playlist"),
                         isOn: $settings.autoPlayNextItem
                     )
 
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Dual Playlist Mode", "双列表模式"),
-                        subtitle: L10n.tr("Separates video and music queues in drawer", "在侧边抽屉中分列管理视频与音乐"),
+                        title: L10n.localized("silk.app.ui.dual_playlist_mode", defaultValue: "Dual Playlist Mode"),
+                        subtitle: L10n.localized("silk.app.ui.separates_video_and_music_queues_in_drawer", defaultValue: "Separates video and music queues in drawer"),
                         isOn: $settings.dualPlaylistMode
                     )
 
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Resume Playback", "记住播放进度"),
-                        subtitle: L10n.tr("Resume playback from last saved position", "再次打开同一视频从上次断点恢复"),
+                        title: L10n.localized("silk.app.ui.resume_playback", defaultValue: "Resume Playback"),
+                        subtitle: L10n.localized("silk.app.ui.resume_playback_from_last_saved_position", defaultValue: "Resume playback from last saved position"),
                         isOn: $settings.resumePlayback
                     )
 
@@ -683,10 +676,10 @@ public struct SilkSettingsView: View {
                     // Playback History
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2.5) {
-                            Text(L10n.tr("Playback History", "媒体播放历史"))
+                            Text(L10n.localized("silk.app.ui.playback_history", defaultValue: "Playback History"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(primaryTextColor)
-                            Text(L10n.tr("Remembers progress and breakpoint memories", "记住播放历史记录与断点数据"))
+                            Text(L10n.localized("silk.app.ui.remembers_progress_and_breakpoint_memories", defaultValue: "Remembers progress and breakpoint memories"))
                                 .font(.system(size: 10.5))
                                 .foregroundColor(secondaryTextColor)
                         }
@@ -698,7 +691,7 @@ public struct SilkSettingsView: View {
                                 .controlSize(.small)
 
                             lanPillButton(
-                                title: L10n.tr("Clear…", "清除…"),
+                                title: L10n.localized("silk.app.ui.clear", defaultValue: "Clear…"),
                                 isDestructive: true,
                                 disabled: false
                             ) {
@@ -713,19 +706,19 @@ public struct SilkSettingsView: View {
 
             // Group 2: 操控交互与全屏显示
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Controls & On-Screen Display", "操控交互与全屏显示"))
+                sectionTitle(L10n.localized("silk.app.ui.controls_on_screen_display", defaultValue: "Controls & On-Screen Display"))
                 settingsFormCard {
                     settingsToggleRow(
-                        title: L10n.tr("Show Clock in Fullscreen", "全屏右上角显示时钟"),
-                        subtitle: L10n.tr("Displays system clock HUD during fullscreen playback", "全屏播放时在右上角常驻显示系统时钟"),
+                        title: L10n.localized("silk.app.ui.show_clock_in_fullscreen", defaultValue: "Show Clock in Fullscreen"),
+                        subtitle: L10n.localized("silk.app.ui.displays_system_clock_hud_during_full_85aa2f", defaultValue: "Displays system clock HUD during fullscreen playback"),
                         isOn: $settings.showLocalTimeInFullscreen
                     )
 
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Ambient Letterbox Fill", "黑边环境光柔化"),
-                        subtitle: L10n.tr("Fill cinema letterbox bars with a subtle blurred glow from the video", "宽银幕电影上下/左右留白时，填充柔和低亮度的画面环境光"),
+                        title: L10n.localized("silk.app.ui.ambient_letterbox_fill", defaultValue: "Ambient Letterbox Fill"),
+                        subtitle: L10n.localized("silk.app.ui.fill_cinema_letterbox_bars_with_a_sub_2816f5", defaultValue: "Fill cinema letterbox bars with a subtle blurred glow from the video"),
                         showProBadge: true,
                         isOn: proFeatureBinding($settings.ambientLetterboxFill)
                     )
@@ -735,27 +728,24 @@ public struct SilkSettingsView: View {
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Hardware Dynamic Vision Passthrough", "原生硬件动态视界直通"),
-                        subtitle: L10n.tr(
-                            "Direct AVSampleBufferDisplayLayer passthrough for Dolby Vision P5/P8.1/P8.4 & HDR10+ (bypasses Metal enhancement & ambient fill)",
-                            "通过系统硬件层直通渲染杜比视界 P5/P8.1/P8.4 与 HDR10+（直通激活时自动旁路画质增强与环境光）"
-                        ),
+                        title: L10n.localized("silk.app.ui.hardware_dynamic_vision_passthrough", defaultValue: "Hardware Dynamic Vision Passthrough"),
+                        subtitle: L10n.localized("silk.app.ui.direct_avsamplebufferdisplaylayer_pas_4749a4", defaultValue: "Direct AVSampleBufferDisplayLayer passthrough for Dolby Vision P5/P8.1/P8.4 & HDR10+ (bypasses Metal enhancement & ambient fill)"),
                         isOn: $settings.hardwareDynamicVisionEnabled
                     )
 
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Spatial Audio (DD+ Atmos)", "空间音频 (DD+ Atmos)"),
-                        subtitle: L10n.tr("Native E-AC-3 JOC passthrough to Apple Spatial Audio / Dolby MAT", "E-AC-3 JOC 音轨直通系统渲染器，支持 AirPods 空间音频与 Atmos 回音壁"),
+                        title: L10n.localized("silk.app.ui.spatial_audio_dd_atmos", defaultValue: "Spatial Audio (DD+ Atmos)"),
+                        subtitle: L10n.localized("silk.app.ui.native_e_ac_3_joc_passthrough_to_appl_3901ff", defaultValue: "Native E-AC-3 JOC passthrough to Apple Spatial Audio / Dolby MAT"),
                         isOn: $settings.spatialAudioEnabled
                     )
 
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.tr("Exclusive Bitstream Passthrough", "独占源码直通 (AC-3 / DTS)"),
-                        subtitle: L10n.tr("Uses CoreAudio Hog Mode via optical/USB/HDMI for external AV receivers", "通过 CoreAudio 独占模式输出 IEC 61937 源码流至外接功放（不支持设备自动回退）"),
+                        title: L10n.localized("silk.app.ui.exclusive_bitstream_passthrough", defaultValue: "Exclusive Bitstream Passthrough"),
+                        subtitle: L10n.localized("silk.app.ui.uses_coreaudio_hog_mode_via_optical_u_4b5e03", defaultValue: "Uses CoreAudio Hog Mode via optical/USB/HDMI for external AV receivers"),
                         isOn: $settings.bitstreamPassthroughEnabled
                     )
 
@@ -763,16 +753,16 @@ public struct SilkSettingsView: View {
 
                     // Seek Step Duration
                     HStack {
-                        Text(L10n.tr("Seek Step Duration", "进度快进步长"))
+                        Text(L10n.localized("silk.app.ui.seek_step_duration", defaultValue: "Seek Step Duration"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(primaryTextColor)
                         Spacer()
                         Picker("", selection: seekStepPickerBinding) {
-                            Text("5 " + L10n.tr("Seconds", "秒")).tag(5.0)
-                            Text("10 " + L10n.tr("Seconds", "秒")).tag(10.0)
-                            Text("15 " + L10n.tr("Seconds", "秒")).tag(15.0)
-                            Text("30 " + L10n.tr("Seconds", "秒")).tag(30.0)
-                            Text(L10n.tr("Custom...", "自定义...")).tag(-1.0)
+                            Text("5 " + L10n.localized("silk.app.ui.seconds", defaultValue: "Seconds")).tag(5.0)
+                            Text("10 " + L10n.localized("silk.app.ui.seconds", defaultValue: "Seconds")).tag(10.0)
+                            Text("15 " + L10n.localized("silk.app.ui.seconds", defaultValue: "Seconds")).tag(15.0)
+                            Text("30 " + L10n.localized("silk.app.ui.seconds", defaultValue: "Seconds")).tag(30.0)
+                            Text(L10n.localized("silk.app.ui.custom", defaultValue: "Custom...")).tag(-1.0)
                         }
                         .labelsHidden()
                         .controlSize(.small)
@@ -782,7 +772,7 @@ public struct SilkSettingsView: View {
 
                     if isCustomSeekStepExpanded {
                         HStack(spacing: 8) {
-                            Text(L10n.tr("Custom Step (0.1–60.0s)", "自定义步长 (0.1–60.0 秒)"))
+                            Text(L10n.localized("silk.app.ui.custom_step_0_1_60_0s", defaultValue: "Custom Step (0.1–60.0s)"))
                                 .font(.system(size: 11.5))
                                 .foregroundColor(secondaryTextColor)
                             Spacer()
@@ -801,7 +791,7 @@ public struct SilkSettingsView: View {
                                             commitCustomSeekStepText()
                                         }
                                     }
-                                Text(L10n.tr("s", "秒"))
+                                Text(L10n.localized("silk.app.ui.s", defaultValue: "s"))
                                     .font(.system(size: 11.5))
                                     .foregroundColor(secondaryTextColor)
                                 Stepper(
@@ -825,7 +815,7 @@ public struct SilkSettingsView: View {
 
                     // Scroll Wheel Action
                     HStack {
-                        Text(L10n.tr("Scroll Wheel Action", "滚轮滚动操作"))
+                        Text(L10n.localized("silk.app.ui.scroll_wheel_action", defaultValue: "Scroll Wheel Action"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(primaryTextColor)
                         Spacer()
@@ -844,7 +834,7 @@ public struct SilkSettingsView: View {
 
                     // Double Click Action
                     HStack {
-                        Text(L10n.tr("Double-Click Action", "双击画面操作"))
+                        Text(L10n.localized("silk.app.ui.double_click_action", defaultValue: "Double-Click Action"))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundColor(primaryTextColor)
                         Spacer()
@@ -874,10 +864,7 @@ public struct SilkSettingsView: View {
     }
 
     private var formattedPosterCacheSize: String {
-        if posterCacheBytes <= 0 {
-            return "0 KB"
-        }
-        return ByteCountFormatter.string(fromByteCount: posterCacheBytes, countStyle: .file)
+        L10n.formatByteCount(max(0, posterCacheBytes))
     }
 
     nonisolated private static func computePosterCacheBytes() -> Int64 {
@@ -926,18 +913,15 @@ public struct SilkSettingsView: View {
                 SilkGlassSystemIcon("key.horizontal", size: 16.5, tint: isProThemed ? currentTheme.accentColor : Color.accentColor)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("Activate Pro Features", "激活 Pro 功能"))
+                    Text(L10n.localized("silk.app.ui.activate_pro_features", defaultValue: "Activate Pro Features"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(primaryTextColor)
 
-                    Text(L10n.tr("Version \(appVersionLabel)", "版本 \(appVersionLabel)"))
+                    Text(L10n.localizedFormat("silk.app.fmt.version_label", defaultFormat: "Version %@", appVersionLabel))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(secondaryTextColor)
 
-                    Text(L10n.tr(
-                        "Enter an activation key for local, external drive, and NAS media library plus Music Mode.",
-                        "激活后解锁本地、外置硬盘与 NAS 媒体库海报墙及独立音乐模式。"
-                    ))
+                    Text(L10n.localized("silk.app.ui.enter_an_activation_key_for_local_ext_8ac745", defaultValue: "Enter an activation key for local, external drive, and NAS media library plus Music Mode."))
                     .font(.system(size: 10.5))
                     .foregroundColor(secondaryTextColor)
 
@@ -948,7 +932,7 @@ public struct SilkSettingsView: View {
                                 SilkProIconManager.syncApplicationIcon(isProActive: true)
                             }
                         } label: {
-                            Text(L10n.tr("Restore Pro Activation", "恢复 Pro 授权"))
+                            Text(L10n.localized("silk.app.ui.restore_pro_activation", defaultValue: "Restore Pro Activation"))
                                 .font(.system(size: 11))
                         }
                         .buttonStyle(.link)
@@ -961,7 +945,7 @@ public struct SilkSettingsView: View {
 
             HStack(spacing: 8) {
                 TextField(
-                    L10n.tr("Enter activation key...", "输入激活码…"),
+                    L10n.localized("silk.app.ui.enter_activation_key", defaultValue: "Enter activation key..."),
                     text: $licenseKeyInput
                 )
                 .textFieldStyle(.roundedBorder)
@@ -978,7 +962,7 @@ public struct SilkSettingsView: View {
                             .controlSize(.small)
                             .frame(width: 44)
                     } else {
-                        Text(L10n.tr("Activate", "激活"))
+                        Text(L10n.localized("silk.app.ui.activate", defaultValue: "Activate"))
                             .font(.system(size: 12, weight: .medium))
                     }
                 }
@@ -995,16 +979,14 @@ public struct SilkSettingsView: View {
                 Button {
                     if let url = licenseEngine.purchaseURL {
                         NSWorkspace.shared.open(url)
-                    } else if let websiteURL = URL(string: "https://silkplayer.com") {
-                        NSWorkspace.shared.open(websiteURL)
+                    } else if let pricingURL = URL(string: "https://silkplayer.com/#pricing") {
+                        NSWorkspace.shared.open(pricingURL)
                     } else {
                         showPurchasePendingAlert = true
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(licenseEngine.purchaseURL != nil
-                             ? L10n.tr("Buy", "购买")
-                             : L10n.tr("Website", "前往官网"))
+                        Text(L10n.localized("silk.app.ui.website", defaultValue: "Buy License"))
                         SilkGlassSystemIcon("arrow.up.right", size: 12.5, tint: primaryTextColor)
                     }
                     .font(.system(size: 12, weight: .medium))
@@ -1044,7 +1026,7 @@ public struct SilkSettingsView: View {
             // Group 1: Media Library Switches
             VStack(spacing: sectionHeaderSpacing) {
                 HStack(spacing: 6) {
-                    Text(L10n.tr("Media Library", "媒体库"))
+                    Text(L10n.localized("silk.app.ui.media_library", defaultValue: "Media Library"))
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(isProThemed ? currentTheme.secondaryText : .secondary)
                     proThemeBadge(isUnlocked: licenseEngine.isProActive)
@@ -1055,7 +1037,7 @@ public struct SilkSettingsView: View {
                             }
                         } label: {
                             HStack(spacing: 2.5) {
-                                Text(L10n.tr("Get Pro", "获取 Pro"))
+                                Text(L10n.localized("silk.app.ui.get_pro", defaultValue: "Get Pro"))
                                 SilkGlassSystemIcon("arrow.up.right", size: 11, tint: Color.accentColor)
                             }
                             .font(.system(size: 10, weight: .medium))
@@ -1076,44 +1058,32 @@ public struct SilkSettingsView: View {
                 settingsFormCard {
                     Group {
                         settingsToggleRow(
-                            title: L10n.tr("Enable Media Library", "启用媒体库"),
-                            subtitle: L10n.tr(
-                                "Manage local, external, and network media. Your folders and history stay saved if turned off.",
-                                "支持本地、外置硬盘和局域网媒体；关闭后保留目录与播放记录。"
-                            ),
+                            title: L10n.localized("silk.app.ui.enable_media_library", defaultValue: "Enable Media Library"),
+                            subtitle: L10n.localized("silk.app.ui.manage_local_external_and_network_med_eb468d", defaultValue: "Manage local, external, and network media. Your folders and history stay saved if turned off."),
                             isOn: proFeatureBinding($settings.proLibraryHomeEnabled)
                         )
 
                         cardRowDivider
 
                         settingsToggleRow(
-                            title: L10n.tr("Auto-Scan Sources on Launch", "启动时自动更新媒体源"),
-                            subtitle: L10n.tr(
-                                "Automatically scan local, external, and network folders on launch.",
-                                "启动时自动扫描本地、外置硬盘和局域网目录。"
-                            ),
+                            title: L10n.localized("silk.app.ui.auto_scan_sources_on_launch", defaultValue: "Auto-Scan Sources on Launch"),
+                            subtitle: L10n.localized("silk.app.ui.automatically_scan_local_external_and_cdf872", defaultValue: "Automatically scan local, external, and network folders on launch."),
                             isOn: proFeatureBinding($settings.proAutoScanOnLaunch)
                         )
 
                         cardRowDivider
 
                         settingsToggleRow(
-                            title: L10n.tr("Auto-Match Missing Posters", "扫描后自动匹配缺失海报"),
-                            subtitle: L10n.tr(
-                                "Automatically fetch missing posters and metadata online after scanning.",
-                                "目录扫描完成后自动联网补全缺失的影视海报与简介。"
-                            ),
+                            title: L10n.localized("silk.app.ui.auto_match_missing_posters", defaultValue: "Auto-Match Missing Posters"),
+                            subtitle: L10n.localized("silk.app.ui.automatically_fetch_missing_posters_a_194500", defaultValue: "Automatically fetch missing posters and metadata online after scanning."),
                             isOn: proFeatureBinding($settings.proAutoScrapeAfterScan)
                         )
 
                         cardRowDivider
 
                         settingsToggleRow(
-                            title: L10n.tr("iCloud Playback Sync", "iCloud 跨设备播放同步"),
-                            subtitle: L10n.tr(
-                                "Sync playback progress across Macs signed into the same Apple Account.",
-                                "通过个人 iCloud 云盘在同账号 Mac 间同步播放进度。"
-                            ),
+                            title: L10n.localized("silk.app.ui.icloud_playback_sync", defaultValue: "iCloud Playback Sync"),
+                            subtitle: L10n.localized("silk.app.ui.sync_playback_progress_across_macs_si_be182e", defaultValue: "Sync playback progress across Macs signed into the same Apple Account."),
                             isOn: proFeatureBinding($settings.enableCloudPlaybackSync)
                         )
                     }
@@ -1124,20 +1094,26 @@ public struct SilkSettingsView: View {
 
             // Group 2: Index & Metadata
             VStack(spacing: sectionHeaderSpacing) {
-                sectionTitle(L10n.tr("Index & Metadata", "索引与元数据"), showProBadge: true)
+                sectionTitle(L10n.localized("silk.app.ui.index_metadata", defaultValue: "Index & Metadata"), showProBadge: true)
                 settingsFormCard {
                     // Row 1: Media Library Index
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2.5) {
-                            Text(L10n.tr("Media Library Index", "媒体库索引"))
+                            Text(L10n.localized("silk.app.ui.media_library_index", defaultValue: "Media Library Index"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(primaryTextColor)
 
                             Text(libraryEngine.isScanning
-                                 ? L10n.tr("Scanning \(libraryEngine.scanningSourceName ?? "")...", "正在扫描 \(libraryEngine.scanningSourceName ?? "")…")
-                                 : L10n.tr(
-                                     "\(libraryEngine.sources.count) sources · \(libraryEngine.items.count) items indexed",
-                                     "已接入 \(libraryEngine.sources.count) 个目录源 · 共 \(libraryEngine.items.count) 条记录"
+                                 ? L10n.localizedFormat(
+                                     "silk.app.fmt.scanning_source",
+                                     defaultFormat: "Scanning %@...",
+                                     libraryEngine.scanningSourceName ?? ""
+                                 )
+                                 : L10n.localizedFormat(
+                                     "silk.app.fmt.dot_pair",
+                                     defaultFormat: "%1$@ · %2$@",
+                                     L10n.localizedFormat("silk.app.plural.library_sources", defaultFormat: "%lld sources", libraryEngine.sources.count),
+                                     L10n.localizedFormat("silk.app.plural.library_items_indexed", defaultFormat: "%lld items indexed", libraryEngine.items.count)
                                  ))
                                 .font(.system(size: 10.5))
                                 .foregroundColor(secondaryTextColor)
@@ -1148,8 +1124,8 @@ public struct SilkSettingsView: View {
 
                         lanPillButton(
                             title: libraryEngine.isScanning
-                                ? L10n.tr("Scanning…", "扫描中…")
-                                : L10n.tr("Scan Now", "立即扫描"),
+                                ? L10n.localized("silk.app.ui.scanning", defaultValue: "Scanning…")
+                                : L10n.localized("silk.app.ui.scan_now", defaultValue: "Scan Now"),
                             disabled: libraryEngine.sources.isEmpty || libraryEngine.isScanning || !licenseEngine.isProActive
                         ) {
                             Task {
@@ -1165,14 +1141,11 @@ public struct SilkSettingsView: View {
                     // Row 2: Small Video Sample Filter
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2.5) {
-                            Text(L10n.tr("Small Video Filter", "小体积视频过滤"))
+                            Text(L10n.localized("silk.app.ui.small_video_filter", defaultValue: "Small Video Filter"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(primaryTextColor)
 
-                            Text(L10n.tr(
-                                "Skip trailer and sample clips below threshold",
-                                "扫描时自动跳过小于指定体积的预告片或样本"
-                            ))
+                            Text(L10n.localized("silk.app.ui.skip_trailer_and_sample_clips_below_t_abdd22", defaultValue: "Skip trailer and sample clips below threshold"))
                             .font(.system(size: 10.5))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
@@ -1181,9 +1154,9 @@ public struct SilkSettingsView: View {
                         Spacer(minLength: 8)
 
                         Picker("", selection: $settings.proMinVideoFileSizeMB) {
-                            Text(L10n.tr("Off", "不过滤")).tag(0)
-                            Text(L10n.tr("Under 50 MB", "小于 50 MB")).tag(50)
-                            Text(L10n.tr("Under 100 MB", "小于 100 MB")).tag(100)
+                            Text(L10n.localized("silk.app.ui.off", defaultValue: "Off")).tag(0)
+                            Text(L10n.localized("silk.app.ui.under_50_mb", defaultValue: "Under 50 MB")).tag(50)
+                            Text(L10n.localized("silk.app.ui.under_100_mb", defaultValue: "Under 100 MB")).tag(100)
                         }
                         .labelsHidden()
                         .controlSize(.small)
@@ -1196,18 +1169,26 @@ public struct SilkSettingsView: View {
                     // Row 3: Poster Scraping & Cache
                     HStack(alignment: .center, spacing: 10) {
                         VStack(alignment: .leading, spacing: 2.5) {
-                            Text(L10n.tr("Poster & Metadata Cache", "海报刮削与缓存"))
+                            Text(L10n.localized("silk.app.ui.poster_metadata_cache", defaultValue: "Poster & Metadata Cache"))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundColor(primaryTextColor)
 
                             Text(scraperService.isScraping
-                                 ? L10n.tr(
-                                     "Matching metadata (\(scraperService.scrapedCount)/\(max(1, scraperService.totalCount)))...",
-                                     "正在匹配海报元数据 (\(scraperService.scrapedCount)/\(max(1, scraperService.totalCount)))…"
+                                 ? L10n.localizedFormat(
+                                     "silk.app.fmt.matching_metadata",
+                                     defaultFormat: "Matching metadata (%1$lld/%2$lld)...",
+                                     scraperService.scrapedCount,
+                                     max(1, scraperService.totalCount)
                                  )
-                                 : L10n.tr(
-                                     "Cache \(formattedPosterCacheSize) · \(missingPosterRecords.count) unscraped",
-                                     "缓存占用 \(formattedPosterCacheSize) · 待补全 \(missingPosterRecords.count) 项"
+                                 : L10n.localizedFormat(
+                                     "silk.app.fmt.cache_and_unscraped",
+                                     defaultFormat: "Cache %1$@ · %2$@",
+                                     formattedPosterCacheSize,
+                                     L10n.localizedFormat(
+                                         "silk.app.plural.unscraped_items",
+                                         defaultFormat: "%lld unscraped",
+                                         missingPosterRecords.count
+                                     )
                                  ))
                                 .font(.system(size: 10.5))
                                 .foregroundColor(secondaryTextColor)
@@ -1218,9 +1199,22 @@ public struct SilkSettingsView: View {
 
                         HStack(spacing: 6) {
                             lanPillButton(
+                                title: L10n.localized("silk.cmd.rescrape_current_lang", defaultValue: "Re-scrape All"),
+                                disabled: libraryEngine.items.filter({ $0.kind != .audio }).isEmpty || scraperService.isScraping || !licenseEngine.isProActive
+                            ) {
+                                let targets = libraryEngine.items.filter { $0.kind != .audio }
+                                Task {
+                                    scraperService.resetDetailAttemptCache()
+                                    await scraperService.scrapeBatch(records: targets, forceAll: true)
+                                    refreshPosterCacheSize()
+                                }
+                            }
+                            .help(L10n.localized("silk.app.library.rescrape_current_lang", defaultValue: "Re-scrape Metadata in Current Language"))
+
+                            lanPillButton(
                                 title: scraperService.isScraping
-                                    ? L10n.tr("Matching…", "刮削中…")
-                                    : L10n.tr("Match Missing", "补全刮削"),
+                                    ? L10n.localized("silk.app.ui.matching", defaultValue: "Matching…")
+                                    : L10n.localized("silk.app.ui.match_missing", defaultValue: "Match Missing"),
                                 disabled: missingPosterRecords.isEmpty || scraperService.isScraping || !licenseEngine.isProActive
                             ) {
                                 let targets = missingPosterRecords
@@ -1231,7 +1225,7 @@ public struct SilkSettingsView: View {
                             }
 
                             lanPillButton(
-                                title: L10n.tr("Clear Cache", "清理缓存"),
+                                title: L10n.localized("silk.app.ui.clear_cache", defaultValue: "Clear Cache"),
                                 disabled: posterCacheBytes <= 0 || scraperService.isScraping || !licenseEngine.isProActive
                             ) {
                                 clearLocalPosterCache()
@@ -1379,10 +1373,7 @@ public struct SilkSettingsView: View {
                     }
                 }
 
-                Text(L10n.tr(
-                    "Native · Minimal · Ultra-light · Effortless",
-                    "原生 · 极简 · 极轻 · 易用"
-                ))
+                Text(L10n.localized("silk.app.ui.native_minimal_ultra_light_effortless", defaultValue: "Native · Minimal · Ultra-light · Effortless"))
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(.secondary.opacity(0.9))
             }
@@ -1396,12 +1387,12 @@ public struct SilkSettingsView: View {
                         HStack(spacing: 6) {
                             SilkGlassSystemIcon("checkmark.seal.fill", size: 16, tint: Color.green)
 
-                            Text(L10n.tr("Pro · Activated", "Pro · 已激活"))
+                            Text(L10n.localized("silk.app.ui.pro_activated", defaultValue: "Pro · Activated"))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(primaryTextColor)
                         }
 
-                        Text(L10n.tr("Version \(appVersionLabel)", "版本 \(appVersionLabel)"))
+                        Text(L10n.localizedFormat("silk.app.fmt.version_label", defaultFormat: "Version %@", appVersionLabel))
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundColor(secondaryTextColor)
                     }
@@ -1419,25 +1410,25 @@ public struct SilkSettingsView: View {
             settingsFormCard {
                 aboutInfoRow(
                     icon: "sparkles.tv",
-                    title: L10n.tr("Rendering Pipeline", "渲染管线"),
+                    title: L10n.localized("silk.app.ui.rendering_pipeline", defaultValue: "Rendering Pipeline"),
                     value: "Apple Silicon Metal Direct (Zero-Copy)"
                 )
                 cardRowDivider
                 aboutInfoRow(
                     icon: "slider.horizontal.3",
-                    title: L10n.tr("Decode Core", "解码核心"),
+                    title: L10n.localized("silk.app.ui.decode_core", defaultValue: "Decode Core"),
                     value: "SilkCoreKit · VideoToolbox HW · FFmpeg (LGPL)"
                 )
                 cardRowDivider
                 aboutInfoRow(
                     icon: "checkmark.seal.fill",
-                    title: L10n.tr("Application Shell", "应用框架"),
+                    title: L10n.localized("silk.app.ui.application_shell", defaultValue: "Application Shell"),
                     value: "GNU LGPL v3.0"
                 )
                 cardRowDivider
                 aboutInfoRow(
                     icon: "lock.fill",
-                    title: L10n.tr("Core Engine", "核心引擎"),
+                    title: L10n.localized("silk.app.ui.core_engine", defaultValue: "Core Engine"),
                     value: "SilkCoreKit Proprietary"
                 )
             }
@@ -1446,7 +1437,7 @@ public struct SilkSettingsView: View {
             Spacer().frame(height: 14)
 
             // Action Links & Updates
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button {
                     updateService.checkManually()
                 } label: {
@@ -1458,11 +1449,13 @@ public struct SilkSettingsView: View {
                         } else {
                             SilkGlassSystemIcon("arrow.triangle.2.circlepath", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
                         }
-                        Text(L10n.tr("Check for Updates", "检查更新"))
+                        Text(L10n.localized("silk.app.ui.check_for_updates", defaultValue: "Check for Updates"))
                             .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .foregroundColor(isProThemed ? currentTheme.primaryText : .primary)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4.5)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -1484,11 +1477,13 @@ public struct SilkSettingsView: View {
                 } label: {
                     HStack(spacing: 5) {
                         SilkGlassSystemIcon("safari", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
-                        Text(L10n.tr("Project Website", "产品官网"))
+                        Text(L10n.localized("silk.app.ui.project_website", defaultValue: "Project Website"))
                             .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .foregroundColor(isProThemed ? currentTheme.primaryText : .primary)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4.5)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -1508,11 +1503,13 @@ public struct SilkSettingsView: View {
                 } label: {
                     HStack(spacing: 5) {
                         SilkGlassSystemIcon("doc.text", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
-                        Text(L10n.tr("Licenses & Notices", "开源与第三方许可"))
+                        Text(L10n.localized("silk.app.ui.licenses_notices", defaultValue: "Licenses & Notices"))
                             .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .foregroundColor(isProThemed ? currentTheme.primaryText : .primary)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 4.5)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -1527,10 +1524,11 @@ public struct SilkSettingsView: View {
                 .focusable(false)
                 .focusEffectDisabled()
             }
+            .padding(.horizontal, tabHorizontalPadding)
 
             Spacer().frame(height: 8)
 
-            Text("Copyright © 2026 SilkPlayer. All rights reserved.")
+            Text(L10n.localized("silk.about.copyright", defaultValue: "Copyright © 2026 SilkPlayer. All rights reserved."))
                 .font(.system(size: 10.5))
                 .foregroundColor(.secondary.opacity(0.6))
                 .padding(.bottom, tabBottomPadding)
@@ -1644,8 +1642,8 @@ public struct SilkSettingsView: View {
             isUnlocked: isUnlocked
         )
         .help(isUnlocked
-            ? L10n.tr("SilkPlayer Pro active: Slate & Warm White unlocked", "SilkPlayer Pro 已激活：深灰与暖白专属主题已解锁")
-            : L10n.tr("Upgrade to SilkPlayer Pro in About to unlock custom themes", "激活 SilkPlayer Pro 即可解锁深灰与暖白专属主题"))
+            ? L10n.localized("silk.app.ui.silkplayer_pro_active_slate_warm_whit_9106a0", defaultValue: "SilkPlayer Pro active: Slate & Warm White unlocked")
+            : L10n.localized("silk.app.ui.upgrade_to_silkplayer_pro_in_about_to_55cd69", defaultValue: "Upgrade to SilkPlayer Pro in About to unlock custom themes"))
     }
 
     private func selectFolder() {
@@ -1656,7 +1654,7 @@ public struct SilkSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         panel.appearance = settings.effectiveNSAppearance
-        panel.prompt = L10n.tr("Select", "选择")
+        panel.prompt = L10n.localized("silk.app.ui.select", defaultValue: "Select")
         if panel.runModal() == .OK, let url = panel.url {
             settings.screenshotDirectory = url.path
         }
@@ -1712,6 +1710,7 @@ private struct SettingsTabButton: View {
     let theme: SilkLibraryTheme
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered = false
 
     private var tabGlassSymbol: SilkGlassSymbol? {
@@ -1755,11 +1754,15 @@ private struct SettingsTabButton: View {
 
                 Text(title)
                     .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            .padding(.horizontal, 12)
             .foregroundColor(isSelected
                 ? (isProThemed ? theme.accentColor : .primary)
                 : (isProThemed ? theme.secondaryText : .secondary))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 88)
+            .frame(maxHeight: .infinity)
             .background(
                 Group {
                     if isSelected {
@@ -1770,6 +1773,14 @@ private struct SettingsTabButton: View {
                                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                                         .stroke(Color.white.opacity(0.28), lineWidth: 0.75)
                                 )
+                        } else if !isLightPro && colorScheme == .dark {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.white.opacity(0.13))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
+                                )
+                                .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
                         } else {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(isLightPro ? theme.cardSurface : Color(nsColor: .controlBackgroundColor))
@@ -1777,7 +1788,7 @@ private struct SettingsTabButton: View {
                         }
                     } else if isHovered {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.primary.opacity(0.04))
+                            .fill((isIceBlue || (!isLightPro && colorScheme == .dark)) ? Color.white.opacity(0.05) : Color.primary.opacity(0.04))
                     } else {
                         Color.clear
                     }

@@ -35,9 +35,9 @@ public enum AppearanceMode: String, CaseIterable, Identifiable, Codable, Sendabl
 
     public var title: String {
         switch self {
-        case .system: return L10n.tr("System", "跟随系统")
-        case .light: return L10n.tr("Light", "浅色")
-        case .dark: return L10n.tr("Dark", "深色")
+        case .system: return L10n.localized("silk.app.ui.system", defaultValue: "System")
+        case .light: return L10n.localized("silk.app.ui.light", defaultValue: "Light")
+        case .dark: return L10n.localized("silk.app.ui.dark", defaultValue: "Dark")
         }
     }
 
@@ -59,16 +59,57 @@ public enum AppearanceMode: String, CaseIterable, Identifiable, Codable, Sendabl
 }
 
 public enum AppLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
-    case zhHans = "zh-Hans"
     case en = "en"
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case es = "es"
+    case fr = "fr"
+    case de = "de"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .zhHans: return "简体中文"
         case .en: return "English"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
         }
+    }
+
+    public var lprojLookupOrder: [String] {
+        switch self {
+        case .zhHant: return ["zh-Hant", "zh_Hant", "zh-Hans", "en"]
+        case .zhHans: return ["zh-Hans", "zh_Hans", "zh", "en"]
+        case .es: return ["es", "en"]
+        case .fr: return ["fr", "en"]
+        case .de: return ["de", "en"]
+        case .en: return ["en", "Base"]
+        }
+    }
+
+    public nonisolated static func from(preferredIdentifier identifier: String) -> AppLanguage? {
+        let normalized = identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return nil }
+        if normalized.hasPrefix("zh") {
+            if normalized.contains("hant")
+                || normalized.contains("-tw")
+                || normalized.contains("-hk")
+                || normalized.contains("-mo")
+                || normalized.contains("_tw")
+                || normalized.contains("_hk")
+                || normalized.contains("_mo") {
+                return .zhHant
+            }
+            return .zhHans
+        }
+        if normalized.hasPrefix("es") { return .es }
+        if normalized.hasPrefix("fr") { return .fr }
+        if normalized.hasPrefix("de") { return .de }
+        if normalized.hasPrefix("en") { return .en }
+        return nil
     }
 }
 
@@ -82,10 +123,10 @@ public enum DoubleClickAction: String, CaseIterable, Identifiable, Codable, Send
 
     public var displayName: String {
         switch self {
-        case .toggleFullscreen: return L10n.tr("Toggle Fullscreen", "切换全屏")
-        case .playPause: return L10n.tr("Play / Pause", "播放 / 暂停")
-        case .openFile: return L10n.tr("Open File...", "打开文件…")
-        case .none: return L10n.tr("None", "无动作")
+        case .toggleFullscreen: return L10n.localized("silk.app.ui.toggle_fullscreen", defaultValue: "Toggle Fullscreen")
+        case .playPause: return L10n.localized("silk.app.ui.play_pause", defaultValue: "Play / Pause")
+        case .openFile: return L10n.localized("silk.app.ui.open_file", defaultValue: "Open File...")
+        case .none: return L10n.localized("silk.app.ui.none", defaultValue: "None")
         }
     }
 }
@@ -98,8 +139,8 @@ public enum ScrollWheelAction: String, CaseIterable, Identifiable, Codable, Send
 
     public var displayName: String {
         switch self {
-        case .volume: return L10n.tr("Adjust Volume", "调节音量")
-        case .seek: return L10n.tr("Seek Forward / Backward", "快进 / 快退")
+        case .volume: return L10n.localized("silk.app.ui.adjust_volume", defaultValue: "Adjust Volume")
+        case .seek: return L10n.localized("silk.app.ui.seek_forward_backward", defaultValue: "Seek Forward / Backward")
         }
     }
 }
@@ -115,10 +156,10 @@ public enum SubtitleSizePreset: Double, CaseIterable, Identifiable, Codable, Sen
 
     public var displayName: String {
         switch self {
-        case .small: return L10n.tr("Small (80%)", "小 (80%)")
-        case .standard: return L10n.tr("Standard (100%)", "标准 (100%)")
-        case .large: return L10n.tr("Large (125%)", "大 (125%)")
-        case .extraLarge: return L10n.tr("Extra Large (150%)", "特大 (150%)")
+        case .small: return L10n.localized("silk.app.ui.small_80", defaultValue: "Small (80%)")
+        case .standard: return L10n.localized("silk.app.ui.standard_100", defaultValue: "Standard (100%)")
+        case .large: return L10n.localized("silk.app.ui.large_125", defaultValue: "Large (125%)")
+        case .extraLarge: return L10n.localized("silk.app.ui.extra_large_150", defaultValue: "Extra Large (150%)")
         }
     }
 }
@@ -130,14 +171,14 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .singleWindow: return L10n.tr("Single Window", "单窗口")
-        case .multipleWindows: return L10n.tr("Dual Windows", "双窗口")
+        case .singleWindow: return L10n.localized("silk.app.ui.single_window", defaultValue: "Single Window")
+        case .multipleWindows: return L10n.localized("silk.app.ui.dual_windows", defaultValue: "Dual Windows")
         }
     }
     public var description: String {
         switch self {
-        case .singleWindow: return L10n.tr("Always play in a single unified window", "始终使用单一播放窗口")
-        case .multipleWindows: return L10n.tr("Open a second window when main player is already playing", "主窗口正在播放时，允许打开第二个独立播放窗口")
+        case .singleWindow: return L10n.localized("silk.app.ui.always_play_in_a_single_unified_window", defaultValue: "Always play in a single unified window")
+        case .multipleWindows: return L10n.localized("silk.app.ui.open_a_second_window_when_main_player_20c8f0", defaultValue: "Open a second window when main player is already playing")
         }
     }
 }
@@ -200,13 +241,15 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         preferredLanguages: [String] = Locale.preferredLanguages
     ) -> AppLanguage {
         if let rawLang = userDefaults.string(forKey: "appLanguage"),
-           let lang = AppLanguage(rawValue: rawLang) {
+           let lang = AppLanguage(rawValue: rawLang) ?? AppLanguage.from(preferredIdentifier: rawLang) {
             return lang
         }
-        if let preferred = preferredLanguages.first {
-            return preferred.hasPrefix("zh") ? .zhHans : .en
+        for preferred in preferredLanguages {
+            if let matched = AppLanguage.from(preferredIdentifier: preferred) {
+                return matched
+            }
         }
-        return .zhHans
+        return .en
     }
 
     public nonisolated static func syncProcessAppleLanguages(
@@ -214,9 +257,10 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         preferredLanguages: [String] = Locale.preferredLanguages
     ) {
         if let rawLang = userDefaults.string(forKey: "appLanguage"),
-           let lang = AppLanguage(rawValue: rawLang) {
+           let lang = AppLanguage(rawValue: rawLang) ?? AppLanguage.from(preferredIdentifier: rawLang) {
             userDefaults.set([lang.rawValue], forKey: "AppleLanguages")
-        } else if let preferred = preferredLanguages.first, !preferred.hasPrefix("zh"), !preferred.hasPrefix("en") {
+        } else if let preferred = preferredLanguages.first,
+                  AppLanguage.from(preferredIdentifier: preferred) == nil {
             userDefaults.set([AppLanguage.en.rawValue], forKey: "AppleLanguages")
         } else {
             userDefaults.removeObject(forKey: "AppleLanguages")
@@ -318,10 +362,6 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         didSet {
             UserDefaults.standard.set(autoResumeOnLaunch, forKey: "autoResumeOnLaunch")
         }
-    }
-    public var autoResumePlayback: Bool {
-        get { autoResumeOnLaunch }
-        set { autoResumeOnLaunch = newValue }
     }
     public var autoPlayNextItem: Bool {
         didSet {

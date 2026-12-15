@@ -189,6 +189,33 @@ final class Issue034And035Tests: XCTestCase {
         AppSettings.syncProcessAppleLanguages(userDefaults: defaults, preferredLanguages: ["ja-JP"])
         XCTAssertEqual(defaults.stringArray(forKey: "AppleLanguages"), ["en"])
         XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["ja-JP"]), .en)
+
+        // 5. Traditional Chinese variants resolve cleanly to .zhHant without collapsing into .zhHans
+        defaults.removeObject(forKey: "appLanguage")
+        XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["zh-Hant-TW"]), .zhHant)
+        XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["zh-HK"]), .zhHant)
+        XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["zh-Hans-CN"]), .zhHans)
+        XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["es-ES"]), .es)
+        XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["fr-FR"]), .fr)
+        XCTAssertEqual(AppSettings.resolveEffectiveLanguage(userDefaults: defaults, preferredLanguages: ["de-DE"]), .de)
+    }
+
+    func testXcstringsBundlePocResolvesAllSixLanguages() {
+        let expectedGreetings: [AppLanguage: String] = [
+            .en: "SilkPlayer ready",
+            .zhHans: "SilkPlayer 已就绪",
+            .zhHant: "SilkPlayer 已就緒",
+            .es: "SilkPlayer listo",
+            .fr: "SilkPlayer prêt",
+            .de: "SilkPlayer bereit"
+        ]
+        for (language, expected) in expectedGreetings {
+            XCTAssertEqual(
+                L10n.localized("silk.app.poc.greeting", language: language),
+                expected,
+                "Expected .xcstrings PoC greeting for \(language.rawValue)"
+            )
+        }
     }
 
     @MainActor
@@ -246,10 +273,32 @@ final class Issue034And035Tests: XCTestCase {
         let windowSubmenu = try XCTUnwrap(menu.items[8].submenu)
         XCTAssertEqual(
             windowSubmenu.items.map(\.title),
-            ["最小化", "缩放", "将窗口拼贴到屏幕左侧", "将窗口移到 INNOCN 40C1R", "媒体属性 ✓", "前置全部窗口"]
+            ["最小化", "缩放", "将窗口拼贴到屏幕左侧", "将窗口移到 INNOCN 40C1R", "媒体属性", "前置全部窗口"]
         )
+        XCTAssertEqual(windowSubmenu.items[4].state, .on)
+        XCTAssertFalse(windowSubmenu.items[4].title.contains("✓"))
 
-        // Live toggle from Chinese -> English on the same menu bar
+        // Switch across Traditional Chinese, Spanish, French, German, then back to English
+        SilkMainMenuLocalizer.synchronizeMainMenu(menu, language: .zhHant)
+        XCTAssertEqual(menu.items.map(\.title), ["SilkPlayer", "檔案", "編輯", "顯示", "播放", "音訊", "字幕", "影片", "視窗", "輔助說明"])
+        XCTAssertEqual(windowSubmenu.items[4].title, "媒體屬性")
+        XCTAssertEqual(windowSubmenu.items[3].title, "將視窗移至 INNOCN 40C1R")
+
+        SilkMainMenuLocalizer.synchronizeMainMenu(menu, language: .es)
+        XCTAssertEqual(menu.items.map(\.title), ["SilkPlayer", "Archivo", "Edición", "Visualización", "Reproducción", "Audio", "Subtítulos", "Video", "Ventana", "Ayuda"])
+        XCTAssertEqual(appSubmenu.items.last?.title, "Salir de SilkPlayer")
+
+        SilkMainMenuLocalizer.synchronizeMainMenu(menu, language: .fr)
+        XCTAssertEqual(menu.items.map(\.title), ["SilkPlayer", "Fichier", "Édition", "Présentation", "Lecture", "Audio", "Sous-titres", "Vidéo", "Fenêtre", "Aide"])
+        XCTAssertEqual(windowSubmenu.items[4].title, "Propriétés du média")
+        XCTAssertEqual(windowSubmenu.items[3].title, "Déplacer la fenêtre vers INNOCN 40C1R")
+
+        SilkMainMenuLocalizer.synchronizeMainMenu(menu, language: .de)
+        XCTAssertEqual(menu.items.map(\.title), ["SilkPlayer", "Ablage", "Bearbeiten", "Darstellung", "Wiedergabe", "Audio", "Untertitel", "Video", "Fenster", "Hilfe"])
+        XCTAssertEqual(windowSubmenu.items[3].title, "Fenster auf INNOCN 40C1R bewegen")
+        XCTAssertEqual(windowSubmenu.items[4].title, "Medieninfos")
+
+        // Live toggle from German -> English on the same menu bar (verifies German suffix reordering round-trip)
         SilkMainMenuLocalizer.synchronizeMainMenu(menu, isChinese: false)
         XCTAssertEqual(menu.items.map(\.title), ["SilkPlayer", "File", "Edit", "View", "Playback", "Audio", "Subtitle", "Video", "Window", "Help"])
         XCTAssertEqual(appSubmenu.items.map(\.title), ["About SilkPlayer", "Settings...", "Services", "Hide SilkPlayer", "Hide Others", "Show All", "Quit SilkPlayer"])
@@ -257,8 +306,9 @@ final class Issue034And035Tests: XCTestCase {
         XCTAssertEqual(viewSubmenu.items.map(\.title), ["Enter Full Screen"])
         XCTAssertEqual(
             windowSubmenu.items.map(\.title),
-            ["Minimize", "Zoom", "Tile Window to Left of Screen", "Move Window to INNOCN 40C1R", "Media Properties ✓", "Bring All to Front"]
+            ["Minimize", "Zoom", "Tile Window to Left of Screen", "Move Window to INNOCN 40C1R", "Media Properties", "Bring All to Front"]
         )
+        XCTAssertEqual(windowSubmenu.items[4].state, .on)
 
         // Scenario 2: OS Chinese + App English (mixed menu before sync)
         let reverseMenu = makeMixedSystemMainMenu(systemIsChinese: true, customMenusAreChinese: false)
@@ -267,8 +317,9 @@ final class Issue034And035Tests: XCTestCase {
         let reverseWindowSubmenu = try XCTUnwrap(reverseMenu.items[8].submenu)
         XCTAssertEqual(
             reverseWindowSubmenu.items.map(\.title),
-            ["Minimize", "Zoom", "Tile Window to Left of Screen", "Move Window to INNOCN 40C1R", "Media Properties ✓", "Bring All to Front"]
+            ["Minimize", "Zoom", "Tile Window to Left of Screen", "Move Window to INNOCN 40C1R", "Media Properties", "Bring All to Front"]
         )
+        XCTAssertEqual(reverseWindowSubmenu.items[4].state, .on)
     }
 
     @MainActor
@@ -324,12 +375,19 @@ final class Issue034And035Tests: XCTestCase {
             NSMenuItem(title: systemIsChinese ? "进入全屏幕" : "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "")
         ]
 
+        let mediaPropItem = NSMenuItem(
+            title: customMenusAreChinese ? "媒体属性" : "Media Properties",
+            action: nil,
+            keyEquivalent: "i"
+        )
+        mediaPropItem.state = .on
+
         let windowItems: [NSMenuItem] = [
             NSMenuItem(title: systemIsChinese ? "最小化" : "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
             NSMenuItem(title: systemIsChinese ? "缩放" : "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""),
             NSMenuItem(title: systemIsChinese ? "将窗口拼贴到屏幕左侧" : "Tile Window to Left of Screen", action: nil, keyEquivalent: ""),
             NSMenuItem(title: systemIsChinese ? "将窗口移到 INNOCN 40C1R" : "Move Window to INNOCN 40C1R", action: nil, keyEquivalent: ""),
-            NSMenuItem(title: customMenusAreChinese ? "媒体属性 ✓" : "Media Properties ✓", action: nil, keyEquivalent: "i"),
+            mediaPropItem,
             NSMenuItem(title: systemIsChinese ? "前置全部窗口" : "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         ]
 

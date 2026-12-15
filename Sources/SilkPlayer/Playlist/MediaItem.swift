@@ -17,7 +17,10 @@ public struct MediaItem: Identifiable, Hashable, Sendable, Codable {
     public var videoCodec: String?
 
     public var url: URL {
-        URL(fileURLWithPath: path)
+        if path.contains("://"), let remote = URL(string: path) {
+            return remote
+        }
+        return URL(fileURLWithPath: path)
     }
 
     public var fileExtension: String {

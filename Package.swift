@@ -4,6 +4,7 @@ import Foundation
 
 let package = Package(
     name: "SilkPlayer",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
@@ -71,6 +72,9 @@ let package = Package(
                     "SilkCoreKit"
                 ],
             path: "Sources/SilkPlayer",
+            resources: [
+                .process("Resources")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ],
@@ -96,7 +100,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SilkPlayerTests",
-            dependencies: ["SilkPlayer"],
+            dependencies: ["SilkPlayer", "SilkCoreKit"],
             path: "Tests/SilkPlayerTests",
             swiftSettings: [
                 .swiftLanguageMode(.v6)

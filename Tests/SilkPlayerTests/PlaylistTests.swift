@@ -518,6 +518,11 @@ final class PlaylistRegressionTests: XCTestCase {
     XCTAssert(PlayerScrubberView.snapTime(305.0, duration: totalDur, chapters: chapters) == 300.0, "Time 305.0s snaps to chapter 2 at 300.0s")
     XCTAssert(PlayerScrubberView.snapTime(350.0, duration: totalDur, chapters: chapters) == 350.0, "Time 350.0s outside threshold remains unsnapped")
 
+    // Verify Pixel-Based Magnetic Snapping for Long Movies (2 hours = 7200s on 800pt bar -> 6pt = 54s? capped at 15s)
+    let longChapters = [ChapterItem(id: 1, title: "Act I", time: 1800.0)]
+    XCTAssert(PlayerScrubberView.snapTimeByPixel(rawTime: 1790.0, duration: 7200.0, travelSpan: 800.0, chapters: longChapters) == 1800.0, "Within capped 15s threshold snaps to 1800s")
+    XCTAssert(PlayerScrubberView.snapTimeByPixel(rawTime: 1760.0, duration: 7200.0, travelSpan: 800.0, chapters: longChapters) == 1760.0, "40s away does NOT over-snap on a 2-hour movie")
+
     // Demuxer Cache Watermark Headroom Invariant
     let currentPlayTime: Double = 100.0
     let cachedDur: Double = 25.0
@@ -534,7 +539,7 @@ final class PlaylistRegressionTests: XCTestCase {
     let windowMgr = PlayerWindowManager.shared
     windowMgr.openSettings()
     XCTAssert(windowMgr.settingsWindow != nil, "Settings window is instantiated")
-    XCTAssert(windowMgr.settingsWindow?.frame.width == 520, "Settings window width is 520")
+    XCTAssert(windowMgr.settingsWindow?.frame.width == 580, "Settings window width is 580")
     XCTAssert(windowMgr.settingsWindow?.frame.height == 460, "Settings window height matches compact zero-scroll standard")
     XCTAssert(windowMgr.settingsWindow?.collectionBehavior.contains(.fullScreenAuxiliary) == true, "Settings window has .fullScreenAuxiliary behavior")
     XCTAssert(windowMgr.settingsWindow?.collectionBehavior.contains(.canJoinAllSpaces) == true, "Settings window has .canJoinAllSpaces behavior")
@@ -580,7 +585,7 @@ final class PlaylistRegressionTests: XCTestCase {
     windowMgr.openSettings()
     XCTAssert(windowMgr.settingsWindow != nil, "Settings window opened successfully")
     XCTAssert(windowMgr.settingsWindow?.level == .floating, "Settings window is permanently floating above player canvas")
-    XCTAssert(windowMgr.settingsWindow?.frame.width == 520, "Settings window width is 520")
+    XCTAssert(windowMgr.settingsWindow?.frame.width == 580, "Settings window width is 580")
     XCTAssert(windowMgr.settingsWindow?.frame.height == 460, "Settings window height matches compact zero-scroll standard")
     windowMgr.closeSettings()
     XCTAssert(windowMgr.settingsWindow == nil, "Settings window closed cleanly")
@@ -599,9 +604,13 @@ final class PlaylistRegressionTests: XCTestCase {
     XCTAssert(L10n.pause == "暂停", "L10n.pause is '暂停' in Chinese")
     XCTAssert(L10n.open == "打开", "L10n.open is '打开' in Chinese")
 
-    XCTAssert(AppLanguage.allCases.count == 2, "Only zhHans and en are supported")
+    XCTAssert(AppLanguage.allCases.count == 6, "Six LTR languages are supported: en, zh-Hans, zh-Hant, es, fr, de")
     XCTAssert(AppLanguage.zhHans.displayName == "简体中文", "AppLanguage.zhHans display name is '简体中文'")
+    XCTAssert(AppLanguage.zhHant.displayName == "繁體中文", "AppLanguage.zhHant display name is '繁體中文'")
     XCTAssert(AppLanguage.en.displayName == "English", "AppLanguage.en display name is 'English'")
+    XCTAssert(AppLanguage.es.displayName == "Español", "AppLanguage.es display name is 'Español'")
+    XCTAssert(AppLanguage.fr.displayName == "Français", "AppLanguage.fr display name is 'Français'")
+    XCTAssert(AppLanguage.de.displayName == "Deutsch", "AppLanguage.de display name is 'Deutsch'")
 
     // 31. Native Window Aspect Ratio & Minimum Dimensions Constraints Invariants
     print("\n--- Test 31: Native Window Aspect Ratio & Minimum Dimensions Constraints ---")
@@ -1828,7 +1837,7 @@ final class PlaylistRegressionTests: XCTestCase {
 
     let resAudio = WindowDimensionFormatter.format(size: CGSize(width: 520, height: 1026), isAudioOnly: true)
     XCTAssertEqual(resAudio.dimensions, "520 × 1026", "Audio dimensions match Music Mode locked width")
-    XCTAssertEqual(resAudio.ratio, L10n.tr("Fixed Width", "固定宽度"), "Music Mode badge indicates fixed width vertical resizing")
+    XCTAssertEqual(resAudio.ratio, L10n.localized("silk.app.ui.fixed_width", defaultValue: "Fixed Width"), "Music Mode badge indicates fixed width vertical resizing")
 
     let resNative = WindowDimensionFormatter.format(size: CGSize(width: 1920, height: 1080), videoWidth: 1920, videoHeight: 1080)
     XCTAssertEqual(resNative.dimensions, "1920 × 1080", "Native 1080p dimensions")
@@ -2142,7 +2151,12 @@ final class PlaylistRegressionTests: XCTestCase {
         XCTAssertTrue(exported.contains("5.1(side)"))
         XCTAssertTrue(exported.contains("768 kbps"))
         XCTAssertEqual(SilkMediaFormatHelper.formatSampleRate(48_000), "48 kHz (48000 Hz)")
+        let priorByteLang = AppSettings.shared.appLanguage
+        AppSettings.shared.appLanguage = .en
         XCTAssertEqual(SilkMediaFormatHelper.formatByteCount(18 * 1024 * 1024), "18.0 MB")
+        AppSettings.shared.appLanguage = .de
+        XCTAssertEqual(SilkMediaFormatHelper.formatByteCount(18 * 1024 * 1024), "18,0 MB")
+        AppSettings.shared.appLanguage = priorByteLang
 
         player.destroy()
     }

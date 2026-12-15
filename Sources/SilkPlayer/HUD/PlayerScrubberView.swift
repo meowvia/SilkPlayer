@@ -33,7 +33,11 @@ public struct PlaybackModeButton: View {
         .animation(.spring(response: 0.20, dampingFraction: 0.75), value: isHovered)
         .onHover { isHovered = $0 }
         .hudTooltip(
-            L10n.tr("Playback Mode: \(playlist.playbackMode.title) (Click to switch)", "播放模式: \(playlist.playbackMode.title) (点击切换)"),
+            L10n.localizedFormat(
+                "silk.app.fmt.playback_mode_tooltip",
+                defaultFormat: "Playback Mode: %@ (Click to switch)",
+                playlist.playbackMode.title
+            ),
             edge: .top,
             horizontalAlignment: .leading
         )
@@ -50,6 +54,7 @@ public struct PlayerProgressSection: View {
     var showsHoverPreview: Bool = true
     var compactScrubberHeight: CGFloat? = nil
     @State private var showRemainingTime: Bool = false
+    @State private var isLiveRoutePopoverPresented: Bool = false
     @AppStorage(SilkLibraryTheme.userDefaultsKey) private var selectedThemeRaw: String = SilkLibraryTheme.shenghui.rawValue
 
     private var activeTheme: SilkLibraryTheme {
@@ -76,38 +81,43 @@ public struct PlayerProgressSection: View {
     }
 
     public var body: some View {
-        HStack(spacing: tier == .minimal ? 6 : 8) {
-            // Elapsed Time
-            Text(formatPlaybackTime(player.isScrubbing ? player.scrubTime : clock.currentTime))
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .monospacedDigit()
-                .foregroundColor(isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.95))
-                .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.65), radius: 2, x: 0, y: 1)
-                .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .trailing)
-
-            // Progress Bar Scrubber
-            PlayerScrubberView(
-                player: player,
-                clock: clock,
-                showsHoverPreview: showsHoverPreview,
-                compactHeight: compactScrubberHeight
-            )
-
-            // Clickable Duration / Remaining Time Toggle
-            Button(action: { showRemainingTime.toggle() }) {
-                Text(formattedRightTime)
+        if player.isLiveStream {
+            liveStatusBottomBar
+                .frame(height: compactScrubberHeight ?? 24)
+        } else {
+            HStack(spacing: tier == .minimal ? 6 : 8) {
+                // Elapsed Time
+                Text(formatPlaybackTime(player.isScrubbing ? player.scrubTime : clock.currentTime))
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .monospacedDigit()
-                    .foregroundColor(
-                        showRemainingTime
-                            ? (isLightMusicMode ? activeTheme.accentColor : .cyan.opacity(0.98))
-                            : (isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.92))
-                    )
-                    .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.60), radius: 2, x: 0, y: 1)
-                    .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .leading)
+                    .foregroundColor(isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.95))
+                    .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.65), radius: 2, x: 0, y: 1)
+                    .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .trailing)
+
+                // Progress Bar Scrubber
+                PlayerScrubberView(
+                    player: player,
+                    clock: clock,
+                    showsHoverPreview: showsHoverPreview,
+                    compactHeight: compactScrubberHeight
+                )
+
+                // Clickable Duration / Remaining Time Toggle
+                Button(action: { showRemainingTime.toggle() }) {
+                    Text(formattedRightTime)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundColor(
+                            showRemainingTime
+                                ? (isLightMusicMode ? activeTheme.accentColor : .cyan.opacity(0.98))
+                                : (isLightMusicMode ? activeTheme.secondaryText : .white.opacity(0.92))
+                        )
+                        .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.60), radius: 2, x: 0, y: 1)
+                        .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .help(showRemainingTime ? L10n.localized("silk.app.ui.click_to_show_total_duration", defaultValue: "Click to show total duration") : L10n.localized("silk.app.ui.click_to_show_remaining_countdown", defaultValue: "Click to show remaining countdown"))
             }
-            .buttonStyle(.plain)
-            .help(showRemainingTime ? L10n.tr("Click to show total duration", "点击显示总时长") : L10n.tr("Click to show remaining countdown", "点击显示剩余倒计时"))
         }
     }
 
@@ -119,6 +129,218 @@ public struct PlayerProgressSection: View {
         } else {
             return formatPlaybackTime(clock.duration)
         }
+    }
+
+    @ViewBuilder
+    private var liveStatusBottomBar: some View {
+        HStack(spacing: tier == .minimal ? 6 : 8) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Color(red: 0.94, green: 0.25, blue: 0.25))
+                    .frame(width: 7, height: 7)
+                Text("LIVE")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .tracking(0.6)
+                    .foregroundColor(.white.opacity(0.96))
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.45))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color(red: 0.94, green: 0.25, blue: 0.25).opacity(0.55), lineWidth: 0.8)
+                    )
+            )
+            .fixedSize()
+
+            if let channel = player.currentLiveChannel {
+                if tier != .minimal {
+                    SilkLiveChannelLogoView(
+                        channel: channel,
+                        theme: .shenghui,
+                        size: 20,
+                        cornerRadius: 4
+                    )
+                }
+
+                Text(channel.name)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.94))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 1)
+
+                liveLineSwitcherCapsule(channel: channel)
+                    .fixedSize()
+            } else if !player.mediaTitle.isEmpty {
+                Text(player.mediaTitle)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.90))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 1)
+            }
+
+            if tier != .minimal {
+                Capsule()
+                    .fill(Color.white.opacity(0.16))
+                    .frame(minWidth: 16, maxWidth: .infinity, minHeight: 2.5, maxHeight: 2.5)
+                    .overlay(
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color(red: 0.94, green: 0.25, blue: 0.25).opacity(0.75), Color.cyan.opacity(0.65)],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: max(12, geo.size.width), height: 2.5)
+                        }
+                    )
+                    .allowsHitTesting(false)
+            } else {
+                Spacer(minLength: 4)
+            }
+
+            Text(formatPlaybackTime(player.liveElapsedSeconds))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .monospacedDigit()
+                .foregroundColor(.white.opacity(0.92))
+                .shadow(color: .black.opacity(0.60), radius: 2, x: 0, y: 1)
+                .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private func liveLineSwitcherCapsule(channel: SilkLiveChannel) -> some View {
+        let streams = channel.orderedStreamsForPlayback(preferredStreamId: player.currentLiveStream?.id)
+        let activeStream = player.currentLiveStream ?? streams.first
+        let lineLabel = activeStream?.label ?? L10n.localized("silk.app.ui.line_1", defaultValue: "Line 1")
+
+        Button {
+            isLiveRoutePopoverPresented.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Text(lineLabel)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.cyan.opacity(0.96))
+                    .lineLimit(1)
+                if streams.count > 1 {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(.cyan.opacity(0.80))
+                }
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.45))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.cyan.opacity(0.45), lineWidth: 0.8)
+                    )
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $isLiveRoutePopoverPresented, arrowEdge: .top) {
+            liveRoutePopoverContent(channel: channel, streams: streams, activeStream: activeStream)
+        }
+    }
+
+    private func liveRoutePopoverContent(
+        channel: SilkLiveChannel,
+        streams: [SilkLiveStreamRoute],
+        activeStream: SilkLiveStreamRoute?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(L10n.localized("silk.app.ui.signal_routes", defaultValue: "Signal Routes"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.primary)
+                Spacer()
+                Text("\(streams.count)")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+
+            Divider()
+
+            ForEach(Array(streams.enumerated()), id: \.element.id) { index, route in
+                let isSelected = route.id == activeStream?.id
+                Button {
+                    isLiveRoutePopoverPresented = false
+                    player.switchLiveRoute(route)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 12))
+                            .foregroundColor(isSelected ? .accentColor : .secondary.opacity(0.6))
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(route.label.isEmpty ? L10n.localizedFormat("silk.app.fmt.line_index", defaultFormat: "Line %lld", index + 1) : route.localizedLabel)
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                .foregroundColor(.primary)
+                            if let spec = routeSpecSummary(route) {
+                                Text(spec)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider()
+
+            Button {
+                isLiveRoutePopoverPresented = false
+                player.reconnectCurrentStream()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11))
+                    Text(L10n.localized("silk.app.ui.reconnect_current_route_r", defaultValue: "Reconnect Current Route (R)"))
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(6)
+        .frame(minWidth: 210, maxWidth: 280)
+    }
+
+    private func routeSpecSummary(_ route: SilkLiveStreamRoute) -> String? {
+        var parts: [String] = []
+        if let w = route.resolutionWidth, let h = route.resolutionHeight, w > 0, h > 0 {
+            parts.append("\(w)x\(h)")
+        }
+        if let codec = route.videoCodec, !codec.isEmpty {
+            parts.append(codec.uppercased())
+        }
+        if let ms = route.lastLatencyMs, ms >= 0 {
+            parts.append("\(ms)ms")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -336,10 +558,14 @@ public struct PlayerScrubberView: View {
 
                 // 7. Hover / Scrub Floating Preview Card with I-Frame Thumbnail & High-Precision Timestamp
                 if showsHoverPreview, clock.duration > 0, (isHovered || player.isScrubbing) {
+                    let hoverSpan = travelSpan(totalWidth: totalWidth, isExpanded: true, isAudio: isAudio)
                     let activeAnchorX = player.isScrubbing ? currentKnobX : (hoverLocationX != nil ? max(currentKnobRadius, min(totalWidth - currentKnobRadius, hoverLocationX!)) : currentKnobX)
                     let activeFraction = fraction(for: activeAnchorX, totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
-                    let rawTime = player.isScrubbing ? player.scrubTime : (activeFraction * clock.duration)
-                    let activeChapter = player.chapters.last(where: { $0.time <= rawTime })
+                    let rawHoverTime = max(0.0, min(clock.duration, activeFraction * clock.duration))
+                    let displayTime = player.isScrubbing
+                        ? player.scrubTime
+                        : Self.snapTimeByPixel(rawTime: rawHoverTime, duration: clock.duration, travelSpan: hoverSpan, chapters: player.chapters)
+                    let activeChapter = player.chapters.last(where: { $0.time <= displayTime + 0.001 })
                     let chapterTitle: String? = activeChapter?.title
 
                     let isVertical = player.isEffectiveVertical
@@ -349,7 +575,7 @@ public struct PlayerScrubberView: View {
                     ScrubberHoverCardView(
                         thumbnail: thumbnailEngine.activeThumbnail,
                         isLoading: (player.isScrubbing && (max(player.videoWidth, player.displayVideoWidth) >= 3600 || player.videoCodec.localizedCaseInsensitiveContains("av1"))) ? false : thumbnailEngine.isLoading,
-                        time: rawTime,
+                        time: displayTime,
                         chapterTitle: chapterTitle,
                         transform: player.transform,
                         isVertical: isVertical
@@ -368,19 +594,27 @@ public struct PlayerScrubberView: View {
                         hoverLocationX = location.x
                     }
                     if showsHoverPreview, clock.duration > 0 {
+                        let hoverSpan = travelSpan(totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let activeFraction = fraction(for: location.x, totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let rawTargetTime = max(0.0, min(clock.duration, activeFraction * clock.duration))
-                        if abs(rawTargetTime - lastHoverRequestedTime) >= 0.05 {
+                        let snappedTargetTime = Self.snapTimeByPixel(
+                            rawTime: rawTargetTime,
+                            duration: clock.duration,
+                            travelSpan: hoverSpan,
+                            chapters: player.chapters
+                        )
+                        let isSnappedJump = (snappedTargetTime != rawTargetTime) && abs(snappedTargetTime - lastHoverRequestedTime) > 0.001
+                        if abs(snappedTargetTime - lastHoverRequestedTime) >= 0.05 || isSnappedJump {
                             let isInitialLanding = (lastHoverRequestedTime < 0)
-                            lastHoverRequestedTime = rawTargetTime
+                            lastHoverRequestedTime = snappedTargetTime
                             hoverDebounceTask?.cancel()
                             if isInitialLanding {
-                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: rawTargetTime)
+                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime)
                             } else {
                                 hoverDebounceTask = Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 35_000_000)
                                     guard !Task.isCancelled else { return }
-                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: rawTargetTime)
+                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime)
                                 }
                             }
                         }
@@ -404,9 +638,15 @@ public struct PlayerScrubberView: View {
                         if !player.isScrubbing {
                             player.startScrubbing()
                         }
+                        let dragSpan = travelSpan(totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let dragFraction = fraction(for: value.location.x, totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let rawTime = max(0.0, min(clock.duration, dragFraction * clock.duration))
-                        let targetTime = Self.snapTime(rawTime, duration: clock.duration, chapters: player.chapters)
+                        let targetTime = Self.snapTimeByPixel(
+                            rawTime: rawTime,
+                            duration: clock.duration,
+                            travelSpan: dragSpan,
+                            chapters: player.chapters
+                        )
                         player.updateScrubbing(to: targetTime)
                         if showsHoverPreview, abs(targetTime - lastHoverRequestedTime) >= 0.05 {
                             let isInitialScrub = (lastHoverRequestedTime < 0)
@@ -427,9 +667,15 @@ public struct PlayerScrubberView: View {
                         hoverDebounceTask?.cancel()
                         hoverDebounceTask = nil
                         lastHoverRequestedTime = -1.0
+                        let dragSpan = travelSpan(totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let dragFraction = fraction(for: value.location.x, totalWidth: geometry.size.width, isExpanded: true, isAudio: isAudio)
                         let rawTime = max(0.0, min(clock.duration, dragFraction * clock.duration))
-                        let targetTime = Self.snapTime(rawTime, duration: clock.duration, chapters: player.chapters)
+                        let targetTime = Self.snapTimeByPixel(
+                            rawTime: rawTime,
+                            duration: clock.duration,
+                            travelSpan: dragSpan,
+                            chapters: player.chapters
+                        )
                         player.finishScrubbing(to: targetTime)
                         if showsHoverPreview, !isHovered {
                             thumbnailEngine.clearCurrent()
@@ -476,16 +722,32 @@ public struct PlayerScrubberView: View {
     }
 
     // MARK: - Chapter Snapping Kinematics
-    /// Evaluates magnetic chapter snapping with an adaptive threshold: max(2.0, duration * 0.012).
-    public static func snapTime(_ rawTime: Double, duration: Double, chapters: [ChapterItem]) -> Double {
-        guard duration > 0 else { return rawTime }
-        let threshold = max(2.0, duration * 0.012)
+    /// Evaluates magnetic chapter snapping by physical scrubber pixel radius (default 6pt, capped at 15s).
+    public static func snapTimeByPixel(
+        rawTime: Double,
+        duration: Double,
+        travelSpan: CGFloat,
+        chapters: [ChapterItem],
+        snapRadiusPt: CGFloat = 6.0
+    ) -> Double {
+        guard duration > 0, travelSpan > 1, !chapters.isEmpty else { return rawTime }
+        let maxDeltaSeconds = Double(snapRadiusPt / travelSpan) * duration
+        let effectiveThreshold = min(15.0, max(0.5, maxDeltaSeconds))
+        var bestTime = rawTime
+        var bestDist = effectiveThreshold
         for chapter in chapters {
-            if abs(rawTime - chapter.time) <= threshold {
-                return chapter.time
+            let d = abs(rawTime - chapter.time)
+            if d <= bestDist {
+                bestDist = d
+                bestTime = chapter.time
             }
         }
-        return rawTime
+        return bestTime
+    }
+
+    /// Legacy wrapper for existing callers/tests; delegates to pixel-based snapping on a nominal 600pt span.
+    public static func snapTime(_ rawTime: Double, duration: Double, chapters: [ChapterItem]) -> Double {
+        snapTimeByPixel(rawTime: rawTime, duration: duration, travelSpan: 600.0, chapters: chapters)
     }
 }
 

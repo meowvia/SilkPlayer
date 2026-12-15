@@ -214,10 +214,21 @@ for req_license in LICENSE LICENSE.GPL THIRD_PARTY_LICENSES.txt SILKCOREKIT_LICE
     fi
 done
 
-# Copy SwiftPM resource bundles if present
-find "${PROJECT_DIR}/.build" -path "*/Release/*.bundle" -type d | while read -r b; do
+# Compile InfoPlist.xcstrings into localized InfoPlist.strings if present
+if [[ -f "${PROJECT_DIR}/Resources/InfoPlist.xcstrings" ]] && xcrun --find xcstringstool >/dev/null 2>&1; then
+    echo "  Compiling InfoPlist.xcstrings..."
+    xcrun xcstringstool compile "${PROJECT_DIR}/Resources/InfoPlist.xcstrings" --output-directory "${APP_BUNDLE}/Contents/Resources"
+fi
+
+# Copy SwiftPM resource bundles if present (including Release/release and SilkCoreKit xcframework bundle)
+find "${PROJECT_DIR}/.build" \( -path "*/Release/*.bundle" -o -path "*/release/*.bundle" -o -path "*/Products/Release/*.bundle" \) -type d | while read -r b; do
     cp -R "${b}" "${APP_BUNDLE}/Contents/Resources/"
 done
+
+CORE_XCFRAMEWORK_BUNDLE=$(find "${PROJECT_DIR}/Packages/SilkCoreKit.xcframework" -name "SilkCoreKit_SilkCoreKit.bundle" -type d 2>/dev/null | head -n 1 || true)
+if [[ -n "${CORE_XCFRAMEWORK_BUNDLE}" && -d "${CORE_XCFRAMEWORK_BUNDLE}" ]]; then
+    cp -R "${CORE_XCFRAMEWORK_BUNDLE}" "${APP_BUNDLE}/Contents/Resources/"
+fi
 
 # Strip all extended attributes before codesigning to ensure clean LaunchServices & Gatekeeper indexing
 xattr -cr "${APP_BUNDLE}"

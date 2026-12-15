@@ -101,10 +101,7 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
             let img = makeStatusBarBrandImage()
             img.accessibilityDescription = "SilkPlayer"
             button.image = img
-            button.toolTip = L10n.tr(
-                "SilkPlayer (Click for controls, Double-click to show player)",
-                "SilkPlayer（单击控制菜单，双击切回前台）"
-            )
+            button.toolTip = L10n.localized("silk.app.ui.silkplayer_click_for_controls_double_d2df6c", defaultValue: "SilkPlayer (Click for controls, Double-click to show player)")
             button.target = self
             button.action = #selector(handleStatusBarButtonAction(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -207,7 +204,7 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
 
         // 1. Media Info Header (Read-only)
         let displayTitle = rawTitle.isEmpty
-            ? (isPlaying ? L10n.tr("Playing Audio", "正在播放") : "SilkPlayer")
+            ? (isPlaying ? L10n.localized("silk.app.ui.playing_audio", defaultValue: "Playing Audio") : "SilkPlayer")
             : rawTitle
 
         let headerItem = NSMenuItem(title: displayTitle, action: nil, keyEquivalent: "")
@@ -218,7 +215,7 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
 
         // 2. Transport Controls: Previous, Play/Pause, Next
         let prevItem = NSMenuItem(
-            title: L10n.tr("Previous Track", "上一首"),
+            title: L10n.localized("silk.app.ui.previous_track", defaultValue: "Previous Track"),
             action: #selector(handlePreviousTrack),
             keyEquivalent: ""
         )
@@ -227,8 +224,8 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
         menu.addItem(prevItem)
 
         let playPauseTitle = isPlaying
-            ? L10n.tr("Pause", "暂停")
-            : L10n.tr("Play", "播放")
+            ? L10n.localized("silk.app.ui.pause", defaultValue: "Pause")
+            : L10n.localized("silk.app.ui.play", defaultValue: "Play")
         let playPauseItem = NSMenuItem(
             title: playPauseTitle,
             action: #selector(handleTogglePlayPause),
@@ -239,7 +236,7 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
         menu.addItem(playPauseItem)
 
         let nextItem = NSMenuItem(
-            title: L10n.tr("Next Track", "下一首"),
+            title: L10n.localized("silk.app.ui.next_track", defaultValue: "Next Track"),
             action: #selector(handleNextTrack),
             keyEquivalent: ""
         )
@@ -251,7 +248,7 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
 
         // 3. Open Player & Quit
         let openItem = NSMenuItem(
-            title: L10n.tr("Open Player", "打开播放器"),
+            title: L10n.localized("silk.app.ui.open_player", defaultValue: "Open Player"),
             action: #selector(handleOpenPlayer),
             keyEquivalent: ""
         )
@@ -259,7 +256,7 @@ public final class SilkStatusBarManager: NSObject, NSMenuDelegate {
         menu.addItem(openItem)
 
         let quitItem = NSMenuItem(
-            title: L10n.tr("Quit SilkPlayer", "退出 SilkPlayer"),
+            title: L10n.localized("silk.app.ui.quit_silkplayer", defaultValue: "Quit SilkPlayer"),
             action: #selector(handleQuitApp),
             keyEquivalent: "q"
         )

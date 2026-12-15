@@ -20,6 +20,12 @@ public final class MetalPlayerContainerView: NSView {
     private var lastHandledDoubleClickTime: TimeInterval = 0
     private var isDrawerDismissClick: Bool = false
 
+    public static let tailFrameCrossfadeDuration: TimeInterval = 0.18
+    public private(set) var tailFrameOverlayContainer: NSView?
+    public private(set) var tailFrameImageView: NSImageView?
+    private var tailFrameHostingView: NSHostingView<LiveTailFrameOverlayView>?
+    public var isTailFrameFrozen: Bool { tailFrameOverlayContainer != nil }
+
     isolated deinit {
         if let monitor = localMouseDownMonitor {
             NSEvent.removeMonitor(monitor)
@@ -255,6 +261,12 @@ public final class MetalPlayerContainerView: NSView {
         view.layer?.setAffineTransform(.identity)
         view.frame = videoFrame
 
+        if let overlay = tailFrameOverlayContainer {
+            overlay.frame = b
+            tailFrameImageView?.frame = videoFrame
+            tailFrameHostingView?.frame = b
+        }
+
         if let metalView = view as? SilkMetalRenderView, let p = playerCore {
             metalView.transformUniforms = MetalTransformUniforms(
                 rotation: Int32(p.transform.effectiveRotation),
@@ -347,13 +359,15 @@ public final class MetalPlayerContainerView: NSView {
                     let dy = abs(event.scrollingDeltaY)
                     // 光标处于底栏控制区/进度条区域时：严格锁定水平轴快进快退，彻底杜绝意外触发纵向音量调节
                     if isBottomControlArea {
-                        if dx > 0.8 || dy > 0.8 {
+                        if !player.isLiveStream && player.isSeekable && (dx > 0.8 || dy > 0.8) {
                             currentGestureAxis = .horizontal
                             player.startScrubbing()
                         }
                     } else if dx > 1.2 || dy > 1.2 {
-                        currentGestureAxis = (dy >= dx) ? .vertical : .horizontal
-                        if currentGestureAxis == .horizontal {
+                        if dy >= dx {
+                            currentGestureAxis = .vertical
+                        } else if !player.isLiveStream && player.isSeekable {
+                            currentGestureAxis = .horizontal
                             player.startScrubbing()
                         }
                     }
@@ -362,6 +376,7 @@ public final class MetalPlayerContainerView: NSView {
                 if currentGestureAxis == .vertical {
                     let deltaY = Double(event.scrollingDeltaY)
                     if AppSettings.shared.scrollWheelAction == .seek {
+                        guard !player.isLiveStream && player.isSeekable else { return }
                         let stepSign = deltaY > 0 ? 1.0 : (deltaY < 0 ? -1.0 : 0.0)
                         player.step(seconds: stepSign * AppSettings.shared.shortSeekStep)
                     } else {
@@ -369,7 +384,7 @@ public final class MetalPlayerContainerView: NSView {
                         player.adjustVolume(by: step)
                     }
                     player.reportUserActivity()
-                } else if currentGestureAxis == .horizontal {
+                } else if currentGestureAxis == .horizontal && !player.isLiveStream && player.isSeekable {
                     accumulatedScrubDelta += event.scrollingDeltaX
                     let duration = player.duration > 0 ? player.duration : 100.0
                     let scrubSpeedFactor = max(10.0, duration * 0.035)
@@ -406,6 +421,7 @@ public final class MetalPlayerContainerView: NSView {
         player.reportUserActivity()
 
         if AppSettings.shared.scrollWheelAction == .seek {
+            guard !player.isLiveStream && player.isSeekable else { return }
             let stepSign = rawDeltaY > 0 ? 1.0 : -1.0
             player.step(seconds: stepSign * AppSettings.shared.shortSeekStep)
         } else {
@@ -422,7 +438,8 @@ public final class MetalPlayerContainerView: NSView {
 
     // MARK: - Mouse Tracking & Double-Click
     override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        return true
+        // 后台/非焦点窗口点击播放画面仅用于激活窗口切回前台，禁止穿透触发单击暂停/继续或双击全屏
+        return false
     }
 
     override public func updateTrackingAreas() {
@@ -472,7 +489,7 @@ public final class MetalPlayerContainerView: NSView {
         menu.autoenablesItems = false
 
         let rotateCW = NSMenuItem(
-            title: L10n.tr("Rotate 90° Clockwise", "顺时针旋转 90°"),
+            title: L10n.localized("silk.app.ui.rotate_90_clockwise", defaultValue: "Rotate 90° Clockwise"),
             action: #selector(handleRotateCW(_:)),
             keyEquivalent: ""
         )
@@ -480,7 +497,7 @@ public final class MetalPlayerContainerView: NSView {
         menu.addItem(rotateCW)
 
         let rotateCCW = NSMenuItem(
-            title: L10n.tr("Rotate 90° Counterclockwise", "逆时针旋转 90°"),
+            title: L10n.localized("silk.app.ui.rotate_90_counterclockwise", defaultValue: "Rotate 90° Counterclockwise"),
             action: #selector(handleRotateCCW(_:)),
             keyEquivalent: ""
         )
@@ -488,7 +505,7 @@ public final class MetalPlayerContainerView: NSView {
         menu.addItem(rotateCCW)
 
         let resetRot = NSMenuItem(
-            title: L10n.tr("Reset Orientation", "复位"),
+            title: L10n.localized("silk.app.ui.reset_orientation", defaultValue: "Reset Orientation"),
             action: #selector(handleResetRotation(_:)),
             keyEquivalent: ""
         )
@@ -498,7 +515,7 @@ public final class MetalPlayerContainerView: NSView {
         menu.addItem(.separator())
 
         let flipH = NSMenuItem(
-            title: L10n.tr("Flip Horizontal", "水平翻转"),
+            title: L10n.localized("silk.app.ui.flip_horizontal", defaultValue: "Flip Horizontal"),
             action: #selector(handleFlipH(_:)),
             keyEquivalent: ""
         )
@@ -507,7 +524,7 @@ public final class MetalPlayerContainerView: NSView {
         menu.addItem(flipH)
 
         let flipV = NSMenuItem(
-            title: L10n.tr("Flip Vertical", "垂直翻转"),
+            title: L10n.localized("silk.app.ui.flip_vertical", defaultValue: "Flip Vertical"),
             action: #selector(handleFlipV(_:)),
             keyEquivalent: ""
         )
@@ -618,7 +635,7 @@ public final class MetalPlayerContainerView: NSView {
             modeSubmenu.addItem(modeItem)
         }
         let playbackModeMenuItem = NSMenuItem(
-            title: L10n.tr("Playback Mode", "播放模式"),
+            title: L10n.localized("silk.app.ui.playback_mode", defaultValue: "Playback Mode"),
             action: nil,
             keyEquivalent: ""
         )
@@ -916,6 +933,142 @@ public final class MetalPlayerContainerView: NSView {
         case .none:
             break
         }
+    }
+
+    // MARK: - Tail Frame Freeze & 0.18s Crossfade (Zero-Black-Flash)
+
+    public func freezeTailFrame(
+        channelName: String,
+        canonicalKey: String,
+        lineName: String? = nil,
+        logoUrl: String? = nil,
+        customLogoPath: String? = nil
+    ) {
+        let overlayModel = LiveTailFrameOverlayView(
+            channelName: channelName,
+            canonicalKey: canonicalKey,
+            lineName: lineName,
+            logoUrl: logoUrl,
+            customLogoPath: customLogoPath
+        )
+
+        if let existingOverlay = tailFrameOverlayContainer {
+            existingOverlay.alphaValue = 1.0
+            tailFrameHostingView?.rootView = overlayModel
+            return
+        }
+
+        let snapshot = metalRenderView?.captureLastFrameImage()
+        let overlay = NSView(frame: bounds)
+        overlay.wantsLayer = true
+        overlay.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.18).cgColor
+        overlay.autoresizingMask = [.width, .height]
+        overlay.alphaValue = 1.0
+
+        let imageFrame = playerCore?.playerLayer?.player.view?.frame ?? bounds
+        let imageView = NSImageView(frame: imageFrame)
+        imageView.image = snapshot
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.wantsLayer = true
+        imageView.autoresizingMask = [.width, .height]
+        overlay.addSubview(imageView)
+
+        let hosting = NSHostingView(rootView: overlayModel)
+        hosting.frame = bounds
+        hosting.autoresizingMask = [.width, .height]
+        overlay.addSubview(hosting)
+
+        addSubview(overlay, positioned: .above, relativeTo: nil)
+        self.tailFrameOverlayContainer = overlay
+        self.tailFrameImageView = imageView
+        self.tailFrameHostingView = hosting
+    }
+
+    public func unfreezeTailFrame(animated: Bool = true) {
+        guard let overlay = tailFrameOverlayContainer else { return }
+        tailFrameOverlayContainer = nil
+        tailFrameImageView = nil
+        tailFrameHostingView = nil
+
+        guard animated else {
+            overlay.removeFromSuperview()
+            return
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.tailFrameCrossfadeDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            overlay.animator().alphaValue = 0.0
+        } completionHandler: {
+            Task { @MainActor in
+                overlay.removeFromSuperview()
+            }
+        }
+    }
+
+    public func clearTailFrameImmediately() {
+        unfreezeTailFrame(animated: false)
+    }
+}
+
+public struct LiveTailFrameOverlayView: View {
+    public let channelName: String
+    public let canonicalKey: String
+    public let lineName: String?
+    public let logoUrl: String?
+    public let customLogoPath: String?
+
+    public var body: some View {
+        let placeholderChannel = SilkLiveChannel(
+            id: canonicalKey,
+            sourceId: "",
+            canonicalKey: canonicalKey,
+            name: channelName,
+            groupName: "",
+            tvgLogoUrl: logoUrl,
+            customLogoPath: customLogoPath
+        )
+        ZStack {
+            Color.black.opacity(0.28)
+            HStack(spacing: 10) {
+                SilkLiveChannelLogoView(
+                    channel: placeholderChannel,
+                    theme: .shenghui,
+                    size: 32,
+                    cornerRadius: 7
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(channelName)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.95))
+                        .lineLimit(1)
+                    if let lineName, !lineName.isEmpty {
+                        Text(lineName)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(.white.opacity(0.68))
+                            .lineLimit(1)
+                    }
+                }
+                ProgressView()
+                    .controlSize(.small)
+                    .colorScheme(.dark)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule()
+                            .fill(Color.black.opacity(0.45))
+                    )
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.7)
+            )
+        }
+        .allowsHitTesting(false)
     }
 }
 

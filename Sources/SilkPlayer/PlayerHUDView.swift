@@ -367,16 +367,19 @@ struct FullscreenClockView: View {
         TimelineView(.periodic(from: .now, by: 1.0)) { context in
             Text(Self.timeFormatter.string(from: context.date))
                 .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.white.opacity(0.90))
                 .padding(.horizontal, 10)
-                .frame(height: 30)
+                .frame(height: 28)
                 .background(
                     ZStack {
                         Capsule().fill(.ultraThinMaterial)
-                        Capsule().fill(Color.black.opacity(0.20))
+                        Capsule().fill(Color.black.opacity(0.32))
                     }
                 )
-                .shadow(color: Color.black.opacity(0.25), radius: 6, x: 0, y: 2)
+                .overlay(
+                    Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.65)
+                )
+                .shadow(color: Color.black.opacity(0.24), radius: 6, x: 0, y: 2)
         }
         .allowsHitTesting(false)
     }
@@ -434,7 +437,7 @@ public struct PlayerHUDView: View {
                     endPoint: .bottom
                 )
                 .frame(maxWidth: .infinity)
-                .frame(height: player.isFullscreen ? 80 : 96)
+                .frame(height: player.isFullscreen ? 76 : 72)
                 .edgesIgnoringSafeArea(.all)
                 .opacity(isHUDActive ? 1.0 : 0.0)
                 .allowsHitTesting(false)
@@ -461,16 +464,16 @@ public struct PlayerHUDView: View {
                 VStack(spacing: 0) {
                     topBar(tier: tier, availableWidth: availableWidth, isHUDActive: isHUDActive)
                         .padding(.horizontal, 16)
-                        .padding(.top, player.isFullscreen ? 16 : (player.isEffectiveVertical ? 12 : 40))
+                        .padding(.top, player.isFullscreen ? 16 : 6)
                         .allowsHitTesting(isHUDActive || player.isEnhanceTrialUpsellVisible)
                     Spacer()
                         .allowsHitTesting(false)
 
                     bottomControls(tier: tier, width: availableWidth)
+                        .padding(player.isFullscreen ? 0 : 8)
                         .opacity(isHUDActive ? 1.0 : 0.0)
                         .allowsHitTesting(isHUDActive)
                 }
-                .padding(player.isFullscreen ? 0 : 8)
                 .animation(.easeInOut(duration: 0.22), value: isHUDActive)
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: tier)
             }
@@ -521,12 +524,12 @@ public struct PlayerHUDView: View {
     // MARK: - Top Information Bar
     private func topBar(tier: HUDLayoutTier, availableWidth: CGFloat, isHUDActive: Bool) -> some View {
         let isVertical = player.isEffectiveVertical
-        let hasCenterTitle = !isVertical && !player.mediaTitle.isEmpty && !player.isAudioOnly
-        let topBarWidth = max(0, availableWidth - (player.isFullscreen ? 0 : 16) - 32)
+        let hasTitle = !isVertical && !player.mediaTitle.isEmpty && !player.isAudioOnly
+        let topBarWidth = max(0, availableWidth - 32)
         let effectiveHDRLabel: String? = (player.isHDRContent || player.isDolbyVision)
             ? (player.hdrFormatString.isEmpty ? (player.isDolbyVision ? "Dolby Vision" : "HDR") : player.hdrFormatString)
             : nil
-        let hasResolution = player.videoWidth > 0 && player.videoHeight > 0 && !player.isEffectiveVertical
+        let hasResolution = player.videoWidth > 0 && player.videoHeight > 0 && !isVertical
         let hasCodec = !player.isAudioOnly && !player.videoCodec.isEmpty && player.videoCodec != "Unknown"
         let visibility = HUDTopBarLayoutEngine.specVisibility(
             topBarWidth: topBarWidth,
@@ -534,64 +537,57 @@ public struct PlayerHUDView: View {
             isFullscreen: player.isFullscreen,
             isVertical: isVertical,
             isAudioOnly: player.isAudioOnly,
-            hasTitle: hasCenterTitle,
+            hasTitle: hasTitle,
             hdrLabel: effectiveHDRLabel,
             hasResolution: hasResolution,
             hasCodec: hasCodec,
             showClockInTrailing: settings.showLocalTimeInFullscreen
         )
-        let hasSpecBadges = !player.shouldHideFormatBadgesForEnhanceTrial && (
-            visibility.showHDR || visibility.showResolution || visibility.showCodec || visibility.showMetal
+        let showSpecTags = !player.shouldHideFormatBadgesForEnhanceTrial && (
+            visibility.showHDR || visibility.showResolution || visibility.showCodec
         )
         let hasTrialCountdown = player.isEnhanceTrialCountdownVisible && player.enhanceTrialRemainingSeconds != nil
-        let showLeadingSlot = !isVertical && (hasSpecBadges || hasTrialCountdown)
-        let maxCenterWidth: CGFloat = max(160, tier == .expanded ? 460 : 280)
+        let showLeadingSlot = hasTitle || (!isVertical && (showSpecTags || hasTrialCountdown))
+        let trafficLightClearance: CGFloat = player.isFullscreen ? 0 : (tier == .minimal ? 62 : 76)
+        let maxLeadingIslandWidth: CGFloat = {
+            switch tier {
+            case .expanded:
+                return min(420, max(200, topBarWidth * 0.44))
+            case .standard:
+                return min(340, max(180, topBarWidth * 0.46))
+            case .compact:
+                return min(260, max(160, topBarWidth * 0.48))
+            case .minimal:
+                return max(120, topBarWidth - trafficLightClearance - 84)
+            }
+        }()
 
-        return HUDTopBarLayout(maxCenterWidth: maxCenterWidth) {
+        return HUDTopBarLayout(maxCenterWidth: 0) {
             if showLeadingSlot {
                 ZStack(alignment: .leading) {
-                    if hasSpecBadges {
-                        specBadgesRow(tier: tier, visibility: visibility, effectiveHDRLabel: effectiveHDRLabel)
-                            .opacity(isHUDActive ? 1.0 : 0.0)
-                            .allowsHitTesting(false)
+                    if hasTitle || showSpecTags {
+                        leadingInfoIsland(
+                            tier: tier,
+                            hasTitle: hasTitle,
+                            showSpecTags: showSpecTags,
+                            visibility: visibility,
+                            effectiveHDRLabel: effectiveHDRLabel,
+                            maxIslandWidth: maxLeadingIslandWidth
+                        )
+                        .opacity(isHUDActive ? 1.0 : 0.0)
+                        .allowsHitTesting(false)
                     }
 
                     enhanceTrialTopLeftOverlay
                 }
-                .padding(.leading, player.isFullscreen ? 0 : (tier == .minimal ? 54 : 70)) // Avoid traffic lights in windowed mode
+                .padding(.leading, trafficLightClearance)
                 .animation(.easeInOut(duration: 0.22), value: player.shouldHideFormatBadgesForEnhanceTrial)
                 .animation(.easeInOut(duration: 0.22), value: player.isEnhanceTrialCountdownVisible)
                 .animation(.easeInOut(duration: 0.22), value: player.isEnhanceTrialUpsellVisible)
                 .layoutValue(key: HUDTopBarSlotKey.self, value: .leading)
             }
 
-            if hasCenterTitle {
-                let sanitized = MediaFilenameSanitizer.sanitize(player.mediaTitle)
-                Text(sanitized.headerTitle)
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.90))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        ZStack {
-                            Capsule().fill(.ultraThinMaterial)
-                            Capsule().fill(Color.black.opacity(0.28))
-                        }
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
-                    )
-                    .shadow(color: Color.black.opacity(0.30), radius: 6, x: 0, y: 2)
-                    .frame(maxWidth: maxCenterWidth)
-                    .help(player.mediaTitle)
-                    .opacity(isHUDActive ? 1.0 : 0.0)
-                    .allowsHitTesting(false)
-                    .layoutValue(key: HUDTopBarSlotKey.self, value: .center)
-            }
-
-            // Trailing: Optional Fullscreen Clock + Quick Action Buttons
+            // Trailing: Optional Fullscreen Clock + Unified Segmented Action Capsule
             HStack(spacing: 8) {
                 if player.isFullscreen && settings.showLocalTimeInFullscreen {
                     FullscreenClockView()
@@ -599,39 +595,27 @@ public struct PlayerHUDView: View {
                         .allowsHitTesting(false)
                 }
 
-                // Trailing Quick Action Buttons: Pin, Inspector, Close
-                HStack(spacing: 8) {
-                    // Window Pin / Always on Top Button
-                    HUDCircleButton(
-                        icon: settings.keepWindowOnTop ? "pin.fill" : "pin",
-                        isActive: settings.keepWindowOnTop,
-                        helpText: settings.keepWindowOnTop ? L10n.tr("Unpin Window", "取消窗口置顶") : L10n.tr("Keep Window on Top", "保持窗口置顶")
-                    ) {
+                HUDTopBarSegmentedActionCapsule(
+                    isPinned: settings.keepWindowOnTop,
+                    pinHelpText: settings.keepWindowOnTop ? L10n.localized("silk.app.ui.unpin_window", defaultValue: "Unpin Window") : L10n.localized("silk.app.ui.keep_window_on_top", defaultValue: "Keep Window on Top"),
+                    showInspector: tier != .minimal && !isVertical,
+                    isInspectorActive: player.isInspectorVisible,
+                    inspectorHelpText: L10n.localized("silk.app.ui.media_properties_i", defaultValue: "Media Properties (I)"),
+                    returnHelpText: L10n.localized("silk.app.ui.return_esc_cmd_w", defaultValue: "Return (Esc / Cmd+W)"),
+                    onTogglePin: {
                         PlayerWindowManager.shared.toggleAlwaysOnTop()
                         let next = PlayerWindowManager.shared.isAlwaysOnTop
-                        player.showOSD(.pictureAdjustment(name: L10n.tr("Always on Top", "窗口置顶"), value: next ? L10n.tr("On", "开启") : L10n.tr("Off", "关闭")))
-                    }
-
-                    // Media Inspector Button
-                    if tier != .minimal && !isVertical {
-                        HUDCircleButton(
-                            icon: player.isInspectorVisible ? "info.circle.fill" : "info.circle",
-                            isActive: player.isInspectorVisible,
-                            helpText: L10n.tr("Media Properties (I)", "媒体属性 (I)")
-                        ) {
-                            player.toggleInspector()
-                        }
-                    }
-
-                    // Return / Exit Playback Capsule Button
-                    HUDReturnCapsuleButton(
-                        helpText: L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)")
-                    ) {
+                        player.showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.always_on_top", defaultValue: "Always on Top"), value: next ? L10n.localized("silk.app.ui.on", defaultValue: "On") : L10n.localized("silk.app.ui.off_2", defaultValue: "Off")))
+                    },
+                    onToggleInspector: {
+                        player.toggleInspector()
+                    },
+                    onReturn: {
                         player.isPlaylistDrawerVisible = false
                         player.isInspectorVisible = false
                         onClosePlayback?()
                     }
-                }
+                )
                 .opacity(isHUDActive ? 1.0 : 0.0)
                 .allowsHitTesting(isHUDActive)
             }
@@ -646,12 +630,16 @@ public struct PlayerHUDView: View {
         if player.isEnhanceTrialCountdownVisible, let sec = player.enhanceTrialRemainingSeconds {
             HStack(spacing: 5.5) {
                 SilkGlassSystemIcon("sparkles.tv.fill", size: 12.5, tint: .cyan)
-                Text(L10n.tr("Picture Enhance Pro Preview · \(sec)s", "画质增强 Pro 试看剩余 \(sec)s"))
+                Text(L10n.localizedFormat(
+                    "silk.app.fmt.enhance_preview_sec",
+                    defaultFormat: "Picture Enhance Pro Preview · %llds",
+                    sec
+                ))
                     .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundColor(.white.opacity(0.95))
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .frame(height: 28)
             .background(
                 ZStack {
                     Capsule().fill(.ultraThinMaterial)
@@ -659,117 +647,111 @@ public struct PlayerHUDView: View {
                 }
             )
             .overlay(
-                Capsule().strokeBorder(Color.cyan.opacity(0.35), lineWidth: 0.7)
+                Capsule().strokeBorder(Color.cyan.opacity(0.30), lineWidth: 0.65)
             )
-            .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.24), radius: 6, x: 0, y: 2)
             .allowsHitTesting(false)
             .transition(.opacity)
         }
     }
 
-    // MARK: - Real-time Media Spec Badges (HDR / 4K / Codec / Audio)
-    private func specBadgesRow(
+    // MARK: - Unified Leading Media Island (Sanitized Title + Compact Spec Tags)
+    private func leadingInfoIsland(
         tier: HUDLayoutTier,
+        hasTitle: Bool,
+        showSpecTags: Bool,
         visibility: HUDTopBarSpecVisibility,
-        effectiveHDRLabel: String?
+        effectiveHDRLabel: String?,
+        maxIslandWidth: CGFloat
     ) -> some View {
-        HStack(spacing: 6) {
-            // 1. Dynamic HDR / Dolby Vision Spec Badge (Read-only media specification indicator)
-            if visibility.showHDR, let hdrLabel = effectiveHDRLabel {
-                HStack(spacing: 4.5) {
-                    SilkGlassSystemIcon(player.isDolbyVision ? "sparkles.tv" : "sun.max.fill", size: 13.5, tint: .orange)
+        let sanitizedTitle = hasTitle ? MediaFilenameSanitizer.sanitize(player.mediaTitle).headerTitle : ""
+        let hdrText = (showSpecTags && visibility.showHDR) ? compactHDRLabel(effectiveHDRLabel) : nil
+        let resText = (showSpecTags && visibility.showResolution) ? compactResolutionText : nil
+        let codecText = (showSpecTags && visibility.showCodec && tier != .compact) ? cleanCodecText : nil
+        let combinedTechText = [resText, codecText].compactMap { $0 }.joined(separator: " ")
+        let hasTechSegment = hdrText != nil || !combinedTechText.isEmpty
 
-                    Text(hdrLabel)
-                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4.5)
-                .background(
-                    ZStack {
-                        Capsule().fill(.ultraThinMaterial)
-                        Capsule().fill(Color.black.opacity(0.28))
-                    }
-                )
-                .overlay(
-                    Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6)
-                )
-                .help(player.isDolbyVision ? "Dolby Vision" : "High Dynamic Range (HDR)")
-            }
-
-            // 2. Resolution Badge (e.g. 4K UHD, 1080p HD, 8K)
-            if visibility.showResolution {
-                Text(resolutionText)
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+        return HStack(spacing: 8) {
+            if hasTitle {
+                Text(sanitizedTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.95))
                     .lineLimit(1)
-                    .fixedSize()
-                    .foregroundColor(.white.opacity(0.92))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4.5)
-                    .background(
-                        ZStack {
-                            Capsule().fill(.ultraThinMaterial)
-                            Capsule().fill(Color.black.opacity(0.28))
-                        }
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.6)
-                    )
+                    .truncationMode(.middle)
+                    .layoutPriority(0)
             }
 
-            // 3. Codec Badge (e.g. HEVC, H.264, AV1, ProRes)
-            if visibility.showCodec {
-                Text(cleanCodecText)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .lineLimit(1)
+            if hasTitle && hasTechSegment {
+                Rectangle()
+                    .fill(Color.white.opacity(0.16))
+                    .frame(width: 1, height: 10)
                     .fixedSize()
-                    .foregroundColor(.cyan.opacity(0.95))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4.5)
-                    .background(
-                        ZStack {
-                            Capsule().fill(.ultraThinMaterial)
-                            Capsule().fill(Color.cyan.opacity(0.12))
-                        }
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(Color.cyan.opacity(0.30), lineWidth: 0.6)
-                    )
             }
 
-            // 4. Hardware Direct Zero-Copy Badge
-            if visibility.showMetal {
-                HStack(spacing: 3.5) {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 5.5, height: 5.5)
-                        .shadow(color: Color.green.opacity(0.8), radius: 3)
-                    Text("METAL")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                        .foregroundColor(.green.opacity(0.95))
-                }
-                .fixedSize()
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 4.5)
-                .background(
-                    ZStack {
-                        Capsule().fill(.ultraThinMaterial)
-                        Capsule().fill(Color.black.opacity(0.28))
+            if hasTechSegment {
+                HStack(spacing: 5) {
+                    if let hdrText {
+                        Text(hdrText)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundColor(Color(red: 0.99, green: 0.78, blue: 0.36))
+                            .lineLimit(1)
+                            .fixedSize()
                     }
-                )
-                .overlay(
-                    Capsule().strokeBorder(Color.green.opacity(0.30), lineWidth: 0.6)
-                )
+
+                    if !combinedTechText.isEmpty {
+                        Text(combinedTechText)
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.64))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+                .layoutPriority(1)
             }
         }
-        .shadow(color: Color.black.opacity(0.25), radius: 6, x: 0, y: 2)
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .frame(maxWidth: maxIslandWidth, alignment: .leading)
+        .background(
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(Color.black.opacity(0.32))
+            }
+        )
+        .overlay(
+            Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.65)
+        )
+        .shadow(color: Color.black.opacity(0.24), radius: 6, x: 0, y: 2)
+        .help(player.mediaTitle)
     }
 
-    private var resolutionText: String {
+    private func compactHDRLabel(_ label: String?) -> String? {
+        guard let raw = label?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        let upper = raw.uppercased()
+        if upper.contains("DOLBY") || upper == "DV" {
+            return "DV"
+        }
+        if upper.contains("HDR10+") {
+            return "HDR10+"
+        }
+        if upper.contains("HDR10") {
+            return "HDR10"
+        }
+        if upper.contains("HLG") {
+            return "HLG"
+        }
+        if upper.contains("HDR") {
+            return "HDR"
+        }
+        return raw.components(separatedBy: " ").first ?? raw
+    }
+
+    private var compactResolutionText: String {
         SilkMediaFormatHelper.resolutionText(width: player.videoWidth, height: player.videoHeight)
+            .replacingOccurrences(of: " UHD", with: "")
+            .replacingOccurrences(of: " HD", with: "")
     }
 
     private var cleanCodecText: String {
@@ -801,7 +783,7 @@ public struct PlayerHUDView: View {
                             Circle()
                                 .fill(Color(red: 0.86, green: 0.20, blue: 0.24))
                                 .frame(width: 6, height: 6)
-                            Text(L10n.tr("Poster Screenshot · Pro", "海报截图 · Pro 专属"))
+                            Text(L10n.localized("silk.app.ui.poster_screenshot_pro", defaultValue: "Poster Screenshot · Pro"))
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(.white)
                         }
@@ -826,7 +808,7 @@ public struct PlayerHUDView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 SilkGlassSystemIcon("sparkles.tv.fill", size: 12.5, tint: .cyan)
-                                Text(L10n.tr("Unlock Pro to Continue Picture Enhance", "解锁 Pro，继续使用画质增强"))
+                                Text(L10n.localized("silk.app.ui.unlock_pro_to_continue_picture_enhance", defaultValue: "Unlock Pro to Continue Picture Enhance"))
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                                     .foregroundColor(.white)
                                 Image(systemName: "chevron.right")
@@ -880,18 +862,29 @@ public struct PlayerHUDView: View {
     @ViewBuilder
     private func centerControls(tier: HUDLayoutTier, width: CGFloat) -> some View {
         let spacing: CGFloat = tier == .minimal ? 10 : 14
+        let isLiveChannelMode = player.hasLiveChannelContext
+        let canSwitchChannel = isLiveChannelMode && player.liveChannelsContext.count > 1
+        let prevDisabled = isLiveChannelMode ? !canSwitchChannel : (!playlist.hasPrevious && !player.canRewindToStart)
+        let prevHelp = isLiveChannelMode
+            ? (canSwitchChannel ? L10n.localized("silk.app.ui.previous_channel_cmd_left_shift_up", defaultValue: "Previous Channel (Cmd+Left / Shift+Up)") : L10n.localized("silk.app.ui.single_channel", defaultValue: "Single Channel"))
+            : (playlist.hasPrevious ? (playlist.previousItem.map { L10n.localizedFormat("silk.app.fmt.title_shortcut_cmd_left", defaultFormat: "%@ (Cmd+Left)", $0.title) } ?? L10n.previousTrack) : (player.canRewindToStart ? L10n.localizedFormat("silk.app.fmt.title_at_zero", defaultFormat: "%@ (0:00)", L10n.previousTrack) : L10n.noPreviousTrack))
+        let nextDisabled = isLiveChannelMode ? !canSwitchChannel : !playlist.hasNext
+        let nextHelp = isLiveChannelMode
+            ? (canSwitchChannel ? L10n.localized("silk.app.ui.next_channel_cmd_right_shift_down", defaultValue: "Next Channel (Cmd+Right / Shift+Down)") : L10n.localized("silk.app.ui.single_channel", defaultValue: "Single Channel"))
+            : (playlist.hasNext ? (playlist.nextItem.map { L10n.localizedFormat("silk.app.fmt.title_shortcut_cmd_right", defaultFormat: "%@ (Cmd+Right)", $0.title) } ?? L10n.nextTrack) : L10n.noNextTrack)
+
         HStack(spacing: spacing) {
-            // 1. 上一集
+            // 1. 上一集 / 上一频道
             HUDTransportButton(
                 icon: "backward.end.fill",
                 size: (tier == .minimal || tier == .compact) ? 12 : 13,
                 weight: .medium,
-                disabled: !playlist.hasPrevious && !player.canRewindToStart,
-                helpText: playlist.hasPrevious ? (playlist.previousItem.map { "\($0.title) (Cmd+Left)" } ?? L10n.previousTrack) : (player.canRewindToStart ? "\(L10n.previousTrack) (0:00)" : L10n.noPreviousTrack)
+                disabled: prevDisabled,
+                helpText: prevHelp
             ) {
                 onPlayPrevious?()
             }
-            .accessibilityLabel(L10n.previousTrack)
+            .accessibilityLabel(isLiveChannelMode ? L10n.localized("silk.app.ui.previous_channel", defaultValue: "Previous Channel") : L10n.previousTrack)
 
             // 2. 播放 / 暂停 (核心大圆形播放键)
             Button(action: { player.togglePlayPause() }) {
@@ -923,17 +916,17 @@ public struct PlayerHUDView: View {
             .accessibilityLabel(player.isPlaying ? L10n.pause : L10n.play)
             .hudTooltip("\(player.isPlaying ? L10n.pause : L10n.play) (Space)", edge: .top)
 
-            // 3. 下一集
+            // 3. 下一集 / 下一频道
             HUDTransportButton(
                 icon: "forward.end.fill",
                 size: (tier == .minimal || tier == .compact) ? 12 : 13,
                 weight: .medium,
-                disabled: !playlist.hasNext,
-                helpText: playlist.hasNext ? (playlist.nextItem.map { "\($0.title) (Cmd+Right)" } ?? L10n.nextTrack) : L10n.noNextTrack
+                disabled: nextDisabled,
+                helpText: nextHelp
             ) {
                 onPlayNext?()
             }
-            .accessibilityLabel(L10n.nextTrack)
+            .accessibilityLabel(isLiveChannelMode ? L10n.localized("silk.app.ui.next_channel", defaultValue: "Next Channel") : L10n.nextTrack)
         }
         .fixedSize()
         .frame(maxWidth: .infinity, alignment: .center)
@@ -951,8 +944,22 @@ public struct PlayerHUDView: View {
                     HUDSpeedMenuButton(player: player)
                 }
             } else if tier.showsSpeedButton(isAudioOnly: false) {
-                // 1. 倍速 (1.0x 常态弱化次级色，非 1.0x 高亮)
-                HUDSpeedMenuButton(player: player)
+                if !player.isLiveStream {
+                    // 1. 倍速 (1.0x 常态弱化次级色，非 1.0x 高亮；直播流隐藏倍速)
+                    HUDSpeedMenuButton(player: player)
+                } else {
+                    // 直播态快速重连按钮
+                    HUDTransportButton(
+                        icon: "arrow.clockwise",
+                        size: 13.5,
+                        weight: .medium,
+                        color: .white.opacity(0.90),
+                        helpText: L10n.localized("silk.app.ui.reconnect_live_stream_r", defaultValue: "Reconnect Live Stream (R)")
+                    ) {
+                        player.reconnectCurrentStream()
+                    }
+                    .accessibilityLabel(L10n.localized("silk.app.ui.reconnect_live_stream", defaultValue: "Reconnect Live Stream"))
+                }
 
                 // 2. 截屏（单帧截图 / 海报截图双选项菜单）
                 HUDMenuButton(
@@ -960,19 +967,20 @@ public struct PlayerHUDView: View {
                     size: 14,
                     weight: .medium,
                     color: .white.opacity(0.90),
-                    helpText: L10n.tr("Screenshot", "截图")
+                    helpText: L10n.localized("silk.app.ui.screenshot", defaultValue: "Screenshot")
                 ) {
-                    Button(L10n.tr("Single Frame", "单帧截图")) {
+                    Button(L10n.localized("silk.app.ui.single_frame", defaultValue: "Single Frame")) {
                         triggerScreenshot()
                     }
                     Button(posterMenuTitle(includeShortcut: false)) {
                         triggerPosterScreenshot()
                     }
+                    .disabled(player.isLiveStream)
                 }
-                .accessibilityLabel(L10n.tr("Screenshot", "截图"))
+                .accessibilityLabel(L10n.localized("silk.app.ui.screenshot", defaultValue: "Screenshot"))
 
                 // 3. 画质增强 Pro
-                let enhanceLabel = L10n.tr("Picture Enhance Pro", "画质增强 Pro")
+                let enhanceLabel = L10n.localized("silk.app.ui.picture_enhance_pro", defaultValue: "Picture Enhance Pro")
                 HUDTransportButton(
                     icon: player.isHDREnabled ? "sparkles.tv.fill" : "sparkles.tv",
                     size: 14,
@@ -1007,7 +1015,7 @@ public struct PlayerHUDView: View {
                     icon: "waveform",
                     size: 14,
                     weight: .medium,
-                    helpText: L10n.tr("Audio Track Selection (A)", "音轨选择 (A)")
+                    helpText: L10n.localized("silk.app.ui.audio_track_selection_a", defaultValue: "Audio Track Selection (A)")
                 ) {
                     audioTracksMenuContent
                 }
@@ -1032,7 +1040,7 @@ public struct PlayerHUDView: View {
                     size: 14,
                     weight: .medium,
                     color: .white.opacity(0.90),
-                    helpText: L10n.tr("Preferences (Cmd+,)", "偏好设置 (Cmd+,)")
+                    helpText: L10n.localized("silk.app.ui.preferences_cmd", defaultValue: "Preferences (Cmd+,)")
                 ) {
                     PlayerWindowManager.shared.openSettings()
                 }
@@ -1046,7 +1054,7 @@ public struct PlayerHUDView: View {
                     size: 13.5,
                     weight: .medium,
                     color: .white.opacity(0.90),
-                    helpText: L10n.tr("Toggle Fullscreen (F / Return)", "切换全屏 (F / 回车)"),
+                    helpText: L10n.localized("silk.app.ui.toggle_fullscreen_f_return", defaultValue: "Toggle Fullscreen (F / Return)"),
                     tooltipHorizontalAlignment: .trailing
                 ) {
                     player.toggleFullscreen()
@@ -1076,11 +1084,11 @@ public struct PlayerHUDView: View {
         let isSubtitleActive = player.hasActiveSoftSubtitleTrack
 
         if !hasSubtitles {
-            Button("＋ " + L10n.loadExternalSubtitle) {
+            Button(L10n.localized("silk.cmd.add_external_subtitle", defaultValue: "+ Load External Subtitle...")) {
                 player.openSubtitleDialog()
             }
             Divider()
-            Text(L10n.tr("No Embedded Subtitles", "无内封字幕"))
+            Text(L10n.localized("silk.app.ui.no_embedded_subtitles", defaultValue: "No Embedded Subtitles"))
                 .foregroundStyle(.secondary)
         } else {
             if isSubtitleActive {
@@ -1096,24 +1104,24 @@ public struct PlayerHUDView: View {
             let canAdjustSync = isSubtitleActive
             let canAdjustScale = isSubtitleActive && !player.isActiveSubtitleBitmapBased
             let delayValStr = abs(player.subtitleDelay) < 0.05 ? "0.0s" : String(format: "%+.1fs", player.subtitleDelay)
-            Menu(L10n.subtitleDelay + " (\(delayValStr))") {
-                Button(L10n.tr("Earlier -1.0s", "提前 1.0 秒")) { player.adjustSubtitleDelay(by: -1.0) }
-                Button(L10n.tr("Earlier -0.5s", "提前 0.5 秒")) { player.adjustSubtitleDelay(by: -0.5) }
-                Button(L10n.tr("Earlier -0.1s", "提前 0.1 秒")) { player.adjustSubtitleDelay(by: -0.1) }
+            Menu(L10n.localizedFormat("silk.app.fmt.subtitle_delay_menu", defaultFormat: "%1$@ (%2$@)", L10n.subtitleDelay, delayValStr)) {
+                Button(L10n.localized("silk.app.ui.earlier_1_0s", defaultValue: "Earlier -1.0s")) { player.adjustSubtitleDelay(by: -1.0) }
+                Button(L10n.localized("silk.app.ui.earlier_0_5s", defaultValue: "Earlier -0.5s")) { player.adjustSubtitleDelay(by: -0.5) }
+                Button(L10n.localized("silk.app.ui.earlier_0_1s", defaultValue: "Earlier -0.1s")) { player.adjustSubtitleDelay(by: -0.1) }
                 Divider()
-                Button(L10n.tr("Later +0.1s", "延后 0.1 秒")) { player.adjustSubtitleDelay(by: 0.1) }
-                Button(L10n.tr("Later +0.5s", "延后 0.5 秒")) { player.adjustSubtitleDelay(by: 0.5) }
-                Button(L10n.tr("Later +1.0s", "延后 1.0 秒")) { player.adjustSubtitleDelay(by: 1.0) }
+                Button(L10n.localized("silk.app.ui.later_0_1s", defaultValue: "Later +0.1s")) { player.adjustSubtitleDelay(by: 0.1) }
+                Button(L10n.localized("silk.app.ui.later_0_5s", defaultValue: "Later +0.5s")) { player.adjustSubtitleDelay(by: 0.5) }
+                Button(L10n.localized("silk.app.ui.later_1_0s", defaultValue: "Later +1.0s")) { player.adjustSubtitleDelay(by: 1.0) }
                 Divider()
-                Button(L10n.tr("Reset Sync (0.0s)", "重置时间轴 (0.0s)")) { player.resetSubtitleDelay() }
+                Button(L10n.localized("silk.app.ui.reset_sync_0_0s", defaultValue: "Reset Sync (0.0s)")) { player.resetSubtitleDelay() }
                     .disabled(abs(player.subtitleDelay) < 0.05)
             }
             .disabled(!canAdjustSync)
 
             let scalePct = Int(round(player.subtitleScale * 100))
             let scaleTitle = (isSubtitleActive && player.isActiveSubtitleBitmapBased)
-                ? "\(L10n.subtitleScale) (\(L10n.tr("Bitmap", "图形字幕")))"
-                : "\(L10n.subtitleScale) (\(scalePct)%)"
+                ? L10n.localizedFormat("silk.app.fmt.subtitle_scale_bitmap", defaultFormat: "%1$@ (%2$@)", L10n.subtitleScale, L10n.localized("silk.app.ui.bitmap", defaultValue: "Bitmap"))
+                : L10n.localizedFormat("silk.app.fmt.subtitle_scale_pct", defaultFormat: "%1$@ (%2$lld%%)", L10n.subtitleScale, scalePct)
             Menu(scaleTitle) {
                 ForEach([0.75, 0.85, 1.0, 1.15, 1.30, 1.50], id: \.self) { scaleOption in
                     let pct = Int(round(scaleOption * 100))
@@ -1121,25 +1129,37 @@ public struct PlayerHUDView: View {
                     let title = scaleOption == 1.0
                         ? "\(pct)% (\(L10n.speedNormal))"
                         : "\(pct)%"
-                    Button(isCurrent ? "✓ \(title)" : title) {
+                    Button {
                         let delta = scaleOption - player.subtitleScale
                         player.adjustSubtitleScale(by: delta)
+                    } label: {
+                        if isCurrent {
+                            Label(title, systemImage: "checkmark")
+                        } else {
+                            Text(title)
+                        }
                     }
                 }
                 Divider()
-                Button(L10n.tr("Reset Scale (100%)", "恢复默认大小 (100%)")) { player.resetSubtitleScale() }
+                Button(L10n.localized("silk.app.ui.reset_scale_100", defaultValue: "Reset Scale (100%)")) { player.resetSubtitleScale() }
                     .disabled(abs(player.subtitleScale - 1.0) < 0.04)
             }
             .disabled(!canAdjustScale)
 
             Divider()
-            Button("＋ " + L10n.loadExternalSubtitle) {
+            Button(L10n.localized("silk.cmd.add_external_subtitle", defaultValue: "+ Load External Subtitle...")) {
                 player.openSubtitleDialog()
             }
             Divider()
             ForEach(player.subtitleTracks) { track in
-                Button(track.id == player.selectedSubtitleTrackId ? "✓ \(track.displayName)" : track.displayName) {
+                Button {
                     player.setSubtitleTrack(id: track.id, notifyOSD: true)
+                } label: {
+                    if track.id == player.selectedSubtitleTrackId {
+                        Label(track.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(track.displayName)
+                    }
                 }
             }
         }
@@ -1149,10 +1169,17 @@ public struct PlayerHUDView: View {
     private func moreMenuContent(tier: HUDLayoutTier) -> some View {
         // 1. 如果在 minimal 模式下，包含倍速与静音切换
         if tier == .minimal {
-            Menu(L10n.playbackSpeed + " (\(String(format: "%.2fx", player.speed)))") {
+            Menu(L10n.localizedFormat("silk.app.fmt.video_buffer", defaultFormat: "%1$@ (%2$@)", L10n.playbackSpeed, String(format: "%.2fx", player.speed))) {
                 ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                    Button(abs(player.speed - rate) < 0.04 ? "✓ \(String(format: "%.2fx", rate))\(rate == 1.0 ? " (" + L10n.speedNormal + ")" : "")" : "\(String(format: "%.2fx", rate))\(rate == 1.0 ? " (" + L10n.speedNormal + ")" : "")") {
+                    let rateTitle = "\(String(format: "%.2fx", rate))\(rate == 1.0 ? " (" + L10n.speedNormal + ")" : "")"
+                    Button {
                         player.setSpeed(rate)
+                    } label: {
+                        if abs(player.speed - rate) < 0.04 {
+                            Label(rateTitle, systemImage: "checkmark")
+                        } else {
+                            Text(rateTitle)
+                        }
                     }
                 }
             }
@@ -1180,18 +1207,35 @@ public struct PlayerHUDView: View {
             }
         }
 
-        // 4. 剧集切换 (在 compact / minimal 模式)
+        // 4. 剧集 / 频道切换 (在 compact / minimal 模式)
         if tier == .compact || tier == .minimal {
             Divider()
-            Button(L10n.previousTrack + " (Cmd+Left)") {
-                onPlayPrevious?()
-            }
-            .disabled(!playlist.hasPrevious)
+            if player.hasLiveChannelContext {
+                let canSwitch = player.liveChannelsContext.count > 1
+                Button(L10n.localized("silk.app.ui.previous_channel_cmd_left", defaultValue: "Previous Channel (Cmd+Left)")) {
+                    onPlayPrevious?()
+                }
+                .disabled(!canSwitch)
 
-            Button(L10n.nextTrack + " (Cmd+Right)") {
-                onPlayNext?()
+                Button(L10n.localized("silk.app.ui.next_channel_cmd_right", defaultValue: "Next Channel (Cmd+Right)")) {
+                    onPlayNext?()
+                }
+                .disabled(!canSwitch)
+
+                Button(L10n.localized("silk.app.ui.reconnect_live_stream_r", defaultValue: "Reconnect Live Stream (R)")) {
+                    player.reconnectCurrentStream()
+                }
+            } else {
+                Button(L10n.previousTrack + " (Cmd+Left)") {
+                    onPlayPrevious?()
+                }
+                .disabled(!playlist.hasPrevious)
+
+                Button(L10n.nextTrack + " (Cmd+Right)") {
+                    onPlayNext?()
+                }
+                .disabled(!playlist.hasNext)
             }
-            .disabled(!playlist.hasNext)
         }
 
         if !player.isAudioOnly {
@@ -1199,35 +1243,43 @@ public struct PlayerHUDView: View {
 
             // 5. 逐帧微调 (在 standard, compact, minimal 模式)
             Menu(L10n.frameStep) {
-                Button(L10n.tr("Previous Frame ( [ )", "上一帧 ( [ )")) {
+                Button(L10n.localized("silk.app.ui.previous_frame", defaultValue: "Previous Frame ( [ )")) {
                     player.stepFrame(forward: false)
                 }
-                Button(L10n.tr("Next Frame ( ] )", "下一帧 ( ] )")) {
+                Button(L10n.localized("silk.app.ui.next_frame", defaultValue: "Next Frame ( ] )")) {
                     player.stepFrame(forward: true)
                 }
             }
+            .disabled(player.isLiveStream)
 
             // 6. 画面旋转 (在 standard, compact, minimal 模式)
-            Button(L10n.tr("Rotate Video", "画面旋转") + " (\(player.videoRotation)°) [R]") {
+            Button(L10n.localized("silk.app.ui.rotate_video", defaultValue: "Rotate Video") + " (\(player.videoRotation)°) (Cmd+R)") {
                 player.rotateVideo()
             }
 
             // 7. 截屏 (在 compact, minimal 模式)
             if tier == .compact || tier == .minimal {
-                Menu(L10n.tr("Screenshot", "截图")) {
-                    Button(L10n.tr("Single Frame (Cmd+S)", "单帧截图 (Cmd+S)")) {
+                Menu(L10n.localized("silk.app.ui.screenshot", defaultValue: "Screenshot")) {
+                    Button(L10n.localized("silk.app.ui.single_frame_cmd_s", defaultValue: "Single Frame (Cmd+S)")) {
                         triggerScreenshot()
                     }
                     Button(posterMenuTitle(includeShortcut: true)) {
                         triggerPosterScreenshot()
                     }
+                    .disabled(player.isLiveStream)
                 }
             }
 
             // 7.5 画质增强 Pro（单一管线）
-            let enhanceMenuTitle = L10n.tr("Picture Enhance Pro (H)", "画质增强 Pro (H)")
-            Button(enhanceMenuTitle + (player.isHDREnabled ? " ✓" : "")) {
+            let enhanceMenuTitle = L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")
+            Button {
                 player.toggleHDR()
+            } label: {
+                if player.isHDREnabled {
+                    Label(enhanceMenuTitle, systemImage: "checkmark")
+                } else {
+                    Text(enhanceMenuTitle)
+                }
             }
         }
 
@@ -1238,23 +1290,10 @@ public struct PlayerHUDView: View {
             player.toggleInspector()
         }
 
-        Button(L10n.settings + "... (Cmd+,)") {
+        Button(L10n.localized("silk.app.fmt.settings_menu_shortcut", defaultValue: "Settings... (Cmd+,)")) {
             PlayerWindowManager.shared.openSettings()
         }
     }
-
-    public func cycleSpeed() {
-        let speeds: [Double] = [1.0, 1.25, 1.5, 2.0, 0.25, 0.5, 0.75]
-        let current = player.speed
-        if let idx = speeds.firstIndex(where: { abs($0 - current) < 0.05 }) {
-            let nextIdx = (idx + 1) % speeds.count
-            player.setSpeed(speeds[nextIdx])
-        } else {
-            player.setSpeed(1.0)
-        }
-    }
-
-
 
     private func setupMouseMonitor() {
         if mouseMonitor == nil {
@@ -1383,13 +1422,18 @@ public struct PlayerHUDView: View {
     private func posterMenuTitle(includeShortcut: Bool) -> String {
         let isPro = SilkProLicenseEngine.shared.isProActive
         let remaining = AppSettings.shared.posterFreeTrialRemaining
-        let shortcut = includeShortcut ? " (Cmd+Shift+S)" : ""
         if isPro {
-            return L10n.tr("Poster Grid", "海报截图") + shortcut
+            return includeShortcut
+                ? L10n.localized("silk.app.fmt.poster_grid_menu", defaultValue: "Poster Grid (Cmd+Shift+S)")
+                : L10n.localized("silk.app.ui.poster_grid", defaultValue: "Poster Grid")
         } else if remaining > 0 {
-            return L10n.tr("Poster Grid (Trial \(remaining)/\(AppSettings.posterFreeTrialLimit))", "海报截图 (试用 \(remaining)/\(AppSettings.posterFreeTrialLimit))") + shortcut
+            return includeShortcut
+                ? L10n.localizedFormat("silk.app.fmt.poster_trial_menu", defaultFormat: "Poster Grid (Trial %1$lld/%2$lld) (Cmd+Shift+S)", remaining, AppSettings.posterFreeTrialLimit)
+                : L10n.localizedFormat("silk.app.fmt.poster_trial_remaining", defaultFormat: "Poster Grid (Trial %1$lld/%2$lld)", remaining, AppSettings.posterFreeTrialLimit)
         } else {
-            return L10n.tr("Poster Grid (PRO)", "海报截图 (PRO)") + shortcut
+            return includeShortcut
+                ? L10n.localized("silk.app.fmt.poster_grid_pro_menu", defaultValue: "Poster Grid (PRO) (Cmd+Shift+S)")
+                : L10n.localized("silk.app.fmt.poster_grid_pro_plain", defaultValue: "Poster Grid (PRO)")
         }
     }
 

@@ -13,7 +13,7 @@ public enum SilkLanguageHelper {
         guard !clean.isEmpty && clean != "und" else { return "" }
         let map: [String: String] = [
             "chi": "中文", "zho": "中文", "zh": "中文",
-            "chs": "简体中文", "cht": "繁体中文",
+            "chs": "简体中文", "cht": "繁體中文",
             "eng": "English", "en": "English",
             "jpn": "日本語", "ja": "日本語",
             "kor": "한국어", "ko": "한국어",
@@ -52,7 +52,7 @@ public enum SilkLanguageHelper {
         if let mapped = map[clean] {
             return mapped
         }
-        let locale = Locale(identifier: L10n.isChinese ? "zh-Hans" : "en")
+        let locale = Locale(identifier: L10n.currentLanguage.rawValue)
         return locale.localizedString(forLanguageCode: clean) ?? clean.uppercased()
     }
 }

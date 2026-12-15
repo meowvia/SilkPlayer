@@ -9,7 +9,10 @@ public struct PlaylistItem: Identifiable, Hashable, Sendable, Codable {
     public let mediaItemId: UUID?
 
     public var url: URL {
-        URL(fileURLWithPath: path)
+        if path.contains("://"), let remote = URL(string: path) {
+            return remote
+        }
+        return URL(fileURLWithPath: path)
     }
 
     public init(
@@ -63,10 +66,10 @@ public enum PlaybackMode: String, CaseIterable, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .sequential: return L10n.tr("Sequential", "顺序播放")
-        case .listLoop: return L10n.tr("List Loop", "列表循环")
-        case .singleLoop: return L10n.tr("Single Loop", "单曲循环")
-        case .shuffle: return L10n.tr("Shuffle", "随机播放")
+        case .sequential: return L10n.localized("silk.app.ui.sequential", defaultValue: "Sequential")
+        case .listLoop: return L10n.localized("silk.app.ui.list_loop", defaultValue: "List Loop")
+        case .singleLoop: return L10n.localized("silk.app.ui.single_loop", defaultValue: "Single Loop")
+        case .shuffle: return L10n.localized("silk.app.ui.shuffle", defaultValue: "Shuffle")
         }
     }
 }
@@ -82,13 +85,13 @@ public enum PlaylistSortOrder: String, CaseIterable, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .manual: return L10n.tr("Custom Order", "自定义顺序")
-        case .title: return L10n.tr("Title", "歌曲名称")
-        case .artist: return L10n.tr("Artist", "歌手名")
-        case .album: return L10n.tr("Album", "所属专辑")
-        case .duration: return L10n.tr("Duration", "歌曲时长")
-        case .format: return L10n.tr("Format", "音频格式")
-        case .dateModified: return L10n.tr("Date Modified", "添加/修改时间")
+        case .manual: return L10n.localized("silk.app.ui.custom_order", defaultValue: "Custom Order")
+        case .title: return L10n.localized("silk.app.ui.title_2", defaultValue: "Title")
+        case .artist: return L10n.localized("silk.app.ui.artist", defaultValue: "Artist")
+        case .album: return L10n.localized("silk.app.ui.album", defaultValue: "Album")
+        case .duration: return L10n.localized("silk.app.ui.duration", defaultValue: "Duration")
+        case .format: return L10n.localized("silk.app.ui.format", defaultValue: "Format")
+        case .dateModified: return L10n.localized("silk.app.ui.date_modified", defaultValue: "Date Modified")
         }
     }
 }

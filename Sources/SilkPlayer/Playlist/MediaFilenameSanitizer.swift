@@ -284,10 +284,6 @@ public enum MediaFilenameSanitizer: Sendable {
         return (nil, nil)
     }
 
-    private static func extractEpisodeBadge(from text: String) -> String? {
-        extractEpisodeBadges(from: text).badge
-    }
-
     // MARK: - Level 2: Noise Stripping
     private static func stripNoise(from text: String) -> String {
         var str = text

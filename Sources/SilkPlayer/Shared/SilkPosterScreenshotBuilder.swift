@@ -11,8 +11,8 @@ public enum SilkPosterMatStyle: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .adaptiveMist: return L10n.tr("Adaptive Mist", "自适应轻雾")
-        case .galleryIvory: return L10n.tr("Warm Linen", "暖亚麻")
+        case .adaptiveMist: return L10n.localized("silk.app.ui.adaptive_mist", defaultValue: "Adaptive Mist")
+        case .galleryIvory: return L10n.localized("silk.app.ui.warm_linen", defaultValue: "Warm Linen")
         }
     }
 }
@@ -25,8 +25,8 @@ public enum SilkPosterLayoutMode: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .storyboard: return L10n.tr("1+3 Storyboard", "1+3 故事板")
-        case .singleFrame: return L10n.tr("Single Frame", "极简单帧")
+        case .storyboard: return L10n.localized("silk.app.ui.1_3_storyboard", defaultValue: "1+3 Storyboard")
+        case .singleFrame: return L10n.localized("silk.app.ui.single_frame_2", defaultValue: "Single Frame")
         }
     }
 }
@@ -505,43 +505,6 @@ public enum SilkPosterScreenshotBuilder {
         return SilkPosterStorySelection(hero: hero, triptych: [], isGalleryGrid: false)
     }
 
-    public static func selectBestNineFrames(from candidates: [SilkPosterCandidateFrame]) -> [SilkPosterCandidateFrame] {
-        guard !candidates.isEmpty else { return [] }
-        let sorted = candidates.sorted { $0.time < $1.time }
-        let scored = sorted.enumerated().map { ($0, $1, evaluateFrameMetrics($1.image)) }
-        let minT = sorted.first!.time
-        let maxT = sorted.last!.time
-        let span = max(0.001, maxT - minT)
-        let segCount = 9
-        var used = Set<Int>()
-        var chosen: [SilkPosterCandidateFrame] = []
-
-        for seg in 0..<segCount {
-            let segStart = minT + (span * Double(seg)) / Double(segCount)
-            let segEnd = minT + (span * Double(seg + 1)) / Double(segCount)
-            let inSeg = scored.filter { entry in
-                guard !used.contains(entry.0) else { return false }
-                if seg == segCount - 1 {
-                    return entry.1.time >= segStart - 1e-6 && entry.1.time <= segEnd + 1e-6
-                }
-                return entry.1.time >= segStart - 1e-6 && entry.1.time < segEnd
-            }
-            let nonBlack = inSeg.filter { !$0.2.isBlackOrFlat }
-            if let best = (nonBlack.isEmpty ? inSeg : nonBlack).max(by: { $0.2.qualityScore < $1.2.qualityScore }) {
-                used.insert(best.0)
-                chosen.append(best.1)
-            }
-        }
-        if chosen.count < segCount {
-            let remaining = scored.filter { !used.contains($0.0) }.sorted { $0.2.qualityScore > $1.2.qualityScore }
-            for item in remaining where chosen.count < segCount {
-                chosen.append(item.1)
-            }
-        }
-        chosen.sort { $0.time < $1.time }
-        return Array(chosen.prefix(segCount))
-    }
-
     // MARK: - Transform Alignment
 
     public static func applyingTransform(
@@ -705,21 +668,6 @@ public enum SilkPosterScreenshotBuilder {
         )
 
         return ctx.makeImage()
-    }
-
-    public static func renderPosterImage(
-        frames: [CGImage],
-        metadata: SilkPosterMetadata,
-        displayAspectRatio: Double? = nil
-    ) -> CGImage? {
-        guard let hero = frames.first else { return nil }
-        let triptych = frames.count >= 4 ? Array(frames[1...3]) : []
-        return renderGalleryPoster(
-            hero: hero,
-            triptych: triptych,
-            metadata: metadata,
-            displayAspectRatio: displayAspectRatio
-        )
     }
 
     // MARK: - Palette & Background
@@ -1114,7 +1062,7 @@ public enum SilkPosterScreenshotBuilder {
         ]
         let brandSize = brandStr.size(withAttributes: brandAttrs)
 
-        let subStr = "CINEMA STILL" as NSString
+        let subStr = L10n.localized("silk.poster.cinema_still", defaultValue: "CINEMA STILL") as NSString
         let subAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: badgeHeight * 0.165, weight: .medium),
             .foregroundColor: inkSub,
@@ -1216,9 +1164,7 @@ public enum SilkPosterScreenshotBuilder {
         leftAlign.lineBreakMode = .byTruncatingTail
 
         let displayTitle = (metadata.title.isEmpty ? "SilkPlayer" : metadata.title) as NSString
-        let hasCJK = (displayTitle as String).unicodeScalars.contains { scalar in
-            (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value)
-        }
+        let hasCJK = containsCJKOrEastAsianScript(displayTitle as String)
         let titleFont: NSFont = hasCJK
             ? NSFont.systemFont(ofSize: 42, weight: .semibold)
             : (NSFont(name: "Georgia-Bold", size: 42) ?? NSFont.systemFont(ofSize: 42, weight: .semibold))
@@ -1251,5 +1197,15 @@ public enum SilkPosterScreenshotBuilder {
             in: CGRect(x: x, y: specBaselineY, width: leftWidth, height: 28),
             withAttributes: specAttrs
         )
+    }
+
+    internal static func containsCJKOrEastAsianScript(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value)
+                || (0x3400...0x4DBF).contains(scalar.value)
+                || (0x3040...0x309F).contains(scalar.value)
+                || (0x30A0...0x30FF).contains(scalar.value)
+                || (0xAC00...0xD7AF).contains(scalar.value)
+        }
     }
 }

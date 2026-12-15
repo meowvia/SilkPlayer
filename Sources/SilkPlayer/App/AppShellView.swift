@@ -26,6 +26,9 @@ public struct AppShellView: View {
     @State private var activeLibraryRecordPath: String? = nil
     @State private var interruptedLibraryDetailPath: String? = nil
     @State private var isPlayingEphemeralExternalMedia: Bool = false
+    @State private var isNetworkStreamSheetPresented: Bool = false
+    @State private var liveFailoverCoordinator = SilkLiveFailoverCoordinator()
+    @State private var liveOpenTask: Task<Void, Never>? = nil
     @AppStorage(SilkLibraryTheme.userDefaultsKey) private var proLibraryThemeRaw: String = SilkLibraryTheme.shenghui.rawValue
 
     public init(
@@ -60,11 +63,14 @@ public struct AppShellView: View {
     }
 
     private var isProLibraryActive: Bool {
-        !isSecondaryWindow && canUseLANFeatures && !libraryEngine.sources.isEmpty
+        !isSecondaryWindow && canUseLANFeatures && (
+            !libraryEngine.sources.isEmpty
+            || !libraryEngine.liveSources.isEmpty
+        )
     }
 
     private var shouldHidePlaylistDrawerForPro: Bool {
-        !isSecondaryWindow && ((!isPlaying && canUseLANFeatures) || isProLibraryActive)
+        !isSecondaryWindow && !isPlaying && (canUseLANFeatures || isProLibraryActive)
     }
 
     private var useWarmLightEdgeHandle: Bool {
@@ -154,6 +160,9 @@ public struct AppShellView: View {
                             },
                             onDetailVisibilityChanged: { isActive in
                                 isLibraryDetailActive = isActive
+                            },
+                            onPlayLiveChannel: { channel, preferredStream, contextChannels in
+                                playLiveChannel(channel, preferredStream: preferredStream, contextChannels: contextChannels)
                             }
                         )
                         .edgesIgnoringSafeArea(.all)
@@ -337,14 +346,19 @@ public struct AppShellView: View {
             }
         }
         .alert(
-            L10n.tr("Unable to Open Media", "无法打开媒体文件"),
+            L10n.localized("silk.app.ui.unable_to_open_media", defaultValue: "Unable to Open Media"),
             isPresented: isLibraryPlaybackErrorPresented
         ) {
-            Button(L10n.tr("OK", "确定"), role: .cancel) {
+            Button(L10n.localized("silk.app.ui.ok_3", defaultValue: "OK"), role: .cancel) {
                 libraryPlaybackErrorMessage = nil
             }
         } message: {
             Text(libraryPlaybackErrorMessage ?? "")
+        }
+        .sheet(isPresented: $isNetworkStreamSheetPresented) {
+            OpenNetworkStreamSheet { streamURL, userAgent, referer in
+                openNetworkStream(url: streamURL, userAgent: userAgent, referer: referer)
+            }
         }
         .onChange(of: licenseEngine.isProActive) { _, isActive in
             SilkProIconManager.syncApplicationIcon(isProActive: isActive)
@@ -356,6 +370,7 @@ public struct AppShellView: View {
                 } else {
                     await SilkMediaLibraryEngine.shared.loadFromDatabase()
                 }
+                await SilkMediaLibraryEngine.shared.syncDueLiveSourcesOnLaunch()
             }
         }
         .onAppear {
@@ -381,6 +396,7 @@ public struct AppShellView: View {
                     } else {
                         await SilkMediaLibraryEngine.shared.loadFromDatabase()
                     }
+                    await SilkMediaLibraryEngine.shared.syncDueLiveSourcesOnLaunch()
                 }
             }
         }
@@ -390,7 +406,7 @@ public struct AppShellView: View {
                 player.destroy()
                 return
             }
-            if let currentPath = player.currentFilePath, player.currentTime > 0 {
+            if !player.isLiveStream, let currentPath = player.currentFilePath, player.currentTime > 0 {
                 AppSettings.shared.savePosition(for: currentPath, position: player.currentTime, duration: player.duration)
             }
             if !isSecondaryWindow && !isPlayingEphemeralExternalMedia {
@@ -402,8 +418,13 @@ public struct AppShellView: View {
             unregisterSession()
         }
         .onOpenURL { url in
-            guard url.isFileURL else { return }
-            PlayerWindowManager.shared.handleSystemOpenFiles([url.path])
+            if url.isFileURL {
+                PlayerWindowManager.shared.handleSystemOpenFiles([url.path])
+            } else if SilkProLicenseEngine.shared.isProActive,
+                      let scheme = url.scheme?.lowercased(),
+                      MediaFileClassifier.supportedNetworkStreamSchemes.contains(scheme) {
+                openNetworkStream(url: url, userAgent: nil, referer: nil)
+            }
         }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard !providers.isEmpty else { return false }
@@ -426,19 +447,20 @@ public struct AppShellView: View {
             return true
         }
         .alert(
-            L10n.tr(
-                "New version \(UpdateService.shared.latestVersion ?? "") is available. Update now?",
-                "发现新版本 \(UpdateService.shared.latestVersion ?? "")，是否立即更新？"
+            L10n.localizedFormat(
+                "silk.app.fmt.update_available_title",
+                defaultFormat: "New version %@ is available. Update now?",
+                UpdateService.shared.latestVersion ?? ""
             ),
             isPresented: Binding(
                 get: { UpdateService.shared.isShowingUpdateAlert && !isSecondaryWindow && !isPlaying },
                 set: { UpdateService.shared.isShowingUpdateAlert = $0 }
             )
         ) {
-            Button(L10n.tr("Yes", "是")) {
+            Button(L10n.localized("silk.app.ui.yes", defaultValue: "Yes")) {
                 UpdateService.shared.userAcceptedUpdate()
             }
-            Button(L10n.tr("No", "否"), role: .cancel) {
+            Button(L10n.localized("silk.app.ui.no", defaultValue: "No"), role: .cancel) {
                 UpdateService.shared.userDeclinedUpdate()
             }
         } message: {
@@ -455,7 +477,10 @@ public struct AppShellView: View {
         inFlightResolveTask = nil
         resolvingTargetPath = nil
         playRequestGeneration &+= 1
-        if let currentPath = player.currentFilePath, player.currentTime > 0 {
+        liveOpenTask?.cancel()
+        liveOpenTask = nil
+        liveFailoverCoordinator.cancelActiveFailover()
+        if !player.isLiveStream, let currentPath = player.currentFilePath, player.currentTime > 0 {
             AppSettings.shared.recordPlaybackProgress(
                 path: currentPath,
                 current: player.currentTime,
@@ -508,13 +533,253 @@ public struct AppShellView: View {
         }
     }
 
+    public func openNetworkStream(url: URL, userAgent: String?, referer: String?) {
+        guard SilkProLicenseEngine.shared.isProActive else {
+            PlayerWindowManager.shared.openNetworkStream()
+            return
+        }
+        if !isPlaying,
+           let w = player.hostWindow,
+           !w.styleMask.contains(.fullScreen) {
+            libraryWindowFrame = w.frame
+        }
+        if !isSecondaryWindow && isProLibraryActive {
+            if isPlaying, !player.isLiveStream, let currentPath = player.currentFilePath, player.currentTime > 0 {
+                AppSettings.shared.recordPlaybackProgress(
+                    path: currentPath,
+                    current: player.currentTime,
+                    duration: player.duration,
+                    isPlaying: false,
+                    force: true
+                )
+            }
+            if !isPlayingEphemeralExternalMedia {
+                interruptedLibraryDetailPath = libraryEngine.activeDetailPath ?? activeLibraryRecordPath
+            }
+            isPlayingEphemeralExternalMedia = true
+            libraryEngine.activeDetailPath = nil
+        }
+
+        let item = PlaylistItem(path: url.absoluteString, title: url.host ?? url.lastPathComponent, duration: 0.0)
+        playlistManager.isPersistenceEnabled = false
+        playlistManager.setPlaylist(playlistItems: [item], startingIndex: 0)
+        if !isPlaying {
+            navigationModel.state = .playing(url: url)
+        } else {
+            withAnimation(appSpringAnimation) {
+                navigationModel.state = .playing(url: url)
+            }
+        }
+        let streamOptions = SilkStreamOpenOptions(
+            userAgent: userAgent,
+            referer: referer,
+            customHeaders: [:],
+            isLiveHint: false
+        )
+        player.loadMediaWithCrossfade(
+            path: url.absoluteString,
+            startTime: 0.0,
+            autoPlay: true,
+            streamOptions: streamOptions
+        )
+    }
+
+    private func playLiveChannel(
+        _ channel: SilkLiveChannel,
+        preferredStream: SilkLiveStreamRoute?,
+        contextChannels: [SilkLiveChannel]
+    ) {
+        guard SilkProLicenseEngine.shared.isProActive else {
+            PlayerWindowManager.shared.openNetworkStream()
+            return
+        }
+        let ordered = channel.orderedStreamsForPlayback(preferredStreamId: preferredStream?.id)
+        guard let targetStream = ordered.first else { return }
+
+        if !isPlaying,
+           let w = player.hostWindow,
+           !w.styleMask.contains(.fullScreen) {
+            libraryWindowFrame = w.frame
+        }
+        if !isSecondaryWindow && isProLibraryActive {
+            if isPlaying, !player.isLiveStream, let currentPath = player.currentFilePath, player.currentTime > 0 {
+                AppSettings.shared.recordPlaybackProgress(
+                    path: currentPath,
+                    current: player.currentTime,
+                    duration: player.duration,
+                    isPlaying: false,
+                    force: true
+                )
+            }
+            if !isPlayingEphemeralExternalMedia {
+                interruptedLibraryDetailPath = libraryEngine.activeDetailPath ?? activeLibraryRecordPath
+            }
+            isPlayingEphemeralExternalMedia = true
+            libraryEngine.activeDetailPath = nil
+        }
+
+        let queueChannels = contextChannels.isEmpty ? [channel] : contextChannels
+        var queueItems: [PlaylistItem] = []
+        var startIndex = 0
+        for ch in queueChannels {
+            let routeURL: String
+            if ch.id == channel.id {
+                routeURL = targetStream.url
+            } else if let first = ch.orderedStreamsForPlayback().first {
+                routeURL = first.url
+            } else {
+                continue
+            }
+            if ch.id == channel.id {
+                startIndex = queueItems.count
+            }
+            queueItems.append(PlaylistItem(path: routeURL, title: ch.name, duration: 0.0))
+        }
+        if queueItems.isEmpty {
+            queueItems = [PlaylistItem(path: targetStream.url, title: channel.name, duration: 0.0)]
+            startIndex = 0
+        }
+
+        playlistManager.isPersistenceEnabled = false
+        playlistManager.setPlaylist(playlistItems: queueItems, startingIndex: startIndex)
+
+        player.cancelPendingLiveSwitch()
+        liveOpenTask?.cancel()
+        liveFailoverCoordinator.cancelActiveFailover()
+
+        player.setLivePlaybackContext(
+            channel: channel,
+            stream: targetStream,
+            contextChannels: queueChannels
+        )
+        player.prepareForLiveChannelOpen(
+            channel: channel,
+            initialStream: targetStream,
+            freezeTailFrame: isPlaying
+        )
+
+        let targetURL = URL(string: targetStream.url) ?? URL(fileURLWithPath: targetStream.url)
+        if !isPlaying {
+            navigationModel.state = .playing(url: targetURL)
+        } else {
+            withAnimation(appSpringAnimation) {
+                navigationModel.state = .playing(url: targetURL)
+            }
+        }
+        let expectedToken = player.liveSwitchGenerationToken
+        liveOpenTask = Task { @MainActor in
+            await runLiveChannelFailover(
+                channel: channel,
+                preferredStream: preferredStream,
+                expectedToken: expectedToken
+            )
+        }
+    }
+
+    private func runLiveChannelFailover(
+        channel: SilkLiveChannel,
+        preferredStream: SilkLiveStreamRoute?,
+        deprioritizedStreamId: String? = nil,
+        expectedToken: Int
+    ) async {
+        let source = libraryEngine.liveSources.first(where: { $0.id == channel.sourceId })
+        let effectivePreferredId = (deprioritizedStreamId != nil && preferredStream?.id == deprioritizedStreamId)
+            ? nil
+            : preferredStream?.id
+        let result = await liveFailoverCoordinator.attemptOpen(
+            channel: channel,
+            sourceDefaultUserAgent: source?.defaultUserAgent,
+            sourceDefaultReferer: source?.defaultReferer,
+            preferredStreamId: effectivePreferredId,
+            deprioritizedStreamId: deprioritizedStreamId,
+            attemptTimeout: SilkLiveFailoverCoordinator.defaultAttemptTimeout,
+            onAttemptResult: { ch, route, outcome in
+                switch outcome {
+                case .succeeded(let latencyMs):
+                    await libraryEngine.recordLiveStreamAttemptResult(
+                        channelId: ch.id,
+                        streamId: route.id,
+                        health: .ok,
+                        latencyMs: latencyMs
+                    )
+                case .timeout:
+                    await libraryEngine.recordLiveStreamAttemptResult(
+                        channelId: ch.id,
+                        streamId: route.id,
+                        health: .timeout
+                    )
+                case .failed:
+                    await libraryEngine.recordLiveStreamAttemptResult(
+                        channelId: ch.id,
+                        streamId: route.id,
+                        health: .failed
+                    )
+                case .cancelled:
+                    break
+                @unknown default:
+                    break
+                }
+            },
+            opener: { route, options in
+                guard player.liveSwitchGenerationToken == expectedToken, !Task.isCancelled else {
+                    return .cancelled
+                }
+                return await player.openLiveRouteForFailover(
+                    channel: channel,
+                    route: route,
+                    streamOptions: options,
+                    attemptTimeout: SilkLiveFailoverCoordinator.defaultAttemptTimeout,
+                    expectedToken: expectedToken
+                )
+            }
+        )
+
+        guard player.liveSwitchGenerationToken == expectedToken, !Task.isCancelled else {
+            return
+        }
+
+        switch result {
+        case .succeeded(let updatedChannel, let chosenStream, let notice, _):
+            player.applyLiveFailoverSuccess(
+                channel: updatedChannel,
+                stream: chosenStream,
+                notice: notice,
+                expectedToken: expectedToken
+            )
+        case .allFailed(_, let attempts):
+            let detail = attempts.compactMap { log -> String? in
+                switch log.outcome {
+                case .failed(let reason):
+                    let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? nil : trimmed
+                case .timeout:
+                    return L10n.localized("silk.app.ui.connection_timed_out", defaultValue: "Connection timed out")
+                case .succeeded, .cancelled:
+                    return nil
+                @unknown default:
+                    return nil
+                }
+            }.first
+            player.applyLiveFailoverAllFailed(channel: channel, expectedToken: expectedToken, reason: detail)
+        case .cancelled:
+            break
+        @unknown default:
+            break
+        }
+    }
+
     private func startPlayback(path: String, startTime: Double = 0.0, autoPlay: Bool? = nil) {
         if !isPlaying,
            let w = player.hostWindow,
            !w.styleMask.contains(.fullScreen) {
             libraryWindowFrame = w.frame
         }
-        let url = URL(fileURLWithPath: path)
+        let url: URL
+        if path.contains("://"), let remote = URL(string: path) {
+            url = remote
+        } else {
+            url = URL(fileURLWithPath: path)
+        }
         let cat = PlaylistManager.category(for: url)
         playlistManager.applyPlaybackCategory(cat)
         if !isPlaying {
@@ -702,9 +967,10 @@ public struct AppShellView: View {
             guard !Task.isCancelled, requestGen == playRequestGeneration else { return }
 
             guard let resolvedURL else {
-                libraryPlaybackErrorMessage = L10n.tr(
-                    "The media file could not be accessed. Please verify the shared drive connection or folder permissions.\n\n\(effectiveTarget.title)",
-                    "当前无法访问该媒体文件，请检查共享挂载连接或目录权限。\n\n\(effectiveTarget.title)"
+                libraryPlaybackErrorMessage = L10n.localizedFormat(
+                    "silk.app.fmt.media_unreadable_detail",
+                    defaultFormat: "The media file could not be accessed. Please verify the shared drive connection or folder permissions.\n\n%@",
+                    effectiveTarget.title
                 )
                 return
             }
@@ -779,13 +1045,6 @@ public struct AppShellView: View {
         }
     }
 
-    private func playMediaItem(_ item: MediaItem, in contextItems: [MediaItem] = []) {
-        let list = contextItems.isEmpty ? [item] : contextItems
-        playlistManager.setPlaylist(items: list, startingAt: item)
-        let resumeTime = AppSettings.shared.getSavedPosition(for: item.path)
-        startPlayback(path: item.path, startTime: resumeTime)
-    }
-
     private func playPlaylistItem(_ item: PlaylistItem, forceStartFromBeginning: Bool = false) {
         playlistManager.selectItem(item)
         let resumeTime = forceStartFromBeginning ? 0.0 : AppSettings.shared.getSavedPosition(for: item.path)
@@ -793,11 +1052,19 @@ public struct AppShellView: View {
     }
 
     private func playNext() {
+        if player.hasLiveChannelContext {
+            player.switchLiveChannel(delta: 1)
+            return
+        }
         guard let nextItem = playlistManager.moveToNext() else { return }
         playPlaylistItem(nextItem)
     }
 
     private func playPrevious() {
+        if player.hasLiveChannelContext {
+            player.switchLiveChannel(delta: -1)
+            return
+        }
         let (action, targetItem) = playlistManager.determinePreviousAction(currentTime: player.currentTime)
         if action == "rewind" {
             player.seek(to: 0.0)
@@ -841,13 +1108,50 @@ public struct AppShellView: View {
             handlePlaybackEndedNaturally()
         }
         player.onNextTrackRequested = {
+            if player.hasLiveChannelContext {
+                player.switchLiveChannel(delta: 1)
+                return
+            }
             guard isPlaying else { return }
             guard playlistManager.hasNext else { return }
             playNext()
         }
         player.onPreviousTrackRequested = {
+            if player.hasLiveChannelContext {
+                player.switchLiveChannel(delta: -1)
+                return
+            }
             guard isPlaying else { return }
             playPrevious()
+        }
+        player.onCancelLiveFailover = { [self] in
+            self.liveOpenTask?.cancel()
+            self.liveOpenTask = nil
+            self.liveFailoverCoordinator.cancelActiveFailover()
+        }
+        player.onLiveStreamMidPlaybackFailed = { [self] ch, failedStream in
+            Task { @MainActor in
+                await self.libraryEngine.recordLiveStreamAttemptResult(
+                    channelId: ch.id,
+                    streamId: failedStream.id,
+                    health: .failed,
+                    markAsWatched: false
+                )
+            }
+        }
+        player.onSwitchLiveChannel = { [self] channel, preferredStream, token in
+            guard self.player.liveSwitchGenerationToken == token else { return }
+            let deprioritizedId = self.player.consumeDeprioritizedLiveStreamId()
+            self.liveOpenTask?.cancel()
+            self.liveFailoverCoordinator.cancelActiveFailover()
+            self.liveOpenTask = Task { @MainActor in
+                await self.runLiveChannelFailover(
+                    channel: channel,
+                    preferredStream: preferredStream,
+                    deprioritizedStreamId: deprioritizedId,
+                    expectedToken: token
+                )
+            }
         }
         player.onFileLoadedFromDrop = { [self] path in
             self.openExternalPaths([path])
@@ -856,21 +1160,18 @@ public struct AppShellView: View {
             self.openExternalPaths(paths)
         }
         player.onPlayRequestedWhenIdle = { [self] in
+            if self.player.hasLiveChannelContext, let channel = self.player.currentLiveChannel {
+                self.playLiveChannel(
+                    channel,
+                    preferredStream: self.player.currentLiveStream,
+                    contextChannels: self.player.liveChannelsContext
+                )
+                return
+            }
             guard !self.playlistManager.isEmpty else { return }
             let item = self.playlistManager.currentItem ?? self.playlistManager.items[0]
             self.playPlaylistItem(item)
         }
-    }
-
-    public func openExternalURL(_ url: URL) {
-        guard url.isFileURL else { return }
-        let isAccessed = url.startAccessingSecurityScopedResource()
-        defer {
-            if isAccessed {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        openExternalPath(url.path)
     }
 
     public func openExternalPath(_ path: String) {
@@ -1013,6 +1314,13 @@ public struct AppShellView: View {
         }
         session.openFilePickerHandler = { [self] in
             self.openSingleFile()
+        }
+        session.openNetworkStreamHandler = { [self] in
+            if SilkProLicenseEngine.shared.isProActive {
+                self.isNetworkStreamSheetPresented = true
+            } else {
+                PlayerWindowManager.shared.openNetworkStream()
+            }
         }
         session.onKeyDownHandler = { [weak player] event in
             player?.handleKeyDown(event: event)
@@ -1337,12 +1645,100 @@ public struct LeftLANSourceHandleTab: View {
                 action: action
             )
             .frame(width: 28, height: 128)
-            .help(L10n.tr("Media Sources", "媒体源"))
+            .help(L10n.localized("silk.app.ui.media_sources", defaultValue: "Media Sources"))
             .opacity(isDrawerVisible ? 0.0 : 1.0)
             .allowsHitTesting(!isDrawerVisible)
 
             Spacer()
                 .allowsHitTesting(false)
         }
+    }
+}
+
+@MainActor
+private struct OpenNetworkStreamSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var urlInput: String = ""
+    @State private var userAgentInput: String = ""
+    @State private var refererInput: String = ""
+    @State private var showAdvancedHeaders: Bool = false
+    @State private var validationError: String? = nil
+
+    let onOpenStream: (URL, String?, String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                SilkGlassSystemIcon("antenna.radiowaves.left.and.right", size: 16, tint: .cyan)
+                Text(L10n.localized("silk.app.ui.open_network_stream", defaultValue: "Open Network Stream"))
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Text("Pro")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color(red: 0.86, green: 0.20, blue: 0.24)))
+            }
+
+            Text(L10n.localized("silk.app.ui.enter_a_direct_media_or_live_stream_u_78f0e6", defaultValue: "Enter a direct media or live stream URL (HTTP, HTTPS, HLS .m3u8, RTSP, RTMP, UDP/RTP)."))
+            .font(.system(size: 12))
+            .foregroundColor(.secondary)
+
+            TextField("https://example.com/live/stream.m3u8", text: $urlInput)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    submitStream()
+                }
+
+            DisclosureGroup(
+                L10n.localized("silk.app.ui.optional_request_headers", defaultValue: "Optional Request Headers"),
+                isExpanded: $showAdvancedHeaders
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("User-Agent", text: $userAgentInput)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Referer", text: $refererInput)
+                        .textFieldStyle(.roundedBorder)
+                }
+                .padding(.top, 6)
+            }
+            .font(.system(size: 12))
+
+            if let error = validationError {
+                Text(error)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.red)
+            }
+
+            HStack {
+                Spacer()
+                Button(L10n.localized("silk.app.ui.cancel", defaultValue: "Cancel")) {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button(L10n.open) {
+                    submitStream()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 4)
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private func submitStream() {
+        guard let parsedURL = MediaFileClassifier.validatedNetworkStreamURL(from: urlInput) else {
+            validationError = L10n.localized("silk.app.ui.please_enter_a_valid_stream_url_start_4ee760", defaultValue: "Please enter a valid stream URL starting with http://, https://, rtsp://, rtmp://, udp://, or rtp://.")
+            return
+        }
+        let ua = userAgentInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ref = refererInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        validationError = nil
+        dismiss()
+        onOpenStream(parsedURL, ua.isEmpty ? nil : ua, ref.isEmpty ? nil : ref)
     }
 }

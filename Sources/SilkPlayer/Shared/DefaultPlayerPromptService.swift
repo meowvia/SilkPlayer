@@ -75,16 +75,14 @@ public final class DefaultPlayerPromptService {
         // 5. Present native prompt
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = L10n.tr(
-            "Set SilkPlayer as Default Player?",
-            "是否将 SilkPlayer 设置为默认播放器？"
+        alert.messageText = L10n.localized("silk.app.ui.set_silkplayer_as_default_player", defaultValue: "Set SilkPlayer as Default Player?")
+        alert.informativeText = L10n.localizedFormat(
+            "silk.app.fmt.default_player_prompt",
+            defaultFormat: "Would you like SilkPlayer to automatically open all .%@ video files?",
+            ext.uppercased()
         )
-        alert.informativeText = L10n.tr(
-            "Would you like SilkPlayer to automatically open all .\(ext.uppercased()) video files?",
-            "是否默认使用 SilkPlayer 打开所有 .\(ext.uppercased()) 视频文件？"
-        )
-        alert.addButton(withTitle: L10n.tr("Yes", "是"))
-        alert.addButton(withTitle: L10n.tr("No", "否"))
+        alert.addButton(withTitle: L10n.localized("silk.app.ui.yes", defaultValue: "Yes"))
+        alert.addButton(withTitle: L10n.localized("silk.app.ui.no", defaultValue: "No"))
 
         let associate = { [weak self] in
             self?.associateSingleFormat(ext)

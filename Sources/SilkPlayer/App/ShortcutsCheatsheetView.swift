@@ -27,7 +27,7 @@ public enum ShortcutCategory: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .all: return L10n.tr("All", "全部")
+        case .all: return L10n.localized("silk.app.ui.all", defaultValue: "All")
         case .playback: return L10n.playback
         case .audio: return L10n.audioTrack
         case .subtitle: return L10n.subtitles
@@ -51,7 +51,7 @@ public struct ShortcutsCheatsheetView: View {
     private var allShortcuts: [ShortcutRowItem] {
         [
             // Playback
-            ShortcutRowItem(title: L10n.tr("Play / Pause", "播放 / 暂停"), keys: ["␣ Space"], category: .playback),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.play_pause", defaultValue: "Play / Pause"), keys: [L10n.localized("silk.shortcuts.space_key", defaultValue: "␣ Space")], category: .playback),
             ShortcutRowItem(title: L10n.stepBackward5s, keys: ["←"], category: .playback),
             ShortcutRowItem(title: L10n.stepForward5s, keys: ["→"], category: .playback),
             ShortcutRowItem(title: L10n.jumpBackward30s, keys: ["⌥", "←"], category: .playback),
@@ -60,13 +60,13 @@ public struct ShortcutsCheatsheetView: View {
             ShortcutRowItem(title: L10n.frameStepForward, keys: ["]"], category: .playback),
             ShortcutRowItem(title: L10n.previousTrack, keys: ["⌘", "←"], category: .playback),
             ShortcutRowItem(title: L10n.nextTrack, keys: ["⌘", "→"], category: .playback),
-            ShortcutRowItem(title: L10n.tr("Close Media", "关闭当前媒体"), keys: ["Esc", "/", "⌘", "W"], category: .playback),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.close_media", defaultValue: "Close Media"), keys: ["Esc", "/", "⌘", "W"], category: .playback),
             ShortcutRowItem(title: L10n.speedDecrease, keys: ["⌘", "["], category: .playback),
             ShortcutRowItem(title: L10n.speedIncrease, keys: ["⌘", "]"], category: .playback),
 
             // Audio
-            ShortcutRowItem(title: L10n.tr("Volume Up (+10%)", "增加音量 (+10%)"), keys: ["↑"], category: .audio),
-            ShortcutRowItem(title: L10n.tr("Volume Down (-10%)", "减小音量 (-10%)"), keys: ["↓"], category: .audio),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.volume_up_10", defaultValue: "Volume Up (+10%)"), keys: ["↑"], category: .audio),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.volume_down_10", defaultValue: "Volume Down (-10%)"), keys: ["↓"], category: .audio),
             ShortcutRowItem(title: L10n.muteUnmute, keys: ["M"], category: .audio),
             ShortcutRowItem(title: L10n.cycleAudioTrack, keys: ["A"], category: .audio),
 
@@ -74,15 +74,15 @@ public struct ShortcutsCheatsheetView: View {
             ShortcutRowItem(title: L10n.cycleSubtitleTrack, keys: ["S"], category: .subtitle),
 
             // Video
-            ShortcutRowItem(title: L10n.tr("Toggle Fullscreen", "进入 / 退出全屏"), keys: ["F", "/", "⌘", "F"], category: .video),
-            ShortcutRowItem(title: L10n.tr("HDR Tone Mapping", "HDR 色调映射"), keys: ["H"], category: .video),
-            ShortcutRowItem(title: L10n.tr("Rotate Video (90°)", "画面旋转 (90°)"), keys: ["R"], category: .video),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.toggle_fullscreen_2", defaultValue: "Toggle Fullscreen"), keys: ["F", "/", "⌘", "F"], category: .video),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.hdr_tone_mapping", defaultValue: "HDR Tone Mapping"), keys: ["H"], category: .video),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.rotate_video_90", defaultValue: "Rotate Video (90°)"), keys: ["R"], category: .video),
             ShortcutRowItem(title: L10n.toggleDeband, keys: ["D"], category: .video),
 
             // Window & App
             ShortcutRowItem(title: L10n.mediaInspectorTitle, keys: ["⌘", "I"], category: .window),
             ShortcutRowItem(title: L10n.playlist, keys: ["⌘", "P"], category: .window),
-            ShortcutRowItem(title: L10n.tr("Collapse / Expand Music Queue", "收起 / 展开音乐列表"), keys: ["⌘", "L"], category: .window),
+            ShortcutRowItem(title: L10n.localized("silk.app.ui.collapse_expand_music_queue", defaultValue: "Collapse / Expand Music Queue"), keys: ["⌘", "L"], category: .window),
             ShortcutRowItem(title: L10n.openFile, keys: ["⌘", "O"], category: .window),
             ShortcutRowItem(title: L10n.settings, keys: ["⌘", ","], category: .window),
             ShortcutRowItem(title: L10n.keyboardShortcuts, keys: ["⌘", "/"], category: .window)
@@ -113,7 +113,7 @@ public struct ShortcutsCheatsheetView: View {
                     Text(L10n.keyboardShortcutsTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
-                    Text(L10n.tr("Master SilkPlayer playback and controls with native gestures", "使用原生 macOS 快捷键全面掌控 SilkPlayer 播放体验"))
+                    Text(L10n.localized("silk.app.ui.master_silkplayer_playback_and_contro_a01718", defaultValue: "Master SilkPlayer playback and controls with native gestures"))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
@@ -123,7 +123,7 @@ public struct ShortcutsCheatsheetView: View {
                 // Compact Search Input
                 HStack(spacing: 6) {
                     SilkGlassIcon(.searchGlass, size: 12.5, tint: .secondary)
-                    TextField(L10n.tr("Search shortcuts...", "搜索快捷键..."), text: $searchText)
+                    TextField(L10n.localized("silk.app.ui.search_shortcuts", defaultValue: "Search shortcuts..."), text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
                         .frame(width: 130)
@@ -220,6 +220,7 @@ public struct ShortcutsCheatsheetView: View {
         .preferredColorScheme(AppSettings.shared.effectiveColorScheme)
         .tint(activeTheme.accentColor)
         .focusEffectDisabled()
+        .id(AppSettings.shared.appLanguage)
     }
 }
 
@@ -232,6 +233,7 @@ public final class ShortcutsCheatsheetManager {
 
     public func show() {
         if let controller = windowController {
+            controller.window?.title = L10n.keyboardShortcutsTitle
             controller.window?.appearance = AppSettings.shared.effectiveNSAppearance
             controller.window?.makeKeyAndOrderFront(nil)
             NSApp?.activate(ignoringOtherApps: true)

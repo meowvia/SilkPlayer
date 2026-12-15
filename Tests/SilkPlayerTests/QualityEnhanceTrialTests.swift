@@ -1,7 +1,7 @@
 import XCTest
 import Foundation
-@testable import SilkPlayer
 import SilkCoreKit
+@testable import SilkPlayer
 
 final class QualityEnhanceTrialTests: XCTestCase {
 

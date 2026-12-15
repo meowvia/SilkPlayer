@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CryptoKit
 import SilkCoreKit
 
 /// Centralized Update Service for SilkPlayer (Proposal 020).
@@ -19,6 +20,7 @@ public final class UpdateService {
     public private(set) var downloadProgress: Double = 0.0
     public var latestVersion: String? = nil
     public var latestDownloadURL: String? = nil
+    public var latestExpectedSHA256: String? = nil
     public struct PromoCampaignConfig: Sendable, Equatable {
         public let id: String
         public let deadlineDate: Date
@@ -27,6 +29,8 @@ public final class UpdateService {
         public let titleZH: String
         public let messageEN: String
         public let messageZH: String
+        public let localizedTitles: [AppLanguage: String]
+        public let localizedMessages: [AppLanguage: String]
         public let linkDisplayText: String
         public let linkURL: URL
 
@@ -38,6 +42,8 @@ public final class UpdateService {
             titleZH: String,
             messageEN: String,
             messageZH: String,
+            localizedTitles: [AppLanguage: String] = [:],
+            localizedMessages: [AppLanguage: String] = [:],
             linkDisplayText: String = "silkplayer.com",
             linkURL: URL = URL(string: "https://silkplayer.com/#pricing")!
         ) {
@@ -48,6 +54,8 @@ public final class UpdateService {
             self.titleZH = titleZH
             self.messageEN = messageEN
             self.messageZH = messageZH
+            self.localizedTitles = localizedTitles
+            self.localizedMessages = localizedMessages
             self.linkDisplayText = linkDisplayText
             self.linkURL = linkURL
         }
@@ -62,12 +70,18 @@ public final class UpdateService {
             return eligibleVersions.contains { UpdateService.compareVersions(version, $0) == .orderedSame }
         }
 
-        public func localizedTitle() -> String {
-            L10n.tr(titleEN, titleZH)
+        public func localizedTitle(for language: AppLanguage = L10n.currentLanguage) -> String {
+            if let explicit = localizedTitles[language], !explicit.isEmpty {
+                return explicit
+            }
+            return (language == .zhHans || language == .zhHant) ? titleZH : titleEN
         }
 
-        public func localizedMessage() -> String {
-            L10n.tr(messageEN, messageZH)
+        public func localizedMessage(for language: AppLanguage = L10n.currentLanguage) -> String {
+            if let explicit = localizedMessages[language], !explicit.isEmpty {
+                return explicit
+            }
+            return (language == .zhHans || language == .zhHant) ? messageZH : messageEN
         }
     }
 
@@ -80,6 +94,7 @@ public final class UpdateService {
 
     private let userDefaultsLatestVersionKey = "SilkPlayer.Update.LatestVersion"
     private let userDefaultsLatestDownloadURLKey = "SilkPlayer.Update.LatestDownloadURL"
+    private let userDefaultsLatestSHA256Key = "SilkPlayer.Update.LatestSHA256"
     private let userDefaultsLatestReleaseNotesKey = "SilkPlayer.Update.LatestReleaseNotes"
     private let userDefaultsLatestReleaseNotesExpiresAtKey = "SilkPlayer.Update.LatestReleaseNotesExpiresAt"
     private let userDefaultsHasPendingUpdateKey = "SilkPlayer.Update.HasPendingUpdate"
@@ -107,6 +122,9 @@ public final class UpdateService {
         }
         if let savedURL = UserDefaults.standard.string(forKey: userDefaultsLatestDownloadURLKey) {
             self.latestDownloadURL = savedURL
+        }
+        if let savedSHA = UserDefaults.standard.string(forKey: userDefaultsLatestSHA256Key) {
+            self.latestExpectedSHA256 = Self.normalizeSHA256(savedSHA)
         }
         if let savedNotes = UserDefaults.standard.string(forKey: userDefaultsLatestReleaseNotesKey) {
             let savedExpiryTs = UserDefaults.standard.double(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
@@ -205,7 +223,7 @@ public final class UpdateService {
             linkDisplayText: campaign.linkDisplayText,
             linkURL: campaign.linkURL
         )
-        alert.addButton(withTitle: L10n.tr("OK", "知道了"))
+        alert.addButton(withTitle: L10n.localized("silk.app.ui.ok_2", defaultValue: "OK"))
 
         let targetWindow = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })
         if let targetWindow = targetWindow {
@@ -301,19 +319,22 @@ public final class UpdateService {
         guard !isAnyPlaying else { return }
 
         // If Settings window is already visible and bound to SwiftUI alert, avoid duplicate presentation
-        if let settingsWin = NSApp.windows.first(where: { $0.title.contains("Settings") || $0.title.contains("偏好设置") }), settingsWin.isVisible {
+        if let settingsWin = PlayerWindowManager.shared.settingsWindow
+            ?? NSApp.windows.first(where: { $0.identifier?.rawValue == "silk.settings" }),
+           settingsWin.isVisible {
             return
         }
 
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = L10n.tr(
-            "New version \(version) is available. Update now?",
-            "发现新版本 \(version)，是否立即更新？"
+        alert.messageText = L10n.localizedFormat(
+            "silk.app.fmt.update_available_title",
+            defaultFormat: "New version %@ is available. Update now?",
+            version
         )
         alert.informativeText = formattedAlertMessage(for: version)
-        alert.addButton(withTitle: L10n.tr("Yes", "是"))
-        alert.addButton(withTitle: L10n.tr("No", "否"))
+        alert.addButton(withTitle: L10n.localized("silk.app.ui.yes", defaultValue: "Yes"))
+        alert.addButton(withTitle: L10n.localized("silk.app.ui.no", defaultValue: "No"))
 
         let targetWindow = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })
         if let targetWindow = targetWindow {
@@ -361,6 +382,7 @@ public final class UpdateService {
                 self?.applyRemoteVersionResult(
                     remoteVersion: edgeResult.version,
                     resolvedDownloadURL: edgeResult.downloadURL,
+                    expectedSHA256: edgeResult.sha256,
                     releaseNotes: edgeResult.notes,
                     notesExpiresAt: edgeResult.notesExpiresAt,
                     completion: completion
@@ -372,6 +394,7 @@ public final class UpdateService {
                 self?.applyRemoteVersionResult(
                     remoteVersion: ghResult.version,
                     resolvedDownloadURL: ghResult.downloadURL,
+                    expectedSHA256: ghResult.sha256,
                     releaseNotes: ghResult.notes,
                     notesExpiresAt: nil,
                     completion: completion
@@ -394,10 +417,7 @@ public final class UpdateService {
         now: Date
     ) -> String {
         let notesText = resolvedNotesText(for: version, campaign: campaign, now: now)
-        let actionNote = L10n.tr(
-            "Click \"Yes\" to download and install automatically in the background.",
-            "点击「是」即可在端内静默下载并无损替换升级。"
-        )
+        let actionNote = L10n.localized("silk.app.ui.click_yes_to_download_and_install_aut_a7c682", defaultValue: "Click \"Yes\" to download and install automatically in the background.")
         if notesText.isEmpty {
             return actionNote
         }
@@ -424,54 +444,29 @@ public final class UpdateService {
             return campaign.localizedMessage()
         }
         if cleanVer == "2.3.1" {
-            return L10n.tr(
-                """
+            return L10n.localized("silk.app.ui.what_s_new_in_2_3_1_fixed_auto_play_d_721ba6", defaultValue: """
                 What's New in 2.3.1:
                 • Fixed auto-play display sleep prevention and sleep assertion release on EOF/error
                 • Fixed embedded MOV_TEXT (tx3g) subtitle decoding and live cue deduplication
-                """,
-                """
-                2.3.1 更新亮点：
-                • 修复自动起播未启用防熄屏断言及播完/报错后未及时释放的问题
-                • 修复 MP4/MOV 内嵌 MOV_TEXT (tx3g) 字幕解析乱码与实时字幕重复问题
-                """
-            )
+                """)
         }
         if cleanVer == "2.3.0" {
-            return L10n.tr(
-                """
+            return L10n.localized("silk.app.ui.what_s_new_in_2_3_0_faster_startup_se_a7c5c1", defaultValue: """
                 What's New in 2.3.0:
                 • Faster startup, seeking, and smoother remote SMB 4K/8K playback
                 • 3-tab Media Inspector and persistent Music Mode queue/progress
                 • Multi-season nested series grouping and refined subtitle controls
                 • Faster post-playback memory reclaim and multi-window stability
-                """,
-                """
-                2.3.0 更新亮点：
-                • 优化高规格与远程 SMB 4K/8K 播放、拖拽及起播响应
-                • 升级三段式媒体检查器，新增音乐模式队列与进度记忆
-                • 多季嵌套剧集自动聚合，优化字幕选轨与 PGS 显示
-                • 加速退播后内存回收，提升多窗口与网络媒体库稳定性
-                """
-            )
+                """)
         }
         if cleanVer == "2.2.0" {
-            return L10n.tr(
-                """
+            return L10n.localized("silk.app.ui.what_s_new_in_2_2_0_media_library_now_35a4fb", defaultValue: """
                 What's New in 2.2.0:
                 • Media Library now scans local folders, external drives & NAS shares
                 • Added optional Pro Ambient Letterbox Fill in Settings → Playback
                 • Direct FFmpeg header probe for Dolby Vision & Dolby Atmos specs
                 • Fullscreen right-edge hover opens Playlist; 8s network watchdog
-                """,
-                """
-                2.2.0 更新亮点：
-                • 「媒体库」全面支持本地文件夹、外置硬盘与 NAS 目录海报墙
-                • 新增 Pro「黑边环境光柔化」，可在 设置 → 播放 中按需开启
-                • 详情页直接探测 Dolby Vision / Dolby Atmos 等音视频规格
-                • 全屏右侧悬停展开播放列表，新增网络断流 8 秒超时保护
-                """
-            )
+                """)
         }
         return ""
     }
@@ -479,6 +474,7 @@ public final class UpdateService {
     private func applyRemoteVersionResult(
         remoteVersion: String,
         resolvedDownloadURL: String,
+        expectedSHA256: String? = nil,
         releaseNotes: String?,
         notesExpiresAt: Date? = nil,
         completion: @escaping @MainActor (Bool, String?) -> Void
@@ -487,12 +483,19 @@ public final class UpdateService {
         if comparison == .orderedDescending {
             latestVersion = remoteVersion
             latestDownloadURL = resolvedDownloadURL
+            let normalizedSHA = Self.normalizeSHA256(expectedSHA256)
+            latestExpectedSHA256 = normalizedSHA
             let trimmedNotes = releaseNotes?.trimmingCharacters(in: .whitespacesAndNewlines)
             latestReleaseNotes = (trimmedNotes?.isEmpty == false) ? trimmedNotes : nil
             latestReleaseNotesExpiresAt = (latestReleaseNotes != nil) ? notesExpiresAt : nil
             hasPendingUpdate = true
             UserDefaults.standard.set(remoteVersion, forKey: userDefaultsLatestVersionKey)
             UserDefaults.standard.set(resolvedDownloadURL, forKey: userDefaultsLatestDownloadURLKey)
+            if let normalizedSHA {
+                UserDefaults.standard.set(normalizedSHA, forKey: userDefaultsLatestSHA256Key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: userDefaultsLatestSHA256Key)
+            }
             if let notes = latestReleaseNotes {
                 UserDefaults.standard.set(notes, forKey: userDefaultsLatestReleaseNotesKey)
                 if let notesExpiresAt {
@@ -507,11 +510,13 @@ public final class UpdateService {
             completion(true, remoteVersion)
         } else {
             latestDownloadURL = nil
+            latestExpectedSHA256 = nil
             latestReleaseNotes = nil
             latestReleaseNotesExpiresAt = nil
             hasPendingUpdate = false
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestVersionKey)
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestDownloadURLKey)
+            UserDefaults.standard.removeObject(forKey: userDefaultsLatestSHA256Key)
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesKey)
             UserDefaults.standard.removeObject(forKey: userDefaultsLatestReleaseNotesExpiresAtKey)
             completion(false, nil)
@@ -532,14 +537,30 @@ public final class UpdateService {
         return standard.date(from: trimmed)
     }
 
-    private nonisolated static func selectLocalizedNotes(from json: [String: Any]) -> String? {
-        let isChinese = Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") == true
-        let candidates: [String?] = isChinese
-            ? [json["notes_zh"] as? String, json["notes"] as? String, json["notes_en"] as? String]
-            : [json["notes_en"] as? String, json["notes"] as? String, json["notes_zh"] as? String]
-        for candidate in candidates {
-            if let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
-                return trimmed
+    public nonisolated static func selectLocalizedNotes(
+        from json: [String: Any],
+        language: AppLanguage = L10n.currentLanguage
+    ) -> String? {
+        let fieldPriority: [String] = switch language {
+        case .en:
+            ["notes_en", "notes", "notes_zh_hans", "notes_zh"]
+        case .zhHans:
+            ["notes_zh_hans", "notes_zh-Hans", "notes_zh_cn", "notes_zh-CN", "notes_zh", "notes", "notes_en"]
+        case .zhHant:
+            ["notes_zh_hant", "notes_zh-Hant", "notes_zh_tw", "notes_zh-TW", "notes_zh_hk", "notes_zh", "notes", "notes_en"]
+        case .es:
+            ["notes_es", "notes_es_ES", "notes_en", "notes"]
+        case .fr:
+            ["notes_fr", "notes_fr_FR", "notes_en", "notes"]
+        case .de:
+            ["notes_de", "notes_de_DE", "notes_en", "notes"]
+        }
+        for key in fieldPriority {
+            if let candidate = json[key] as? String {
+                let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return trimmed
+                }
             }
         }
         return nil
@@ -568,9 +589,53 @@ public final class UpdateService {
         return lines.joined(separator: "\n")
     }
 
+    // MARK: - SHA-256 Verification (ISSUE-038)
+    public nonisolated static func normalizeSHA256(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if trimmed.hasPrefix("sha256:") {
+            trimmed = String(trimmed.dropFirst("sha256:".count))
+        }
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public nonisolated static func extractSHA256(from json: [String: Any]) -> String? {
+        if let direct = normalizeSHA256(json["sha256"] as? String) {
+            return direct
+        }
+        if let assets = json["assets"] as? [String: Any],
+           let universal = assets["universal"] as? [String: Any],
+           let nested = normalizeSHA256(universal["sha256"] as? String) {
+            return nested
+        }
+        return nil
+    }
+
+    public nonisolated static func computeFileSHA256(at url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        let chunkSize = 1024 * 1024
+        while let data = try handle.read(upToCount: chunkSize), !data.isEmpty {
+            hasher.update(data: data)
+        }
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public nonisolated static func verifyFileSHA256(at url: URL, expectedHex: String?) -> Bool {
+        guard let expected = normalizeSHA256(expectedHex) else {
+            return true
+        }
+        guard let actual = try? computeFileSHA256(at: url) else {
+            return false
+        }
+        return actual.caseInsensitiveCompare(expected) == .orderedSame
+    }
+
     private nonisolated static func fetchFromOfficialEdge(
         appVersion: String
-    ) async -> (version: String, downloadURL: String, notes: String?, notesExpiresAt: Date?)? {
+    ) async -> (version: String, downloadURL: String, sha256: String?, notes: String?, notesExpiresAt: Date?)? {
         guard let url = URL(string: officialVersionEndpoint) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 6.0
@@ -592,7 +657,8 @@ public final class UpdateService {
             guard !cleanVer.isEmpty else { return nil }
             let notes = selectLocalizedNotes(from: json)
             let notesExpiresAt = parseNotesExpirationDate(from: json)
-            return (cleanVer, updaterDownloadURLString(), notes, notesExpiresAt)
+            let sha256 = extractSHA256(from: json)
+            return (cleanVer, updaterDownloadURLString(), sha256, notes, notesExpiresAt)
         } catch {
             return nil
         }
@@ -609,7 +675,7 @@ public final class UpdateService {
 
     private nonisolated static func fetchFromGitHubFallback(
         appVersion: String
-    ) async -> (version: String, downloadURL: String, notes: String?)? {
+    ) async -> (version: String, downloadURL: String, sha256: String?, notes: String?)? {
         guard let url = URL(string: githubLatestAPIEndpoint) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 8.0
@@ -627,10 +693,13 @@ public final class UpdateService {
             guard !cleanVer.isEmpty else { return nil }
             let assets = json["assets"] as? [[String: Any]]
             let ghURL = resolveDownloadURLString(version: cleanVer, assets: assets)
+            let assetDigest = assets?.first(where: {
+                ($0["browser_download_url"] as? String) == ghURL
+            })?["digest"] as? String
             // Prefer official Cloudflare Edge download mirror so Mainland China users don't stall on GitHub CDN
             _ = ghURL
             let notes = compactGitHubReleaseNotes(json["body"] as? String)
-            return (cleanVer, updaterDownloadURLString(), notes)
+            return (cleanVer, updaterDownloadURLString(), normalizeSHA256(assetDigest), notes)
         } catch {
             return nil
         }
@@ -714,12 +783,13 @@ public final class UpdateService {
 
         guard !candidateURLs.isEmpty else {
             isDownloading = false
-            alertErrorMessage = L10n.tr("Invalid download URL", "下载地址无效")
+            alertErrorMessage = L10n.localized("silk.app.ui.invalid_download_url", defaultValue: "Invalid download URL")
             return
         }
 
         let targetDMG = FileManager.default.temporaryDirectory
             .appendingPathComponent("SilkPlayer-\(version)-universal.dmg")
+        let expectedSHA256 = (latestVersion == version) ? latestExpectedSHA256 : nil
 
         Task(priority: .userInitiated) { [weak self] in
             var lastError: Error? = nil
@@ -733,6 +803,21 @@ public final class UpdateService {
                     try? FileManager.default.removeItem(at: targetDMG)
                     try FileManager.default.moveItem(at: tempLocalURL, to: targetDMG)
 
+                    let verified = await Task.detached(priority: .userInitiated) {
+                        Self.verifyFileSHA256(at: targetDMG, expectedHex: expectedSHA256)
+                    }.value
+                    if !verified {
+                        try? FileManager.default.removeItem(at: targetDMG)
+                        guard let self = self else { return }
+                        self.isDownloading = false
+                        self.downloadProgress = 0.0
+                        self.alertErrorMessage = L10n.localized(
+                            "silk.app.ui.update_sha256_mismatch",
+                            defaultValue: "Update verification failed: the downloaded file checksum does not match. The file has been deleted for safety."
+                        )
+                        return
+                    }
+
                     guard let self = self else { return }
                     self.downloadProgress = 1.0
                     self.launchInPlaceUpdateScript(dmgPath: targetDMG.path)
@@ -744,8 +829,8 @@ public final class UpdateService {
 
             guard let self = self else { return }
             self.isDownloading = false
-            let message = lastError?.localizedDescription ?? "Unknown error"
-            self.alertErrorMessage = L10n.tr("Download failed: ", "下载失败: ") + message
+            let message = lastError?.localizedDescription ?? L10n.localized("silk.app.fmt.unknown_error", defaultValue: "Unknown error")
+            self.alertErrorMessage = L10n.localizedFormat("silk.app.fmt.download_failed", defaultFormat: "Download failed: %@", message)
         }
     }
 

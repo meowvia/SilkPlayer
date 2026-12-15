@@ -8,6 +8,7 @@ import CoreImage
 import AVFoundation
 import VideoToolbox
 import Darwin
+import os
 import SilkCoreKit
 
 // MARK: - Decoupled High Precision Playback Clock
@@ -58,6 +59,41 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             }
         }
     }
+    @Published public var isLiveStream: Bool = false {
+        didSet {
+            if isLiveStream != oldValue {
+                PlayerWindowManager.shared.syncCommandState()
+            }
+        }
+    }
+    @Published public var isSeekable: Bool = true
+    @Published public var liveElapsedSeconds: TimeInterval = 0.0
+    public private(set) var currentStreamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions()
+    @Published public var currentLiveChannel: SilkLiveChannel? = nil
+    @Published public var currentLiveStream: SilkLiveStreamRoute? = nil
+    @Published public var liveChannelsContext: [SilkLiveChannel] = []
+    public private(set) var liveSwitchGenerationToken: Int = 0
+    public static let liveSwitchDebounceNanoseconds: UInt64 = 120_000_000
+    private var liveSwitchDebounceTask: Task<Void, Never>? = nil
+    private var liveTailFrameFallbackTask: Task<Void, Never>? = nil
+    public var onSwitchLiveChannel: ((_ channel: SilkLiveChannel, _ preferredStream: SilkLiveStreamRoute?, _ generationToken: Int) -> Void)?
+    public var onCancelLiveFailover: (@MainActor () -> Void)?
+    public var onLiveStreamMidPlaybackFailed: ((_ channel: SilkLiveChannel, _ failedStream: SilkLiveStreamRoute) -> Void)?
+    private var isLiveFailoverOpenInProgress: Bool = false
+    private var deprioritizedLiveStreamId: String? = nil
+    private weak var autoFailoverHandledLayer: SilkPlayerLayer? = nil
+    private var liveAutoFailoverTimestamps: [String: [CFAbsoluteTime]] = [:]
+
+    public func consumeDeprioritizedLiveStreamId() -> String? {
+        let value = deprioritizedLiveStreamId
+        deprioritizedLiveStreamId = nil
+        return value
+    }
+    public var hasLiveChannelContext: Bool {
+        isLiveStream && currentLiveChannel != nil
+    }
+    private var liveClockAnchorDate: Date? = nil
+    private var accumulatedLiveSeconds: TimeInterval = 0.0
     @Published public var isPlaying: Bool = false {
         didSet {
             if isPlaying != oldValue {
@@ -377,10 +413,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
     }
 
-    public func updateRenderViewFrame(_ frame: NSRect) {
-        renderContainer?.applyRenderViewLayout()
-    }
-
     // MARK: - Audio Crossfade Handler (歌曲切换淡出淡入)
     private var fadeTask: Task<Void, Never>?
 
@@ -422,7 +454,13 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     /// Smart load media with smooth crossfade (fade-out current audio track, load, and fade-in new audio track)
-    public func loadMediaWithCrossfade(path: String, startTime: Double = 0.0, autoPlay: Bool? = nil) {
+    public func loadMediaWithCrossfade(
+        path: String,
+        startTime: Double = 0.0,
+        autoPlay: Bool? = nil,
+        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions(),
+        titleOverride: String? = nil
+    ) {
         fadeTask?.cancel()
 
         let resolvedURL: URL
@@ -440,15 +478,474 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 guard let self = self else { return }
                 await self.performFadeOut(duration: 0.08)
                 guard !Task.isCancelled else { return }
-                self.loadFile(path: path, startTime: startTime, autoPlay: autoPlay, fadeInOnStart: true)
+                self.loadFile(
+                    path: path,
+                    startTime: startTime,
+                    autoPlay: autoPlay,
+                    fadeInOnStart: true,
+                    streamOptions: streamOptions,
+                    titleOverride: titleOverride
+                )
             }
         } else {
-            self.loadFile(path: path, startTime: startTime, autoPlay: autoPlay, fadeInOnStart: false)
+            self.loadFile(
+                path: path,
+                startTime: startTime,
+                autoPlay: autoPlay,
+                fadeInOnStart: false,
+                streamOptions: streamOptions,
+                titleOverride: titleOverride
+            )
         }
     }
 
+    public func reconnectCurrentStream() {
+        cancelPendingLiveSwitch()
+        if hasLiveChannelContext, let ch = currentLiveChannel {
+            let resolvedStream = currentLiveStream ?? ch.orderedStreamsForPlayback().first
+            if currentLiveStream == nil {
+                currentLiveStream = resolvedStream
+            }
+            if playbackState == .error, ch.streams.count > 1, let failedId = resolvedStream?.id {
+                deprioritizedLiveStreamId = failedId
+            }
+            renderContainer?.freezeTailFrame(
+                channelName: ch.name,
+                canonicalKey: ch.canonicalKey,
+                lineName: resolvedStream?.label,
+                logoUrl: ch.tvgLogoUrl,
+                customLogoPath: ch.customLogoPath
+            )
+            if let handler = onSwitchLiveChannel {
+                let token = liveSwitchGenerationToken
+                handler(ch, resolvedStream, token)
+                return
+            }
+        }
+        guard let path = currentFilePath else { return }
+        var opts = currentStreamOptions
+        if isLiveStream {
+            opts.isLiveHint = true
+            if let ch = currentLiveChannel {
+                let resolvedStream = currentLiveStream ?? ch.orderedStreamsForPlayback().first
+                if currentLiveStream == nil {
+                    currentLiveStream = resolvedStream
+                }
+                renderContainer?.freezeTailFrame(
+                    channelName: ch.name,
+                    canonicalKey: ch.canonicalKey,
+                    lineName: resolvedStream?.label,
+                    logoUrl: ch.tvgLogoUrl,
+                    customLogoPath: ch.customLogoPath
+                )
+            } else {
+                renderContainer?.freezeTailFrame(
+                    channelName: mediaTitle,
+                    canonicalKey: mediaTitle.lowercased()
+                )
+            }
+        }
+        loadMediaWithCrossfade(path: path, startTime: 0.0, autoPlay: true, streamOptions: opts, titleOverride: currentLiveChannel?.name ?? mediaTitle)
+    }
+
+    public func setLivePlaybackContext(
+        channel: SilkLiveChannel,
+        stream: SilkLiveStreamRoute,
+        contextChannels: [SilkLiveChannel]
+    ) {
+        self.currentLiveChannel = channel
+        self.currentLiveStream = stream
+        self.liveChannelsContext = contextChannels.isEmpty ? [channel] : contextChannels
+    }
+
+    public func prepareForLiveChannelOpen(
+        channel: SilkLiveChannel,
+        initialStream: SilkLiveStreamRoute,
+        freezeTailFrame: Bool
+    ) {
+        fadeTask?.cancel()
+        self.currentLiveChannel = channel
+        self.currentLiveStream = initialStream
+        self.currentStreamOptions = initialStream.makeOpenOptions()
+        self.currentFilePath = initialStream.url
+        self.mediaTitle = channel.name
+        self.statusMessage = L10n.localizedFormat("silk.app.fmt.loading_title", defaultFormat: "Loading %@...", channel.name)
+        self.hostWindow?.title = channel.name
+        self.playbackState = .loading
+        self.currentTime = 0.0
+        self.cachedDuration = 0.0
+        self.duration = 0.0
+        self.isLoaded = false
+        self.isLiveStream = true
+        self.isSeekable = false
+        self.isAudioOnly = false
+        self.artworkImage = nil
+        resetLiveElapsedClock()
+        if freezeTailFrame {
+            renderContainer?.freezeTailFrame(
+                channelName: channel.name,
+                canonicalKey: channel.canonicalKey,
+                lineName: initialStream.label,
+                logoUrl: channel.tvgLogoUrl,
+                customLogoPath: channel.customLogoPath
+            )
+        }
+    }
+
+    public func openLiveRouteForFailover(
+        channel: SilkLiveChannel,
+        route: SilkLiveStreamRoute,
+        streamOptions: SilkStreamOpenOptions,
+        attemptTimeout: TimeInterval = SilkLiveFailoverCoordinator.defaultAttemptTimeout,
+        expectedToken: Int
+    ) async -> SilkLiveOpenAttemptOutcome {
+        guard liveSwitchGenerationToken == expectedToken, !Task.isCancelled else {
+            return .cancelled
+        }
+        guard let resolvedURL = URL(string: route.url), !resolvedURL.isFileURL else {
+            return .failed(L10n.localized("silk.app.live.invalid_stream_url", defaultValue: "Invalid stream URL"))
+        }
+        guard SilkProLicenseEngine.shared.isProActive else {
+            return .failed(L10n.localized("silk.app.ui.network_stream_playback_requires_silk_07b68c", defaultValue: "Network stream playback requires SilkPlayer Pro."))
+        }
+
+        fadeTask?.cancel()
+        stop(resetUI: false, preserveAudioMode: false)
+        isLiveFailoverOpenInProgress = true
+        defer { isLiveFailoverOpenInProgress = false }
+
+        self.currentStreamOptions = streamOptions
+        self.currentFilePath = route.url
+        self.currentLiveChannel = channel
+        self.currentLiveStream = route
+        self.isSubtitleDisabledByUser = AppSettings.shared.isSubtitleDisabled(forPath: route.url)
+        self.hasUserManuallySelectedSubtitle = false
+        self.lastSelectedSubtitleTrackId = nil
+
+        self.mediaTitle = channel.name
+        self.statusMessage = L10n.localizedFormat("silk.app.fmt.loading_title", defaultFormat: "Loading %@...", channel.name)
+        self.hostWindow?.title = channel.name
+        self.playbackState = .loading
+        self.currentTime = 0.0
+        self.cachedDuration = 0.0
+        self.duration = 0.0
+        self.isLoaded = false
+        self.isLiveStream = true
+        self.isSeekable = false
+        resetLiveElapsedClock()
+        self.isAudioOnly = false
+        self.artworkImage = nil
+        if let window = self.hostWindow ?? NSApp?.keyWindow {
+            restoreStandardWindowChrome(on: window)
+            if let sf = (window.screen ?? NSScreen.main)?.visibleFrame {
+                window.maxSize = sf.size
+                window.contentMaxSize = sf.size
+            }
+        }
+
+        options.startPlayTime = 0.0
+        self.pendingSeekTarget = nil
+
+        let newLayer = SilkPlayerLayer(options: options, delegate: self)
+        self.playerLayer = newLayer
+
+        if let metalView = newLayer.player.view as? SilkMetalRenderView {
+            metalView.onFirstFrameRendered = { [weak self, weak container = self.renderContainer] in
+                guard let self else { return }
+                self.liveTailFrameFallbackTask?.cancel()
+                self.liveTailFrameFallbackTask = nil
+                container?.unfreezeTailFrame(animated: true)
+            }
+        }
+
+        if let container = self.renderContainer, let renderView = newLayer.player.view {
+            for subview in container.subviews {
+                if subview !== container.tailFrameOverlayContainer {
+                    subview.removeFromSuperview()
+                }
+            }
+            renderView.autoresizingMask = []
+            if let overlay = container.tailFrameOverlayContainer {
+                container.addSubview(renderView, positioned: .below, relativeTo: overlay)
+            } else {
+                container.addSubview(renderView, positioned: .below, relativeTo: nil)
+            }
+            container.applyRenderViewLayout()
+        }
+
+        let targetVolume = Float(self.volume / 100.0)
+        newLayer.player.playbackVolume = targetVolume
+        newLayer.player.isMuted = self.isMuted
+        newLayer.player.playbackRate = Float(self.speed)
+        newLayer.isSpatialAudioEnabled = AppSettings.shared.spatialAudioEnabled
+        newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
+        newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
+        newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled
+
+        self.subtitleModel.url = resolvedURL
+        self.shouldAutoPlayOnReady = true
+        self.hasHandledNaturalEOF = false
+
+        let resumedFlag = OSAllocatedUnfairLock(initialState: false)
+        let outcome: SilkLiveOpenAttemptOutcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                newLayer.openAsyncForFailover(
+                    url: resolvedURL,
+                    streamOptions: streamOptions,
+                    timeoutSeconds: attemptTimeout
+                ) { attemptOutcome in
+                    let shouldResume = resumedFlag.withLock { done -> Bool in
+                        if done { return false }
+                        done = true
+                        return true
+                    }
+                    if shouldResume {
+                        continuation.resume(returning: attemptOutcome)
+                    }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak newLayer] in
+                newLayer?.cancelOpen()
+            }
+        }
+
+        guard self.liveSwitchGenerationToken == expectedToken,
+              !Task.isCancelled,
+              self.playerLayer === newLayer else {
+            if self.playerLayer === newLayer {
+                newLayer.delegate = nil
+                newLayer.player.view?.removeFromSuperview()
+                newLayer.stop()
+                newLayer.close()
+                self.playerLayer = nil
+            }
+            return .cancelled
+        }
+
+        switch outcome {
+        case .succeeded(let latencyMs):
+            self.isLiveStream = true
+            self.isSeekable = false
+            self.duration = 0.0
+            self.cachedDuration = 0.0
+            self.pendingSeekTarget = nil
+            if self.isHDREnabled && SilkProLicenseEngine.shared.isProActive {
+                newLayer.setQualityEnhancementEnabled(true, animated: false)
+            } else if !SilkProLicenseEngine.shared.isProActive && self.isHDREnabled {
+                self.isHDREnabled = false
+            }
+            newLayer.play()
+            self.isPlaying = true
+            self.playbackState = .playing
+            self.startLiveElapsedClock()
+            self.acquirePlaybackActivity()
+            return .succeeded(latencyMs: latencyMs)
+
+        case .timeout, .failed:
+            newLayer.delegate = nil
+            newLayer.player.view?.removeFromSuperview()
+            newLayer.stop()
+            newLayer.close()
+            self.playerLayer = nil
+            return outcome
+
+        case .cancelled:
+            newLayer.delegate = nil
+            newLayer.player.view?.removeFromSuperview()
+            newLayer.stop()
+            newLayer.close()
+            self.playerLayer = nil
+            return .cancelled
+
+        @unknown default:
+            newLayer.delegate = nil
+            newLayer.player.view?.removeFromSuperview()
+            newLayer.stop()
+            newLayer.close()
+            self.playerLayer = nil
+            return .failed("Unknown stream open outcome")
+        }
+    }
+
+    public func applyLiveFailoverSuccess(
+        channel: SilkLiveChannel,
+        stream: SilkLiveStreamRoute,
+        notice: SilkLiveFailoverNotice?,
+        expectedToken: Int
+    ) {
+        guard liveSwitchGenerationToken == expectedToken else { return }
+        self.currentLiveChannel = channel
+        self.currentLiveStream = stream
+        if let idx = liveChannelsContext.firstIndex(where: { $0.id == channel.id }) {
+            liveChannelsContext[idx] = channel
+        }
+        self.mediaTitle = channel.name
+        self.hostWindow?.title = channel.name
+        if let notice {
+            showOSD(.liveChannel(
+                channelName: channel.name,
+                lineName: notice.osdMessage,
+                canonicalKey: channel.canonicalKey,
+                logoUrl: channel.tvgLogoUrl,
+                customLogoPath: channel.customLogoPath
+            ))
+        }
+    }
+
+    public func applyLiveFailoverAllFailed(channel: SilkLiveChannel, expectedToken: Int, reason: String? = nil) {
+        guard liveSwitchGenerationToken == expectedToken else { return }
+        self.liveTailFrameFallbackTask?.cancel()
+        self.liveTailFrameFallbackTask = nil
+        self.renderContainer?.unfreezeTailFrame(animated: true)
+        self.currentLiveChannel = channel
+        self.isLiveStream = true
+        self.isSeekable = false
+        self.mediaTitle = channel.name
+        self.hostWindow?.title = channel.name
+        self.playbackState = .error
+        self.isPlaying = false
+        self.releasePlaybackActivity()
+        if let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+            self.statusMessage = L10n.localizedFormat(
+                "silk.app.fmt.live_all_routes_failed_reason",
+                defaultFormat: "All routes for this channel failed to connect (%@). Please check your network or live source.",
+                reason
+            )
+        } else {
+            self.statusMessage = L10n.localized("silk.app.ui.all_routes_for_this_channel_failed_to_fb51ac", defaultValue: "All routes for this channel failed to connect. Please check your network or live source.")
+        }
+    }
+
+    public func switchLiveChannel(delta: Int) {
+        guard isLiveStream, !liveChannelsContext.isEmpty else { return }
+        let count = liveChannelsContext.count
+        guard count > 0 else { return }
+        let currentIndex = liveChannelsContext.firstIndex(where: { $0.id == currentLiveChannel?.id }) ?? 0
+        let targetIndex = ((currentIndex + delta) % count + count) % count
+        let targetChannel = liveChannelsContext[targetIndex]
+        switchLiveChannel(to: targetChannel, preferredStream: nil, showOSDNotice: true)
+    }
+
+    public func switchLiveChannel(
+        to channel: SilkLiveChannel,
+        preferredStream: SilkLiveStreamRoute? = nil,
+        showOSDNotice: Bool = true
+    ) {
+        let targetStream = preferredStream ?? channel.orderedStreamsForPlayback().first
+        currentLiveChannel = channel
+        currentLiveStream = targetStream
+        if !liveChannelsContext.contains(where: { $0.id == channel.id }) {
+            liveChannelsContext.append(channel)
+        }
+        if showOSDNotice {
+            let lineName = targetStream?.label ?? L10n.localized("silk.app.ui.line_1", defaultValue: "Line 1")
+            showOSD(.liveChannel(
+                channelName: channel.name,
+                lineName: lineName,
+                canonicalKey: channel.canonicalKey,
+                logoUrl: channel.tvgLogoUrl,
+                customLogoPath: channel.customLogoPath
+            ))
+        }
+        scheduleDebouncedLiveSwitch(channel: channel, preferredStream: targetStream)
+    }
+
+    public func switchLiveRoute(_ route: SilkLiveStreamRoute) {
+        guard isLiveStream, let channel = currentLiveChannel else { return }
+        currentLiveStream = route
+        showOSD(.liveChannel(
+            channelName: channel.name,
+            lineName: route.label,
+            canonicalKey: channel.canonicalKey,
+            logoUrl: channel.tvgLogoUrl,
+            customLogoPath: channel.customLogoPath
+        ))
+        scheduleDebouncedLiveSwitch(channel: channel, preferredStream: route)
+    }
+
+    public func cancelPendingLiveSwitch() {
+        liveSwitchGenerationToken &+= 1
+        liveSwitchDebounceTask?.cancel()
+        liveSwitchDebounceTask = nil
+        onCancelLiveFailover?()
+        playerLayer?.cancelOpen()
+    }
+
+    private func scheduleDebouncedLiveSwitch(
+        channel: SilkLiveChannel,
+        preferredStream: SilkLiveStreamRoute?
+    ) {
+        liveSwitchGenerationToken &+= 1
+        let capturedToken = liveSwitchGenerationToken
+        liveSwitchDebounceTask?.cancel()
+        onCancelLiveFailover?()
+        playerLayer?.cancelOpen()
+
+        renderContainer?.freezeTailFrame(
+            channelName: channel.name,
+            canonicalKey: channel.canonicalKey,
+            lineName: preferredStream?.label,
+            logoUrl: channel.tvgLogoUrl,
+            customLogoPath: channel.customLogoPath
+        )
+
+        liveSwitchDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.liveSwitchDebounceNanoseconds)
+            guard !Task.isCancelled,
+                  let self,
+                  self.liveSwitchGenerationToken == capturedToken else { return }
+
+            if let handler = self.onSwitchLiveChannel {
+                handler(channel, preferredStream, capturedToken)
+            } else if let stream = preferredStream ?? channel.orderedStreamsForPlayback().first {
+                self.loadMediaWithCrossfade(
+                    path: stream.url,
+                    startTime: 0.0,
+                    autoPlay: true,
+                    streamOptions: stream.makeOpenOptions(),
+                    titleOverride: channel.name
+                )
+            }
+        }
+    }
+
+    private func startLiveElapsedClock() {
+        guard isLiveStream, liveClockAnchorDate == nil else { return }
+        liveClockAnchorDate = Date()
+    }
+
+    private func pauseLiveElapsedClock() {
+        if let anchor = liveClockAnchorDate {
+            accumulatedLiveSeconds += max(0.0, Date().timeIntervalSince(anchor))
+            liveClockAnchorDate = nil
+        }
+        liveElapsedSeconds = accumulatedLiveSeconds
+    }
+
+    private func refreshLiveElapsedClock() {
+        guard isLiveStream else { return }
+        let liveTotal = accumulatedLiveSeconds + (liveClockAnchorDate.map { max(0.0, Date().timeIntervalSince($0)) } ?? 0.0)
+        if abs(liveTotal - liveElapsedSeconds) >= 0.45 {
+            liveElapsedSeconds = liveTotal
+        }
+    }
+
+    private func resetLiveElapsedClock() {
+        liveClockAnchorDate = nil
+        accumulatedLiveSeconds = 0.0
+        liveElapsedSeconds = 0.0
+    }
+
     // MARK: - Playback Lifecycle
-    public func loadFile(path: String, startTime: Double = 0.0, autoPlay: Bool? = nil, fadeInOnStart: Bool = false) {
+    public func loadFile(
+        path: String,
+        startTime: Double = 0.0,
+        autoPlay: Bool? = nil,
+        fadeInOnStart: Bool = false,
+        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions(),
+        titleOverride: String? = nil
+    ) {
         let resolvedURL: URL
         if path.contains("://") {
             resolvedURL = URL(string: path) ?? URL(fileURLWithPath: path)
@@ -456,23 +953,54 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             resolvedURL = URL(fileURLWithPath: path)
         }
 
-        let isIncomingAudio = MediaFileClassifier.classify(url: resolvedURL) == .audio
+        let isRemoteStream = MediaFileClassifier.isNetworkStreamPath(path) && !resolvedURL.isFileURL
+        if isRemoteStream && !SilkProLicenseEngine.shared.isProActive {
+            stop(resetUI: false, preserveAudioMode: false)
+            self.playbackState = .error
+            self.isPlaying = false
+            self.statusMessage = L10n.localized("silk.app.ui.network_stream_playback_requires_silk_07b68c", defaultValue: "Network stream playback requires SilkPlayer Pro.")
+            return
+        }
+
+        let isIncomingAudio = isRemoteStream ? false : (MediaFileClassifier.classify(url: resolvedURL) == .audio)
         stop(resetUI: false, preserveAudioMode: isIncomingAudio)
 
+        self.currentStreamOptions = streamOptions
         self.currentFilePath = path
         self.isSubtitleDisabledByUser = AppSettings.shared.isSubtitleDisabled(forPath: path)
         self.hasUserManuallySelectedSubtitle = false
         self.lastSelectedSubtitleTrackId = nil
-        SilkThumbnailEngine.shared.prepare(for: path)
+        let isLikelyLive = streamOptions.isLiveHint || (isRemoteStream && MediaFileClassifier.isLikelyLiveStreamURL(resolvedURL))
+        if !isLikelyLive {
+            onCancelLiveFailover?()
+            currentLiveChannel = nil
+            currentLiveStream = nil
+            liveChannelsContext = []
+            renderContainer?.clearTailFrameImmediately()
+        }
+        if !isRemoteStream && !isLikelyLive {
+            SilkThumbnailEngine.shared.prepare(for: path)
+        }
 
-        self.mediaTitle = resolvedURL.deletingPathExtension().lastPathComponent
-        self.statusMessage = "Loading \(mediaTitle)..."
+        let rawLastComponent = resolvedURL.deletingPathExtension().lastPathComponent
+        let defaultTitle = (!rawLastComponent.isEmpty && rawLastComponent != "/")
+            ? rawLastComponent
+            : (resolvedURL.host ?? path)
+        let cleanedOverride = titleOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = (cleanedOverride?.isEmpty == false) ? cleanedOverride! : defaultTitle
+        let effectiveStartTime = (isLikelyLive || isRemoteStream) ? 0.0 : startTime
+
+        self.mediaTitle = displayTitle
+        self.statusMessage = L10n.localizedFormat("silk.app.fmt.loading_title", defaultFormat: "Loading %@...", mediaTitle)
         self.hostWindow?.title = mediaTitle
         self.playbackState = .loading
-        self.currentTime = startTime
+        self.currentTime = effectiveStartTime
         self.cachedDuration = 0.0
         self.duration = 0.0
         self.isLoaded = false
+        self.isLiveStream = isLikelyLive
+        self.isSeekable = !isLikelyLive
+        resetLiveElapsedClock()
         self.isAudioOnly = isIncomingAudio
         if !isIncomingAudio {
             self.artworkImage = nil
@@ -488,18 +1016,33 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             applyAudioWindowGeometry(animated: false)
         }
 
-        options.startPlayTime = startTime
-        self.pendingSeekTarget = startTime > 0 ? startTime : nil
+        options.startPlayTime = effectiveStartTime
+        self.pendingSeekTarget = effectiveStartTime > 0 ? effectiveStartTime : nil
 
         let newLayer = SilkPlayerLayer(options: options, delegate: self)
         self.playerLayer = newLayer
 
+        if let metalView = newLayer.player.view as? SilkMetalRenderView {
+            metalView.onFirstFrameRendered = { [weak self, weak container = self.renderContainer] in
+                guard let self else { return }
+                self.liveTailFrameFallbackTask?.cancel()
+                self.liveTailFrameFallbackTask = nil
+                container?.unfreezeTailFrame(animated: true)
+            }
+        }
+
         if let container = self.renderContainer, let renderView = newLayer.player.view {
             for subview in container.subviews {
-                subview.removeFromSuperview()
+                if subview !== container.tailFrameOverlayContainer {
+                    subview.removeFromSuperview()
+                }
             }
             renderView.autoresizingMask = []
-            container.addSubview(renderView, positioned: .below, relativeTo: nil)
+            if let overlay = container.tailFrameOverlayContainer {
+                container.addSubview(renderView, positioned: .below, relativeTo: overlay)
+            } else {
+                container.addSubview(renderView, positioned: .below, relativeTo: nil)
+            }
             container.applyRenderViewLayout()
         }
 
@@ -520,14 +1063,26 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.hasHandledNaturalEOF = false
 
         // Open media file asynchronously (0ms MainActor freeze, zero beachball)
-        newLayer.openAsync(url: resolvedURL, autoPlay: shouldAutoPlay) { [weak self, weak newLayer] success in
+        newLayer.openAsync(url: resolvedURL, streamOptions: streamOptions, autoPlay: shouldAutoPlay) { [weak self, weak newLayer] success in
             guard let self = self, let layer = newLayer, self.playerLayer === layer else { return }
             guard success else {
+                self.liveTailFrameFallbackTask?.cancel()
+                self.liveTailFrameFallbackTask = nil
+                self.renderContainer?.unfreezeTailFrame(animated: true)
                 self.playbackState = .error
                 self.isPlaying = false
                 self.releasePlaybackActivity()
-                self.statusMessage = "Failed to load media"
+                self.statusMessage = isRemoteStream
+                    ? L10n.localized("silk.app.ui.unable_to_connect_to_the_network_stre_53274c", defaultValue: "Unable to connect to the network stream. Please check the URL or network connection.")
+                    : "Failed to load media"
                 return
+            }
+            self.isLiveStream = layer.isLiveStream
+            self.isSeekable = layer.isSeekable
+            if layer.isLiveStream {
+                self.duration = 0.0
+                self.cachedDuration = 0.0
+                self.pendingSeekTarget = nil
             }
             if self.isHDREnabled && SilkProLicenseEngine.shared.isProActive {
                 layer.setQualityEnhancementEnabled(true, animated: false)
@@ -538,15 +1093,20 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 layer.play()
                 self.isPlaying = true
                 self.playbackState = .playing
+                if layer.isLiveStream {
+                    self.startLiveElapsedClock()
+                }
                 self.acquirePlaybackActivity()
                 if fadeInOnStart {
                     self.performFadeIn(targetVolume: targetVolume, duration: 0.22)
                 }
 
-                // Format association prompt (first time opening this format, video only, once per format)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                    guard let self = self else { return }
-                    DefaultPlayerPromptService.shared.checkAndPromptIfNeeded(for: resolvedURL, in: self.hostWindow)
+                // Format association prompt (skip for remote streams and live channels)
+                if !isRemoteStream && !layer.isLiveStream {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                        guard let self = self else { return }
+                        DefaultPlayerPromptService.shared.checkAndPromptIfNeeded(for: resolvedURL, in: self.hostWindow)
+                    }
                 }
             } else {
                 layer.pause()
@@ -562,6 +1122,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         layer.play()
         isPlaying = true
         playbackState = .playing
+        if isLiveStream {
+            startLiveElapsedClock()
+        }
         acquirePlaybackActivity()
         resetHUDAutoHideTimer()
         startAudioRhythmMonitoring()
@@ -572,11 +1135,16 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         layer.pause()
         isPlaying = false
         playbackState = .paused
+        if isLiveStream {
+            pauseLiveElapsedClock()
+        }
         releasePlaybackActivity()
         isHUDVisible = true
         hudAutoHideTimer?.invalidate()
         stopAudioRhythmMonitoring()
-        if let path = currentFilePath, currentTime > 0 {
+        thumbnailPrewarmTask?.cancel()
+        thumbnailPrewarmTask = nil
+        if !isLiveStream, let path = currentFilePath, currentTime > 0 {
             onProgressUpdate?(path, currentTime, duration)
         }
     }
@@ -613,9 +1181,12 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     public func stop(resetUI: Bool, preserveAudioMode: Bool = false) {
         releasePlaybackActivity()
         stopAudioRhythmMonitoring()
-        if let path = currentFilePath, currentTime > 0 {
+        thumbnailPrewarmTask?.cancel()
+        thumbnailPrewarmTask = nil
+        if !isLiveStream, let path = currentFilePath, currentTime > 0 {
             onProgressUpdate?(path, currentTime, duration)
         }
+        resetLiveElapsedClock()
         // Purge subtitle bitmap and thumbnail engine cache before closing engine so close() trims all freed memory together.
         SubtitleImageCache.shared.clear()
         SilkThumbnailEngine.shared.reset()
@@ -634,13 +1205,24 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 PlayerCore.trimMemoryFootprint()
             }
         }
-        if resetUI, let container = self.renderContainer {
-            for subview in container.subviews {
-                subview.removeFromSuperview()
+        if resetUI {
+            cancelPendingLiveSwitch()
+            liveTailFrameFallbackTask?.cancel()
+            liveTailFrameFallbackTask = nil
+            currentLiveChannel = nil
+            currentLiveStream = nil
+            liveChannelsContext = []
+            if let container = self.renderContainer {
+                container.clearTailFrameImmediately()
+                for subview in container.subviews {
+                    subview.removeFromSuperview()
+                }
             }
         }
         isPlaying = false
         isLoaded = false
+        isLiveStream = false
+        isSeekable = true
         playbackState = .idle
         if !preserveAudioMode {
             isAudioOnly = false
@@ -728,9 +1310,12 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     // MARK: - Seeking & Scrubbing
     private var pendingSeekTarget: Double? = nil
     private var pendingSeekTolerance: Double = 0.6
+    private var stepSeekDebounceTask: Task<Void, Never>? = nil
 
-    public func seek(to seconds: Double, exact: Bool = true) {
-        guard let layer = playerLayer else { return }
+    public func seek(to seconds: TimeInterval, exact: Bool = true) {
+        stepSeekDebounceTask?.cancel()
+        stepSeekDebounceTask = nil
+        guard !isLiveStream && isSeekable, let layer = playerLayer else { return }
         let clamped = max(0.0, min(duration > 0 ? duration : seconds, seconds))
         self.pendingSeekTarget = clamped
         self.currentTime = clamped
@@ -750,16 +1335,26 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func step(seconds: Double) {
-        guard duration > 0 else { return }
+        guard !isLiveStream && isSeekable, duration > 0 else { return }
         let base = pendingSeekTarget ?? currentTime
         let target = max(0.0, min(duration, base + seconds))
         let isMicroStep = abs(seconds) < 3.0
         self.pendingSeekTolerance = isMicroStep ? min(0.25, max(0.03, abs(seconds) * 0.35)) : 0.6
-        seek(to: target, exact: true)
+        self.pendingSeekTarget = target
+        self.currentTime = target
+        _ = self.subtitleModel.subtitle(currentTime: target)
         showSeekOSD(targetTime: target, offset: seconds, duration: duration, isFrameStep: false)
+        reportUserActivity()
+        stepSeekDebounceTask?.cancel()
+        stepSeekDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 110_000_000)
+            guard !Task.isCancelled, let self = self else { return }
+            self.seek(to: target, exact: true)
+        }
     }
 
     public func stepFrame(forward: Bool) {
+        guard !isLiveStream else { return }
         if isPlaying {
             pause()
         }
@@ -774,6 +1369,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
 
     public func startScrubbing() {
+        guard !isLiveStream && isSeekable else { return }
         isScrubbing = true
         scrubTime = currentTime
         wasPlayingBeforeScrub = isPlaying
@@ -787,13 +1383,15 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     private var lastScrubSeekTime: CFTimeInterval = 0
 
     public func updateScrubbing(to time: Double) {
+        guard !isLiveStream && isSeekable else { return }
         isScrubbing = true
         let clamped = max(0.0, min(duration > 0 ? duration : time, time))
         scrubTime = clamped
         self.currentTime = clamped
 
         let now = CACurrentMediaTime()
-        if (now - lastScrubSeekTime) >= 0.050 { // 20Hz Throttle (P1-2)
+        let scrubInterval: CFTimeInterval = (playerLayer?.isRemoteSource == true) ? 0.130 : 0.050
+        if (now - lastScrubSeekTime) >= scrubInterval {
             lastScrubSeekTime = now
             playerLayer?.requestSeek(time: clamped, exact: false)
         }
@@ -802,6 +1400,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func finishScrubbing(to time: Double) {
+        guard !isLiveStream && isSeekable else {
+            isScrubbing = false
+            return
+        }
         isScrubbing = false
         SilkThumbnailEngine.shared.setScrubbing(false, videoWidth: max(videoWidth, displayVideoWidth))
         let clamped = max(0.0, min(duration > 0 ? duration : time, time))
@@ -859,25 +1461,27 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     // MARK: - Speed Controls
     public func setSpeed(_ targetSpeed: Double) {
+        guard !isLiveStream else { return }
         let clamped = max(0.25, min(4.0, targetSpeed))
         self.speed = clamped
         playerLayer?.player.playbackRate = Float(clamped)
-        showOSD(.pictureAdjustment(name: "播放倍速", value: String(format: "%.2fx", clamped)))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.speed_name", defaultValue: "Speed"), value: String(format: "%.2fx", clamped)))
     }
 
     public func startFastForward2x() {
+        guard !isLiveStream && isSeekable else { return }
         guard !isFastForwarding2x else { return }
         pre2xSpeed = speed
         isFastForwarding2x = true
         playerLayer?.player.playbackRate = 2.0
-        showOSD(.pictureAdjustment(name: "Playback", value: "2.0x Fast Forward"))
+        showOSD(.pictureAdjustment(name: L10n.menuPlayback, value: L10n.localized("silk.osd.fast_forward_2x", defaultValue: "2.0x Fast Forward")))
     }
 
     public func stopFastForward2x() {
         guard isFastForwarding2x else { return }
         isFastForwarding2x = false
         playerLayer?.player.playbackRate = Float(pre2xSpeed)
-        showOSD(.pictureAdjustment(name: "Playback", value: String(format: "%.2fx", pre2xSpeed)))
+        showOSD(.pictureAdjustment(name: L10n.menuPlayback, value: String(format: "%.2fx", pre2xSpeed)))
     }
 
     // MARK: - Track Management
@@ -889,7 +1493,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             selectedAudioTrackId = id
             refreshTracks()
             if notifyOSD {
-                showOSD(.track(type: "Audio", title: target.name))
+                showOSD(.track(type: "audio", title: target.name))
             }
         }
     }
@@ -905,6 +1509,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let player = playerLayer?.player
         let tracks = player?.tracks(mediaType: .subtitle) ?? []
         if id == 0 {
+            SilkStabilityDiagnostics.shared.log(
+                "SUB",
+                "setSubtitleTrack id=0 (off) time=\(String(format: "%.2f", currentTime))"
+            )
             // Disable subtitles and remember per-file preference
             isSubtitleDisabledByUser = true
             hasUserManuallySelectedSubtitle = true
@@ -920,7 +1528,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             selectedSubtitleTrackId = 0
             refreshTracks()
             if notifyOSD {
-                showOSD(.track(type: "Subtitle", title: L10n.subtitleStateOff))
+                showOSD(.track(type: "sub", title: L10n.subtitleStateOff))
             }
             return
         }
@@ -935,11 +1543,18 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             let targetIdx = id - 1
             guard targetIdx >= 0 && targetIdx < subtitleModel.subtitleInfos.count else { return }
             let targetInfo = subtitleModel.subtitleInfos[targetIdx]
+            SilkStabilityDiagnostics.shared.log(
+                "SUB",
+                "setSubtitleTrack id=\(id) subID=\(targetInfo.subtitleID) name=\(targetInfo.name) isTrack=\(targetInfo is any MediaPlayerTrack) infos=\(subtitleModel.subtitleInfos.count) time=\(String(format: "%.2f", currentTime))"
+            )
+            subtitleModel.parts.removeAll()
             subtitleModel.selectedSubtitleInfo = targetInfo
+            _ = subtitleModel.subtitle(currentTime: currentTime)
             if let mediaTrack = targetInfo as? (any MediaPlayerTrack) {
                 player?.select(track: mediaTrack) { [weak self] in
-                    self?.subtitleModel.objectWillChange.send()
-                    self?.subtitleModel.updateActiveSubtitles()
+                    guard let self else { return }
+                    self.subtitleModel.objectWillChange.send()
+                    _ = self.subtitleModel.subtitle(currentTime: self.currentTime)
                 }
             } else if let matched = tracks.first(where: { String($0.trackID) == targetInfo.subtitleID }) {
                 player?.select(track: matched)
@@ -948,15 +1563,19 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             refreshTracks(syncSubtitleSelection: false)
             if notifyOSD {
                 let name = targetInfo.name.isEmpty ? "\(L10n.subtitles) #\(id)" : targetInfo.name
-                showOSD(.track(type: "Subtitle", title: name))
+                showOSD(.track(type: "sub", title: name))
             }
         } else {
             if let target = tracks.first(where: { $0.trackID == Int32(id) }) {
+                SilkStabilityDiagnostics.shared.log(
+                    "SUB",
+                    "setSubtitleTrack fallback id=\(id) trackID=\(target.trackID) name=\(target.name) time=\(String(format: "%.2f", currentTime))"
+                )
                 player?.select(track: target)
                 selectedSubtitleTrackId = id
                 refreshTracks(syncSubtitleSelection: false)
                 if notifyOSD {
-                    showOSD(.track(type: "Subtitle", title: target.name))
+                    showOSD(.track(type: "sub", title: target.name))
                 }
             }
         }
@@ -965,7 +1584,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     public func enableSubtitles(notifyOSD: Bool = false) {
         guard !subtitleTracks.isEmpty else {
             if notifyOSD {
-                showOSD(.track(type: "Subtitle", title: L10n.subtitleStateNone))
+                showOSD(.track(type: "sub", title: L10n.subtitleStateNone))
             }
             return
         }
@@ -987,7 +1606,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func cycleSubtitleTrack() {
         guard !subtitleTracks.isEmpty else {
-            showOSD(.track(type: "Subtitle", title: L10n.subtitleStateNone))
+            showOSD(.track(type: "sub", title: L10n.subtitleStateNone))
             return
         }
         let allOptions = [0] + subtitleTracks.map { $0.id }
@@ -1010,7 +1629,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if selectedSubtitleTrackId > 0 {
             lastSelectedSubtitleTrackId = selectedSubtitleTrackId
         }
-        showOSD(.track(type: "Subtitle Added", title: subURL.lastPathComponent))
+        showOSD(.track(type: "sub_added", title: subURL.lastPathComponent))
     }
 
     public func openSubtitleDialog() {
@@ -1406,10 +2025,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     // MARK: - HDR, Color & Adjustments
-    public func checkHDRStatus() {
-        detectMetadata()
-    }
-
     public func applyQualityEnhancement(animated: Bool = true) {
         playerLayer?.setQualityEnhancementEnabled(isHDREnabled, animated: animated)
         if let layer = playerLayer, isHDREnabled && !layer.isQualityEnhancementEnabled && !layer.isHardwareDynamicVisionActive {
@@ -1418,11 +2033,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func toggleHDR() {
-        let featureName = L10n.tr("Picture Enhance Pro", "画质增强 Pro")
+        let featureName = L10n.localized("silk.app.ui.picture_enhance_pro", defaultValue: "Picture Enhance Pro")
         if playerLayer?.isHardwareDynamicVisionActive == true {
             showOSD(.pictureAdjustment(
                 name: featureName,
-                value: L10n.tr("Bypassed (Dynamic Vision)", "硬件动态视界直通中（已旁路）")
+                value: L10n.localized("silk.app.ui.bypassed_dynamic_vision", defaultValue: "Bypassed (Dynamic Vision)")
             ))
             return
         }
@@ -1446,14 +2061,14 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let valStr: String
         if isHDREnabled {
             if isHDRContent || isDolbyVision {
-                valStr = L10n.tr("Native HDR Detail Sharpening", "原生 HDR 细节锐化")
+                valStr = L10n.localized("silk.app.ui.native_hdr_detail_sharpening", defaultValue: "Native HDR Detail Sharpening")
             } else if !SilkProLicenseEngine.shared.isProActive {
-                valStr = L10n.tr("Preview Enabled", "试看已开启")
+                valStr = L10n.localized("silk.app.ui.preview_enabled", defaultValue: "Preview Enabled")
             } else {
-                valStr = L10n.tr("Enabled", "开启")
+                valStr = L10n.localized("silk.app.ui.enabled", defaultValue: "Enabled")
             }
         } else {
-            valStr = L10n.tr("Disabled", "关闭")
+            valStr = L10n.localized("silk.app.ui.disabled", defaultValue: "Disabled")
         }
         showOSD(.pictureAdjustment(name: featureName, value: valStr))
     }
@@ -1532,7 +2147,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func toggleDeband() {
         isDebandEnabled.toggle()
-        showOSD(.pictureAdjustment(name: "Deband", value: isDebandEnabled ? "On" : "Off"))
+        showOSD(.pictureAdjustment(
+            name: L10n.localized("silk.osd.deband", defaultValue: "Deband"),
+            value: isDebandEnabled ? L10n.localized("silk.osd.on", defaultValue: "On") : L10n.localized("silk.osd.off", defaultValue: "Off")
+        ))
     }
 
     // MARK: - Video Transform & Orientation Rotation
@@ -1547,7 +2165,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let isOrientationChange = (oldIsPerp != newIsPerp)
 
         applyTransformChange(isOrientationChange: isOrientationChange)
-        showOSD(.pictureAdjustment(name: L10n.tr("Rotation", "画面旋转"), value: "\(transform.effectiveRotation)°"))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.rotation", defaultValue: "Rotation"), value: "\(transform.effectiveRotation)°"))
     }
 
     public func setExactRotation(_ targetEffectiveAngle: Int) {
@@ -1558,7 +2176,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let isOrientationChange = (oldIsPerp != newIsPerp)
 
         applyTransformChange(isOrientationChange: isOrientationChange)
-        showOSD(.pictureAdjustment(name: L10n.tr("Rotation", "画面旋转"), value: "\(transform.effectiveRotation)°"))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.rotation", defaultValue: "Rotation"), value: "\(transform.effectiveRotation)°"))
     }
 
     public func resetVideoRotation() {
@@ -1568,19 +2186,19 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         let isOrientationChange = (oldIsPerp != newIsPerp)
 
         applyTransformChange(isOrientationChange: isOrientationChange)
-        showOSD(.pictureAdjustment(name: L10n.tr("Rotation", "画面旋转"), value: L10n.tr("Natural Orientation", "已复位")))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.rotation", defaultValue: "Rotation"), value: L10n.localized("silk.app.ui.natural_orientation", defaultValue: "Natural Orientation")))
     }
 
     public func toggleFlipHorizontal() {
         transform.toggleFlipH()
         applyTransformChange(isOrientationChange: false)
-        showOSD(.pictureAdjustment(name: L10n.tr("Flip Horizontal", "水平翻转"), value: transform.flipH ? L10n.tr("On", "开启") : L10n.tr("Off", "关闭")))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.flip_horizontal", defaultValue: "Flip Horizontal"), value: transform.flipH ? L10n.localized("silk.app.ui.on", defaultValue: "On") : L10n.localized("silk.app.ui.off_2", defaultValue: "Off")))
     }
 
     public func toggleFlipVertical() {
         transform.toggleFlipV()
         applyTransformChange(isOrientationChange: false)
-        showOSD(.pictureAdjustment(name: L10n.tr("Flip Vertical", "垂直翻转"), value: transform.flipV ? L10n.tr("On", "开启") : L10n.tr("Off", "关闭")))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.flip_vertical", defaultValue: "Flip Vertical"), value: transform.flipV ? L10n.localized("silk.app.ui.on", defaultValue: "On") : L10n.localized("silk.app.ui.off_2", defaultValue: "Off")))
     }
 
     private func applyTransformChange(isOrientationChange: Bool) {
@@ -1608,36 +2226,28 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func adjustAudioDelay(by delta: Double) {
         audioDelay += delta
-        showOSD(.pictureAdjustment(name: "Audio Delay", value: String(format: "%+.2fs", audioDelay)))
-    }
-
-    public func setAudioDelay(_ val: Double) {
-        audioDelay = val
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.audio_delay", defaultValue: "Audio Delay"), value: String(format: "%+.2fs", audioDelay)))
     }
 
     public func resetAudioDelay() {
         audioDelay = 0.0
-        showOSD(.pictureAdjustment(name: "Audio Delay", value: "0.00s"))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.audio_delay", defaultValue: "Audio Delay"), value: "0.00s"))
     }
 
     public func adjustSubtitleDelay(by delta: Double) {
         let next = subtitleDelay + delta
         subtitleDelay = abs(next) < 0.001 ? 0.0 : next
-        showOSD(.pictureAdjustment(name: "Subtitle Delay", value: String(format: "%+.2fs", subtitleDelay)))
-    }
-
-    public func setSubtitleDelay(_ val: Double) {
-        subtitleDelay = val
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.subtitle_delay", defaultValue: "Subtitle Delay"), value: String(format: "%+.2fs", subtitleDelay)))
     }
 
     public func resetSubtitleDelay() {
         subtitleDelay = 0.0
-        showOSD(.pictureAdjustment(name: "Subtitle Delay", value: "0.00s"))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.subtitle_delay", defaultValue: "Subtitle Delay"), value: "0.00s"))
     }
 
     public func adjustSubtitleScale(by delta: Double) {
         subtitleScale = max(0.5, min(2.5, subtitleScale + delta))
-        showOSD(.pictureAdjustment(name: "Subtitle Scale", value: String(format: "%.1fx", subtitleScale)))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.subtitle_scale", defaultValue: "Subtitle Scale"), value: String(format: "%.1fx", subtitleScale)))
     }
 
     public func setSubtitleScale(_ scale: Double) {
@@ -1650,7 +2260,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         subtitleScale = 1.0
         subtitleModel.objectWillChange.send()
         objectWillChange.send()
-        showOSD(.pictureAdjustment(name: "Subtitle Scale", value: "1.0x"))
+        showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.subtitle_scale", defaultValue: "Subtitle Scale"), value: "1.0x"))
     }
 
     public func setNightModeEnabled(_ enabled: Bool) {
@@ -1660,54 +2270,59 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     // MARK: - Screenshot Capture
     private var isCapturingPoster = false
 
+    private func captureExactCurrentFrameCGImage(rejectBlackOrFlat: Bool = false) async -> CGImage? {
+        var finalCGImage: CGImage? = nil
+        let targetTime = max(0, self.currentTime)
+
+        // 1. Dolby Vision / Hardware Dynamic Vision Passthrough: Priority to SilkThumbnailEngine for true-color tone-mapped rendering (COLOR-002)
+        if (self.isDolbyVision || (self.isHDRContent && self.playerLayer?.isHardwareDynamicVisionActive == true)),
+           let path = self.currentFilePath, !path.isEmpty {
+            finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: targetTime)
+        }
+
+        // 2. Standard SDR / Metal rendered pixel buffer capture (locked to screen display)
+        if finalCGImage == nil, let current = await self.playerLayer?.player.thumbnailImageAtCurrentTime() {
+            if !rejectBlackOrFlat || !SilkPosterScreenshotBuilder.evaluateFrameMetrics(current).isBlackOrFlat {
+                finalCGImage = current
+            }
+        }
+
+        // 3. Fallback to SilkThumbnailEngine if hardware capture fails or for other formats
+        if finalCGImage == nil, let path = self.currentFilePath, !path.isEmpty {
+            finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: targetTime)
+        }
+
+        // 4. Fallback: Extract exact frame from AVAsset with zero tolerance
+        if finalCGImage == nil, !rejectBlackOrFlat, let path = self.currentFilePath, !path.isEmpty {
+            let url = path.contains("://") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
+            let asset = AVURLAsset(url: url)
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            let cmTime = CMTime(seconds: targetTime, preferredTimescale: 600)
+            if let (img, _) = try? await generator.image(at: cmTime) {
+                finalCGImage = img
+            }
+        }
+
+        // 5. Fallback: Window / view display caching capture
+        if finalCGImage == nil {
+            if let view = self.renderContainer ?? self.playerLayer?.player.view,
+               view.bounds.width > 0, view.bounds.height > 0,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                finalCGImage = rep.cgImage
+            }
+        }
+
+        return finalCGImage
+    }
+
     public func takeScreenshot() {
         Task { @MainActor [weak self] in
             guard let self = self else { return }
-            // Frame capture pipeline:
-            var finalCGImage: CGImage? = nil
-
-            // 1. Dolby Vision / Hardware Dynamic Vision Passthrough: Priority to SilkThumbnailEngine for true-color tone-mapped rendering (COLOR-002)
-            if (self.isDolbyVision || (self.isHDRContent && self.playerLayer?.isHardwareDynamicVisionActive == true)),
-               let path = self.currentFilePath, !path.isEmpty {
-                finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: max(0, self.currentTime))
-            }
-
-            // 2. Standard SDR / Hardware video layer thumbnail capture
-            if finalCGImage == nil {
-                finalCGImage = await self.playerLayer?.player.thumbnailImageAtCurrentTime()
-            }
-
-            // 3. Fallback to SilkThumbnailEngine if hardware capture fails or for other formats
-            if finalCGImage == nil, let path = self.currentFilePath, !path.isEmpty {
-                finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: max(0, self.currentTime))
-            }
-
-            // 4. Fallback: Extract direct frame from AVAsset for local or stream files
-            if finalCGImage == nil, let path = self.currentFilePath, !path.isEmpty {
-                let url = path.contains("://") ? (URL(string: path) ?? URL(fileURLWithPath: path)) : URL(fileURLWithPath: path)
-                let asset = AVURLAsset(url: url)
-                let generator = AVAssetImageGenerator(asset: asset)
-                generator.appliesPreferredTrackTransform = true
-                generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
-                generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
-                let cmTime = CMTime(seconds: max(0, self.currentTime), preferredTimescale: 600)
-                if let (img, _) = try? await generator.image(at: cmTime) {
-                    finalCGImage = img
-                }
-            }
-
-            // Fallback 2: Window / view display caching capture
-            if finalCGImage == nil {
-                if let view = self.renderContainer ?? self.playerLayer?.player.view,
-                   view.bounds.width > 0, view.bounds.height > 0 {
-                    if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-                        view.cacheDisplay(in: view.bounds, to: rep)
-                        finalCGImage = rep.cgImage
-                    }
-                }
-            }
-
-            guard let rawImage = finalCGImage else { return }
+            guard let rawImage = await self.captureExactCurrentFrameCGImage(rejectBlackOrFlat: false) else { return }
             let transformed = SilkPosterScreenshotBuilder.applyingTransform(
                 to: rawImage,
                 rotationDegrees: self.transform.userRotation,
@@ -1719,11 +2334,18 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func takePosterScreenshot() {
+        guard !isLiveStream else {
+            showOSD(.pictureAdjustment(
+                name: L10n.localized("silk.app.ui.poster_screenshot", defaultValue: "Poster Screenshot"),
+                value: L10n.localized("silk.app.ui.not_supported_for_live_streams", defaultValue: "Not supported for live streams")
+            ))
+            return
+        }
         let isPro = SilkProLicenseEngine.shared.isProActive
         guard AppSettings.shared.hasPosterAccess(isProActive: isPro) else {
             showOSD(.pictureAdjustment(
-                name: L10n.tr("Poster Screenshot", "海报截图"),
-                value: L10n.tr("Pro Exclusive", "Pro 专属")
+                name: L10n.localized("silk.app.ui.poster_screenshot", defaultValue: "Poster Screenshot"),
+                value: L10n.localized("silk.app.ui.pro_exclusive", defaultValue: "Pro Exclusive")
             ))
             return
         }
@@ -1738,30 +2360,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             let totalDuration = max(0, self.duration)
             let path = self.currentFilePath
 
-            // 1. Capture high-resolution current frame as Hero (COLOR-002: prioritize SilkThumbnailEngine for Dolby Vision / Hardware Dynamic Vision)
-            var heroImage: CGImage?
-            if (self.isDolbyVision || (self.isHDRContent && self.playerLayer?.isHardwareDynamicVisionActive == true)),
-               let path, !path.isEmpty {
-                heroImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: centerTime)
-            }
-            if heroImage == nil, let current = await self.playerLayer?.player.thumbnailImageAtCurrentTime() {
-                if !SilkPosterScreenshotBuilder.evaluateFrameMetrics(current).isBlackOrFlat {
-                    heroImage = current
-                }
-            }
-            if heroImage == nil, let path, !path.isEmpty {
-                heroImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: centerTime)
-            }
-            if heroImage == nil,
-               let view = self.renderContainer ?? self.playerLayer?.player.view,
-               view.bounds.width > 0, view.bounds.height > 0,
-               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds),
-               let snap = {
-                   view.cacheDisplay(in: view.bounds, to: rep)
-                   return rep.cgImage
-               }() {
-                heroImage = snap
-            }
+            // 1. Capture high-resolution current frame as Hero (unified exact frame pipeline)
+            var heroImage: CGImage? = await self.captureExactCurrentFrameCGImage(rejectBlackOrFlat: true)
 
             // 2. Sample 10 sparse keyframes across the same scene (±40s) for triptych candidates
             var candidates: [SilkPosterCandidateFrame] = []
@@ -2012,7 +2612,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         // 置顶状态下禁止切入全屏，弹出 OSD 明确提醒用户
         if AppSettings.shared.keepWindowOnTop && !isFullscreen {
             showOSD(.pictureAdjustment(
-                name: L10n.tr("Always on Top", "窗口置顶"),
+                name: L10n.localized("silk.app.ui.always_on_top", defaultValue: "Always on Top"),
                 value: L10n.disablePinToEnableFullscreen
             ))
             return
@@ -2106,13 +2706,6 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         isPlaylistDrawerVisible.toggle()
         if isPlaylistDrawerVisible {
             isInspectorVisible = false
-        }
-    }
-
-    public func toggleHUDVisibility() {
-        isHUDVisible.toggle()
-        if isHUDVisible {
-            resetHUDAutoHideTimer()
         }
     }
 
@@ -2352,20 +2945,34 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             togglePlayPause()
             return nil
         case 123: // Left Arrow
+            guard !isLiveStream && isSeekable else { return nil }
             let stepSec = flags.contains(.shift) ? AppSettings.shared.longSeekStep : AppSettings.shared.shortSeekStep
             step(seconds: -stepSec)
             return nil
         case 124: // Right Arrow
+            guard !isLiveStream && isSeekable else { return nil }
             let stepSec = flags.contains(.shift) ? AppSettings.shared.longSeekStep : AppSettings.shared.shortSeekStep
             step(seconds: stepSec)
             return nil
         case 126: // Up Arrow
+            if isLiveStream && flags.contains(.shift) && hasLiveChannelContext {
+                switchLiveChannel(delta: -1)
+                return nil
+            }
             adjustVolume(by: 5.0)
             return nil
         case 125: // Down Arrow
+            if isLiveStream && flags.contains(.shift) && hasLiveChannelContext {
+                switchLiveChannel(delta: 1)
+                return nil
+            }
             adjustVolume(by: -5.0)
             return nil
         case 15: // R
+            if isLiveStream {
+                reconnectCurrentStream()
+                return nil
+            }
             rotateVideo(clockwise: true)
             return nil
         case 0: // A
@@ -2387,9 +2994,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             togglePlaylistDrawer()
             return nil
         case 30: // ] Next Frame
+            guard !isLiveStream else { return nil }
             stepFrame(forward: true)
             return nil
         case 33: // [ Previous Frame
+            guard !isLiveStream else { return nil }
             stepFrame(forward: false)
             return nil
         case 6: // Z Subtitle Delay -0.1s
@@ -2428,6 +3037,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
     }
 
+    private var thumbnailPrewarmTask: Task<Void, Never>? = nil
+
     // MARK: - SilkPlayerLayerDelegate Callbacks
     public func playerDidUpdateVideoColorMetadata(layer: SilkPlayerLayer) {
         self.detectMetadata(for: layer)
@@ -2456,9 +3067,32 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             }
             self.refreshTracks()
             self.refreshChapters()
+            if self.renderContainer?.isTailFrameFrozen == true {
+                if !layer.hasVideo {
+                    self.liveTailFrameFallbackTask?.cancel()
+                    self.liveTailFrameFallbackTask = nil
+                    self.renderContainer?.unfreezeTailFrame(animated: true)
+                } else {
+                    self.liveTailFrameFallbackTask?.cancel()
+                    self.liveTailFrameFallbackTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        guard !Task.isCancelled, let self else { return }
+                        self.renderContainer?.unfreezeTailFrame(animated: true)
+                    }
+                }
+            }
             // PERF-002: Reclaim demuxer/codec initial allocation slack once playback stabilizes
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) {
                 PlayerCore.trimMemoryFootprint()
+            }
+            if !self.isLiveStream && !self.isAudioOnly && self.isSeekable, let activePath = self.currentFilePath {
+                self.thumbnailPrewarmTask?.cancel()
+                self.thumbnailPrewarmTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    guard !Task.isCancelled, let self else { return }
+                    guard self.isLoaded, !self.isLiveStream, !self.isAudioOnly, self.currentFilePath == activePath else { return }
+                    SilkThumbnailEngine.shared.prewarmIfNeeded(for: activePath)
+                }
             }
         case .buffering:
             self.playbackState = .loading
@@ -2481,16 +3115,43 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 self.onPlaybackEndedNaturally?()
             }
         case .error:
+            if handleLiveMidStreamDisconnectIfEligible(layer: layer) {
+                return
+            }
+            self.liveTailFrameFallbackTask?.cancel()
+            self.liveTailFrameFallbackTask = nil
+            self.renderContainer?.unfreezeTailFrame(animated: true)
             self.playbackState = .error
             self.isPlaying = false
+            if self.isLiveStream {
+                self.pauseLiveElapsedClock()
+            }
             self.releasePlaybackActivity()
-            self.statusMessage = "Playback error"
+            if self.isLiveStream {
+                self.statusMessage = L10n.localized("silk.app.ui.live_stream_connection_was_interrupted", defaultValue: "Live stream connection was interrupted.")
+            } else {
+                self.statusMessage = L10n.localized("silk.osd.playback_error", defaultValue: "Playback error")
+            }
         @unknown default:
             break
         }
     }
 
     public func player(layer: SilkPlayerLayer, currentTime: TimeInterval, totalTime: TimeInterval) {
+        if self.isLiveStream {
+            self.refreshLiveElapsedClock()
+            if !self.isScrubbing {
+                let now = CFAbsoluteTimeGetCurrent()
+                if (now - self.lastClockPublishTime) >= 0.20 {
+                    self.lastClockPublishTime = now
+                    self.currentTime = currentTime
+                }
+            }
+            if !self.isAudioOnly {
+                _ = self.subtitleModel.subtitle(currentTime: currentTime)
+            }
+            return
+        }
         if !self.isScrubbing {
             if let pending = self.pendingSeekTarget {
                 if abs(currentTime - pending) <= self.pendingSeekTolerance {
@@ -2504,7 +3165,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 let cadence: CFTimeInterval = self.isAudioOnly ? 0.20 : 0.08
                 let delta = abs(currentTime - self.clock.currentTime)
                 let crossedRewind = (currentTime > 3.0) != self.canRewindToStart
-                if delta >= 0.45 || crossedRewind || (now - self.lastClockPublishTime) >= cadence {
+                if !self.isPlaying || delta >= 0.45 || crossedRewind || (now - self.lastClockPublishTime) >= cadence {
                     self.lastClockPublishTime = now
                     self.currentTime = currentTime
                 }
@@ -2537,8 +3198,48 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.onProgressUpdate?(self.currentFilePath ?? "", currentTime, totalTime)
     }
 
+    private func handleLiveMidStreamDisconnectIfEligible(layer: SilkPlayerLayer) -> Bool {
+        guard isLiveStream,
+              !isLiveFailoverOpenInProgress,
+              playerLayer === layer,
+              autoFailoverHandledLayer !== layer,
+              let ch = currentLiveChannel,
+              let failedStream = currentLiveStream,
+              ch.streams.count > 1,
+              let handler = onSwitchLiveChannel else {
+            return false
+        }
+
+        let now = CFAbsoluteTimeGetCurrent()
+        var recent = (liveAutoFailoverTimestamps[ch.id] ?? []).filter { now - $0 < 60.0 }
+        guard recent.count < 2 else {
+            liveAutoFailoverTimestamps[ch.id] = recent
+            return false
+        }
+        recent.append(now)
+        liveAutoFailoverTimestamps[ch.id] = recent
+        autoFailoverHandledLayer = layer
+
+        onLiveStreamMidPlaybackFailed?(ch, failedStream)
+        deprioritizedLiveStreamId = failedStream.id
+        renderContainer?.freezeTailFrame(
+            channelName: ch.name,
+            canonicalKey: ch.canonicalKey,
+            lineName: failedStream.label,
+            logoUrl: ch.tvgLogoUrl,
+            customLogoPath: ch.customLogoPath
+        )
+        cancelPendingLiveSwitch()
+        let token = liveSwitchGenerationToken
+        handler(ch, nil, token)
+        return true
+    }
+
     public func player(layer: SilkPlayerLayer, finish error: Error?) {
         if let error = error {
+            if handleLiveMidStreamDisconnectIfEligible(layer: layer) {
+                return
+            }
             self.playbackState = .error
             self.statusMessage = error.localizedDescription
             let nsErr = error as NSError
@@ -2562,16 +3263,16 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         // Native buffer monitoring
     }
 
-    public func player(layer: SilkPlayerLayer, didReceiveSubtitleCue cue: SubtitleCue) {
-        self.subtitleModel.appendLiveCue(cue)
+    public func player(layer: SilkPlayerLayer, didReceiveSubtitleCue cue: SubtitleCue, streamIndex: Int32) {
+        self.subtitleModel.appendLiveCue(cue, streamIndex: streamIndex)
     }
 
-    public func player(layer: SilkPlayerLayer, didClearSubtitlesAt time: TimeInterval) {
-        self.subtitleModel.clearLiveBitmapCues(at: time)
+    public func player(layer: SilkPlayerLayer, didClearSubtitlesAt time: TimeInterval, streamIndex: Int32) {
+        self.subtitleModel.clearLiveBitmapCues(at: time, streamIndex: streamIndex)
     }
 
-    public func player(layer: SilkPlayerLayer, didReceiveASSPacket packet: SilkASSPacket) {
-        self.subtitleModel.appendLiveASSPacket(packet)
+    public func player(layer: SilkPlayerLayer, didReceiveASSPacket packet: SilkASSPacket, streamIndex: Int32) {
+        self.subtitleModel.appendLiveASSPacket(packet, streamIndex: streamIndex)
     }
 
     public func player(layer: SilkPlayerLayer, didUpdateQualityEnhanceTrialStatus status: SilkQualityEnhanceTrialStatus) {
@@ -2663,6 +3364,13 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     private func detectMetadata(for layer: SilkPlayerLayer? = nil) {
         guard let player = layer?.player ?? playerLayer?.player else { return }
 
+        self.isLiveStream = layer?.isLiveStream ?? player.isLiveStream
+        self.isSeekable = layer?.isSeekable ?? player.isSeekable
+        if self.isLiveStream {
+            self.duration = 0.0
+            self.cachedDuration = 0.0
+            self.pendingSeekTarget = nil
+        }
         self.isAudioOnly = layer?.isAudioOnly ?? player.isAudioOnly
         if self.isAudioOnly {
             let picData = layer?.attachedPictureData ?? player.attachedPictureData

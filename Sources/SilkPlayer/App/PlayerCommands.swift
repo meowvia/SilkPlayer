@@ -25,7 +25,7 @@ public struct PlayerCommands: Commands {
         let _ = windowManager.commandSyncToken
         // MARK: - Native Preferences Command
         CommandGroup(replacing: .appSettings) {
-            Button(L10n.settings + "...") {
+            Button(L10n.localized("silk.menu.item.settings_dots", defaultValue: "Settings...")) {
                 windowManager.openSettings()
             }
             .keyboardShortcut(",", modifiers: .command)
@@ -34,26 +34,35 @@ public struct PlayerCommands: Commands {
         // MARK: - File Menu Enhancements
         CommandGroup(replacing: .newItem) {
             if !settings.singleWindowMode {
-                Button(L10n.tr("New Window", "新建窗口")) {
+                Button(L10n.localized("silk.app.ui.new_window", defaultValue: "New Window")) {
                     windowManager.openNewWindow()
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }
 
-            Button(L10n.openFile + "...") {
+            Button(L10n.localized("silk.menu.item.open_file_dots", defaultValue: "Open File...")) {
                 windowManager.openFilePicker()
             }
             .keyboardShortcut("o", modifiers: .command)
 
+            Button(
+                SilkProLicenseEngine.shared.isProActive
+                    ? L10n.localized("silk.app.ui.open_network_stream_2", defaultValue: "Open Network Stream...")
+                    : L10n.localized("silk.cmd.open_network_stream_pro", defaultValue: "Open Network Stream... (Pro)")
+            ) {
+                windowManager.openNetworkStream()
+            }
+            .keyboardShortcut("u", modifiers: .command)
+
             Divider()
 
             if isLoaded {
-                Button(L10n.tr("Close Media", "关闭当前媒体")) {
+                Button(L10n.localized("silk.app.ui.close_media", defaultValue: "Close Media")) {
                     windowManager.closePlaybackOrReturnToEmpty()
                 }
                 .keyboardShortcut("w", modifiers: .command)
             } else {
-                Button(L10n.tr("Close Window", "关闭窗口")) {
+                Button(L10n.localized("silk.app.ui.close_window", defaultValue: "Close Window")) {
                     windowManager.closeActiveWindow()
                 }
                 .keyboardShortcut("w", modifiers: .command)
@@ -69,29 +78,31 @@ public struct PlayerCommands: Commands {
 
             Divider()
 
-            Button(L10n.tr("Step Forward", "快进")) {
+            let isLive = activePlayer?.isLiveStream == true
+
+            Button(L10n.localized("silk.app.ui.step_forward", defaultValue: "Step Forward")) {
                 activePlayer?.step(seconds: settings.shortSeekStep)
             }
             .keyboardShortcut(.rightArrow, modifiers: [])
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || isLive)
 
-            Button(L10n.tr("Step Backward", "快退")) {
+            Button(L10n.localized("silk.app.ui.step_backward", defaultValue: "Step Backward")) {
                 activePlayer?.step(seconds: -settings.shortSeekStep)
             }
             .keyboardShortcut(.leftArrow, modifiers: [])
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || isLive)
 
-            Button(L10n.tr("Long Step Forward", "大步快进")) {
+            Button(L10n.localized("silk.app.ui.long_step_forward", defaultValue: "Long Step Forward")) {
                 activePlayer?.step(seconds: settings.longSeekStep)
             }
             .keyboardShortcut(.rightArrow, modifiers: [.option])
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || isLive)
 
-            Button(L10n.tr("Long Step Backward", "大步快退")) {
+            Button(L10n.localized("silk.app.ui.long_step_backward", defaultValue: "Long Step Backward")) {
                 activePlayer?.step(seconds: -settings.longSeekStep)
             }
             .keyboardShortcut(.leftArrow, modifiers: [.option])
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || isLive)
 
             Divider()
 
@@ -100,53 +111,78 @@ public struct PlayerCommands: Commands {
                 activePlayer?.stepFrame(forward: true)
             }
             .keyboardShortcut("]", modifiers: [])
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || isLive)
 
             Button(L10n.frameStepBackward) {
                 activePlayer?.stepFrame(forward: false)
             }
             .keyboardShortcut("[", modifiers: [])
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || isLive)
 
             Divider()
 
-            Button(L10n.nextTrack) {
-                activePlayer?.onNextTrackRequested?()
+            let hasLiveContext = activePlayer?.hasLiveChannelContext == true
+            Button(isLive ? L10n.localized("silk.app.ui.next_channel", defaultValue: "Next Channel") : L10n.nextTrack) {
+                if hasLiveContext {
+                    activePlayer?.switchLiveChannel(delta: 1)
+                } else {
+                    activePlayer?.onNextTrackRequested?()
+                }
             }
             .keyboardShortcut(.rightArrow, modifiers: [.command])
-            .disabled(!isLoaded)
+            .disabled(!(isLoaded || hasLiveContext))
 
-            Button(L10n.previousTrack) {
-                activePlayer?.onPreviousTrackRequested?()
+            Button(isLive ? L10n.localized("silk.app.ui.previous_channel", defaultValue: "Previous Channel") : L10n.previousTrack) {
+                if hasLiveContext {
+                    activePlayer?.switchLiveChannel(delta: -1)
+                } else {
+                    activePlayer?.onPreviousTrackRequested?()
+                }
             }
             .keyboardShortcut(.leftArrow, modifiers: [.command])
-            .disabled(!isLoaded)
+            .disabled(!(isLoaded || hasLiveContext))
+
+            if isLive {
+                Button(L10n.localized("silk.app.ui.next_channel_shift_down", defaultValue: "Next Channel (Shift+Down)")) {
+                    activePlayer?.switchLiveChannel(delta: 1)
+                }
+                .keyboardShortcut(.downArrow, modifiers: [.shift])
+                .disabled(!hasLiveContext)
+
+                Button(L10n.localized("silk.app.ui.previous_channel_shift_up", defaultValue: "Previous Channel (Shift+Up)")) {
+                    activePlayer?.switchLiveChannel(delta: -1)
+                }
+                .keyboardShortcut(.upArrow, modifiers: [.shift])
+                .disabled(!hasLiveContext)
+
+                Button(L10n.localized("silk.app.ui.reconnect_live_stream", defaultValue: "Reconnect Live Stream")) {
+                    activePlayer?.reconnectCurrentStream()
+                }
+                .keyboardShortcut("r", modifiers: [])
+            }
 
             Divider()
 
             // Playback Speed Hierarchy
             Menu(L10n.playbackSpeed) {
                 let currentSpeed = activePlayer?.speed ?? 1.0
-                Button("0.25x" + (abs(currentSpeed - 0.25) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(0.25)
-                }
-                Button("0.5x" + (abs(currentSpeed - 0.5) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(0.5)
-                }
-                Button("0.75x" + (abs(currentSpeed - 0.75) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(0.75)
-                }
-                Button(L10n.speedNormal + (abs(currentSpeed - 1.0) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(1.0)
-                }
-                Button("1.25x" + (abs(currentSpeed - 1.25) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(1.25)
-                }
-                Button("1.5x" + (abs(currentSpeed - 1.5) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(1.5)
-                }
-                Button("2.0x" + (abs(currentSpeed - 2.0) < 0.05 ? " ✓" : "")) {
-                    activePlayer?.setSpeed(2.0)
+                let speedOptions: [(rate: Double, title: String)] = [
+                    (0.25, "0.25x"),
+                    (0.5, "0.5x"),
+                    (0.75, "0.75x"),
+                    (1.0, L10n.speedNormal),
+                    (1.25, "1.25x"),
+                    (1.5, "1.5x"),
+                    (2.0, "2.0x")
+                ]
+                ForEach(speedOptions, id: \.rate) { option in
+                    Toggle(
+                        option.title,
+                        isOn: Binding(
+                            get: { abs(currentSpeed - option.rate) < 0.05 },
+                            set: { if $0 { activePlayer?.setSpeed(option.rate) } }
+                        )
+                    )
                 }
 
                 Divider()
@@ -165,22 +201,26 @@ public struct PlayerCommands: Commands {
                     activePlayer?.setSpeed(1.0)
                 }
             }
-            .disabled(!isLoaded)
+            .disabled(!isLoaded || activePlayer?.isLiveStream == true)
 
             Divider()
 
-            Menu(L10n.tr("Playback Mode", "播放模式")) {
+            Menu(L10n.localized("silk.app.ui.playback_mode", defaultValue: "Playback Mode")) {
                 let activePlaylist = windowManager.activeSession()?.playlist ?? PlaylistManager.shared
                 ForEach(PlaybackMode.allCases, id: \.rawValue) { mode in
-                    Button(mode.title + (activePlaylist.playbackMode == mode ? " ✓" : "")) {
-                        activePlaylist.setPlaybackMode(mode)
-                    }
+                    Toggle(
+                        mode.title,
+                        isOn: Binding(
+                            get: { activePlaylist.playbackMode == mode },
+                            set: { if $0 { activePlaylist.setPlaybackMode(mode) } }
+                        )
+                    )
                 }
             }
 
             Divider()
 
-            Button(L10n.tr("Stop Playback", "停止播放")) {
+            Button(L10n.localized("silk.app.ui.stop_playback", defaultValue: "Stop Playback")) {
                 windowManager.closePlaybackOrReturnToEmpty()
             }
             .keyboardShortcut(.escape, modifiers: [])
@@ -189,12 +229,12 @@ public struct PlayerCommands: Commands {
 
         // MARK: - Audio Menu
         CommandMenu(L10n.menuAudio) {
-            Button(L10n.tr("Volume Up (+10%)", "增加音量 (+10%)")) {
+            Button(L10n.localized("silk.app.ui.volume_up_10", defaultValue: "Volume Up (+10%)")) {
                 activePlayer?.adjustVolume(by: 10.0)
             }
             .keyboardShortcut(.upArrow, modifiers: [])
 
-            Button(L10n.tr("Volume Down (-10%)", "减小音量 (-10%)")) {
+            Button(L10n.localized("silk.app.ui.volume_down_10", defaultValue: "Volume Down (-10%)")) {
                 activePlayer?.adjustVolume(by: -10.0)
             }
             .keyboardShortcut(.downArrow, modifiers: [])
@@ -215,9 +255,13 @@ public struct PlayerCommands: Commands {
             if let player = activePlayer, !player.audioTracks.isEmpty {
                 Divider()
                 ForEach(player.audioTracks) { track in
-                    Button(track.displayName + (track.isSelected ? " ✓" : "")) {
-                        player.setAudioTrack(id: track.id, notifyOSD: true)
-                    }
+                    Toggle(
+                        track.displayName,
+                        isOn: Binding(
+                            get: { track.isSelected },
+                            set: { if $0 { player.setAudioTrack(id: track.id, notifyOSD: true) } }
+                        )
+                    )
                 }
             }
         }
@@ -283,7 +327,7 @@ public struct PlayerCommands: Commands {
 
             Divider()
 
-            Button("＋ " + L10n.loadExternalSubtitle) {
+            Button(L10n.localized("silk.cmd.add_external_subtitle", defaultValue: "+ Load External Subtitle...")) {
                 activePlayer?.openSubtitleDialog()
             }
             .disabled(!isLoaded)
@@ -291,9 +335,13 @@ public struct PlayerCommands: Commands {
             if let player = activePlayer, !player.subtitleTracks.isEmpty {
                 Divider()
                 ForEach(player.subtitleTracks) { track in
-                    Button(track.displayName + (track.isSelected ? " ✓" : "")) {
-                        player.setSubtitleTrack(id: track.id, notifyOSD: true)
-                    }
+                    Toggle(
+                        track.displayName,
+                        isOn: Binding(
+                            get: { track.isSelected },
+                            set: { if $0 { player.setSubtitleTrack(id: track.id, notifyOSD: true) } }
+                        )
+                    )
                 }
             }
         }
@@ -306,87 +354,96 @@ public struct PlayerCommands: Commands {
             .keyboardShortcut("f", modifiers: [.command])
             .disabled(activePlayer?.isAudioOnly == true)
 
-            Button(L10n.tr("Single Frame", "单帧截图")) {
+            Button(L10n.localized("silk.app.ui.single_frame", defaultValue: "Single Frame")) {
                 activePlayer?.takeScreenshot()
             }
             .keyboardShortcut("s", modifiers: [.command])
             .disabled(!isLoaded || activePlayer?.isAudioOnly == true)
 
-            Button(L10n.tr(
-                AppSettings.shared.hasPosterAccess(isProActive: SilkProLicenseEngine.shared.isProActive) ? "Poster Grid" : "Poster Grid (PRO)",
-                AppSettings.shared.hasPosterAccess(isProActive: SilkProLicenseEngine.shared.isProActive) ? "海报截图" : "海报截图 (PRO)"
-            )) {
+            Button(
+                AppSettings.shared.hasPosterAccess(isProActive: SilkProLicenseEngine.shared.isProActive)
+                    ? L10n.localized("silk.app.ui.poster_grid", defaultValue: "Poster Grid")
+                    : L10n.localized("silk.app.fmt.poster_grid_pro_plain", defaultValue: "Poster Grid (PRO)")
+            ) {
                 activePlayer?.takePosterScreenshot()
             }
             .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(!isLoaded || activePlayer?.isAudioOnly == true)
+            .disabled(!isLoaded || activePlayer?.isAudioOnly == true || activePlayer?.isLiveStream == true)
 
             Divider()
 
-            // Aspect Ratio Submenu with Selection Checkmarks
+            // Aspect Ratio Submenu with native Toggle checkmarks
             Menu(L10n.aspectRatio) {
                 let currentRatio = activePlayer?.videoAspectRatio ?? "auto"
-                Button(L10n.aspectRatioDefault + (currentRatio == "auto" ? " ✓" : "")) {
-                    activePlayer?.setAspectRatio("auto")
-                }
-                Button(L10n.aspectRatio16_9 + (currentRatio == "16:9" ? " ✓" : "")) {
-                    activePlayer?.setAspectRatio("16:9")
-                }
-                Button(L10n.aspectRatio4_3 + (currentRatio == "4:3" ? " ✓" : "")) {
-                    activePlayer?.setAspectRatio("4:3")
-                }
-                Button(L10n.aspectRatio235_1 + (currentRatio == "2.35:1" ? " ✓" : "")) {
-                    activePlayer?.setAspectRatio("2.35:1")
+                let ratioOptions: [(value: String, title: String)] = [
+                    ("auto", L10n.aspectRatioDefault),
+                    ("16:9", L10n.aspectRatio16_9),
+                    ("4:3", L10n.aspectRatio4_3),
+                    ("2.35:1", L10n.aspectRatio235_1)
+                ]
+                ForEach(ratioOptions, id: \.value) { option in
+                    Toggle(
+                        option.title,
+                        isOn: Binding(
+                            get: { currentRatio == option.value },
+                            set: { if $0 { activePlayer?.setAspectRatio(option.value) } }
+                        )
+                    )
                 }
             }
             .disabled(!isLoaded || activePlayer?.isAudioOnly == true)
 
             Divider()
 
-            Menu(L10n.tr("Rotation & Flip", "画面旋转与翻转")) {
+            Menu(L10n.localized("silk.app.ui.rotation_flip", defaultValue: "Rotation & Flip")) {
                 let rot = activePlayer?.transform.effectiveRotation ?? 0
                 let flipH = activePlayer?.transform.flipH ?? false
                 let flipV = activePlayer?.transform.flipV ?? false
 
-                Button(L10n.tr("Rotate 90° Clockwise", "顺时针旋转 90°")) {
+                Button(L10n.localized("silk.app.ui.rotate_90_clockwise", defaultValue: "Rotate 90° Clockwise")) {
                     activePlayer?.rotateVideo(clockwise: true)
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
-                Button(L10n.tr("Rotate 90° Counterclockwise", "逆时针旋转 90°")) {
+                Button(L10n.localized("silk.app.ui.rotate_90_counterclockwise", defaultValue: "Rotate 90° Counterclockwise")) {
                     activePlayer?.rotateVideo(clockwise: false)
                 }
                 .keyboardShortcut("r", modifiers: [.shift, .command])
 
-                Button(L10n.tr("Reset Orientation", "复位")) {
+                Button(L10n.localized("silk.app.ui.reset_orientation", defaultValue: "Reset Orientation")) {
                     activePlayer?.resetVideoRotation()
                 }
                 .keyboardShortcut("r", modifiers: [.option, .command])
 
                 Divider()
 
-                Button(L10n.tr("Flip Horizontal", "水平翻转") + (flipH ? " ✓" : "")) {
-                    activePlayer?.toggleFlipHorizontal()
-                }
+                Toggle(
+                    L10n.localized("silk.app.ui.flip_horizontal", defaultValue: "Flip Horizontal"),
+                    isOn: Binding(
+                        get: { flipH },
+                        set: { _ in activePlayer?.toggleFlipHorizontal() }
+                    )
+                )
                 .keyboardShortcut("m", modifiers: [.shift, .command])
 
-                Button(L10n.tr("Flip Vertical", "垂直翻转") + (flipV ? " ✓" : "")) {
-                    activePlayer?.toggleFlipVertical()
-                }
+                Toggle(
+                    L10n.localized("silk.app.ui.flip_vertical", defaultValue: "Flip Vertical"),
+                    isOn: Binding(
+                        get: { flipV },
+                        set: { _ in activePlayer?.toggleFlipVertical() }
+                    )
+                )
 
                 Divider()
 
-                Button("0°" + (rot == 0 ? " ✓" : "")) {
-                    activePlayer?.setExactRotation(0)
-                }
-                Button("90°" + (rot == 90 ? " ✓" : "")) {
-                    activePlayer?.setExactRotation(90)
-                }
-                Button("180°" + (rot == 180 ? " ✓" : "")) {
-                    activePlayer?.setExactRotation(180)
-                }
-                Button("270°" + (rot == 270 ? " ✓" : "")) {
-                    activePlayer?.setExactRotation(270)
+                ForEach([0, 90, 180, 270], id: \.self) { angle in
+                    Toggle(
+                        "\(angle)°",
+                        isOn: Binding(
+                            get: { rot == angle },
+                            set: { if $0 { activePlayer?.setExactRotation(angle) } }
+                        )
+                    )
                 }
             }
             .disabled(!isLoaded || activePlayer?.isAudioOnly == true)
@@ -394,22 +451,30 @@ public struct PlayerCommands: Commands {
 
         // MARK: - Window Menu (injected into native system Window menu to avoid duplicate "Window" menus)
         CommandGroup(before: .windowList) {
-            Button(L10n.mediaInspectorTitle + (activePlayer?.isInspectorVisible == true ? " ✓" : "")) {
-                activePlayer?.toggleInspectorToStreams()
-            }
+            Toggle(
+                L10n.mediaInspectorTitle,
+                isOn: Binding(
+                    get: { activePlayer?.isInspectorVisible == true },
+                    set: { _ in activePlayer?.toggleInspectorToStreams() }
+                )
+            )
             .keyboardShortcut("i", modifiers: .command)
             .disabled(!isLoaded)
 
-            Button(L10n.playlist + (activePlayer?.isPlaylistDrawerVisible == true ? " ✓" : "")) {
-                activePlayer?.togglePlaylistDrawer()
-            }
+            Toggle(
+                L10n.playlist,
+                isOn: Binding(
+                    get: { activePlayer?.isPlaylistDrawerVisible == true },
+                    set: { _ in activePlayer?.togglePlaylistDrawer() }
+                )
+            )
             .keyboardShortcut("p", modifiers: .command)
             .disabled(activePlayer == nil)
 
             Button(
                 settings.isMusicQueueCollapsed
-                    ? L10n.tr("Expand Music Queue", "展开音乐列表")
-                    : L10n.tr("Collapse Music Queue", "收起音乐列表")
+                    ? L10n.localized("silk.app.ui.expand_music_queue", defaultValue: "Expand Music Queue")
+                    : L10n.localized("silk.app.ui.collapse_music_queue", defaultValue: "Collapse Music Queue")
             ) {
                 activePlayer?.toggleMusicQueueCollapsed()
             }
@@ -418,16 +483,20 @@ public struct PlayerCommands: Commands {
 
             Divider()
 
-            Button(L10n.floatOnTop + (windowManager.isAlwaysOnTop ? " ✓" : "")) {
-                windowManager.toggleAlwaysOnTop()
-            }
+            Toggle(
+                L10n.floatOnTop,
+                isOn: Binding(
+                    get: { windowManager.isAlwaysOnTop },
+                    set: { _ in windowManager.toggleAlwaysOnTop() }
+                )
+            )
 
             Divider()
         }
 
         // MARK: - Help Menu
         CommandGroup(replacing: .help) {
-            Button(L10n.keyboardShortcuts + "...") {
+            Button(L10n.localized("silk.menu.item.shortcuts_dots", defaultValue: "Keyboard Shortcuts Cheatsheet...")) {
                 windowManager.openShortcutsCheatsheet()
             }
             .keyboardShortcut("/", modifiers: .command)

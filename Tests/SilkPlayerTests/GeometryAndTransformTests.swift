@@ -432,7 +432,7 @@ final class GeometryAndTransformTests: XCTestCase {
         }
 
         // Proposal 050: Playback Mode submenu & Settings as last context menu item
-        let playbackModeItem = fullscreenMenu.items.first { $0.title == L10n.tr("Playback Mode", "播放模式") }
+        let playbackModeItem = fullscreenMenu.items.first { $0.title == L10n.localized("silk.app.ui.playback_mode", defaultValue: "Playback Mode") }
         XCTAssertNotNil(playbackModeItem?.submenu)
         XCTAssertEqual(playbackModeItem?.submenu?.items.count, PlaybackMode.allCases.count)
         XCTAssertEqual(fullscreenMenu.items.last?.title, L10n.settings + "...")

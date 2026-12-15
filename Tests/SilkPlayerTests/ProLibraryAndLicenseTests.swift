@@ -265,8 +265,8 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         PlayerWindowManager.shared.openSettings(initialTab: 2)
         XCTAssertEqual(settings.requestedSettingsTab, 2)
         if let win = PlayerWindowManager.shared.settingsWindow {
-            XCTAssertEqual(win.minSize.width, 520, accuracy: 0.5)
-            XCTAssertEqual(win.maxSize.width, 520, accuracy: 0.5)
+            XCTAssertEqual(win.minSize.width, 580, accuracy: 0.5)
+            XCTAssertEqual(win.maxSize.width, 580, accuracy: 0.5)
             let initialTopEdge = win.frame.maxY
             PlayerWindowManager.shared.updateSettingsWindowHeight(420, animated: false)
             XCTAssertEqual(win.frame.maxY, initialTopEdge, accuracy: 0.5)

@@ -1,13 +1,12 @@
 import AppKit
 
 /// Synchronizes AppKit-managed top-level host menus and standard system items
-/// with SilkPlayer's in-app language (`L10n.isChinese`), preventing mixed-language
-/// menus when macOS system language differs from `appLanguage` or after live switches.
+/// with SilkPlayer's active in-app language across all 6 supported locales.
 @MainActor
 public enum SilkMainMenuLocalizer {
     private static var didInstallTrackingObserver = false
 
-    private enum TopLevelMenuKind {
+    private enum TopLevelMenuKind: CaseIterable {
         case app
         case file
         case edit
@@ -18,132 +17,202 @@ public enum SilkMainMenuLocalizer {
         case video
         case window
         case help
+
+        var localizationKey: String? {
+            switch self {
+            case .app: return nil
+            case .file: return "silk.menu.top.file"
+            case .edit: return "silk.menu.top.edit"
+            case .view: return "silk.menu.top.view"
+            case .playback: return "silk.menu.top.playback"
+            case .audio: return "silk.menu.top.audio"
+            case .subtitle: return "silk.menu.top.subtitle"
+            case .video: return "silk.menu.top.video"
+            case .window: return "silk.menu.top.window"
+            case .help: return "silk.menu.top.help"
+            }
+        }
+
+        var defaultTitle: String {
+            switch self {
+            case .app: return ""
+            case .file: return "File"
+            case .edit: return "Edit"
+            case .view: return "View"
+            case .playback: return "Playback"
+            case .audio: return "Audio"
+            case .subtitle: return "Subtitle"
+            case .video: return "Video"
+            case .window: return "Window"
+            case .help: return "Help"
+            }
+        }
     }
 
-    private struct BilingualPair {
-        let en: String
-        let zh: String
+    private struct ItemSpec {
+        let key: String
+        let defaultTitle: String
     }
 
-    private static let exactPairs: [BilingualPair] = [
-        BilingualPair(en: "About SilkPlayer", zh: "关于 SilkPlayer"),
-        BilingualPair(en: "Settings...", zh: "设置..."),
-        BilingualPair(en: "Settings…", zh: "设置…"),
-        BilingualPair(en: "Preferences...", zh: "偏好设置..."),
-        BilingualPair(en: "Preferences…", zh: "偏好设置…"),
-        BilingualPair(en: "Services", zh: "服务"),
-        BilingualPair(en: "Hide SilkPlayer", zh: "隐藏 SilkPlayer"),
-        BilingualPair(en: "Hide Others", zh: "隐藏其他"),
-        BilingualPair(en: "Show All", zh: "全部显示"),
-        BilingualPair(en: "Quit SilkPlayer", zh: "退出 SilkPlayer"),
-        BilingualPair(en: "New Window", zh: "新建窗口"),
-        BilingualPair(en: "Open File...", zh: "打开文件..."),
-        BilingualPair(en: "Open File…", zh: "打开文件…"),
-        BilingualPair(en: "Open Recent", zh: "打开最近使用的文稿"),
-        BilingualPair(en: "Clear Menu", zh: "清除菜单"),
-        BilingualPair(en: "Close", zh: "关闭"),
-        BilingualPair(en: "Close All", zh: "全部关闭"),
-        BilingualPair(en: "Close Media", zh: "关闭当前媒体"),
-        BilingualPair(en: "Close Window", zh: "关闭窗口"),
-        BilingualPair(en: "Undo", zh: "撤销"),
-        BilingualPair(en: "Redo", zh: "重做"),
-        BilingualPair(en: "Cut", zh: "剪切"),
-        BilingualPair(en: "Copy", zh: "拷贝"),
-        BilingualPair(en: "Paste", zh: "粘贴"),
-        BilingualPair(en: "Paste and Match Style", zh: "粘贴并匹配样式"),
-        BilingualPair(en: "Delete", zh: "删除"),
-        BilingualPair(en: "Select All", zh: "全选"),
-        BilingualPair(en: "AutoFill", zh: "自动填充"),
-        BilingualPair(en: "Writing Tools", zh: "写作工具"),
-        BilingualPair(en: "Find", zh: "查找"),
-        BilingualPair(en: "Find...", zh: "查找..."),
-        BilingualPair(en: "Find…", zh: "查找…"),
-        BilingualPair(en: "Find and Replace...", zh: "查找和替换..."),
-        BilingualPair(en: "Find and Replace…", zh: "查找和替换…"),
-        BilingualPair(en: "Find Next", zh: "查找下一个"),
-        BilingualPair(en: "Find Previous", zh: "查找上一个"),
-        BilingualPair(en: "Use Selection for Find", zh: "查找所选内容"),
-        BilingualPair(en: "Jump to Selection", zh: "跳到所选内容"),
-        BilingualPair(en: "Spelling and Grammar", zh: "拼写和语法"),
-        BilingualPair(en: "Show Spelling and Grammar", zh: "显示拼写和语法"),
-        BilingualPair(en: "Check Document Now", zh: "立即检查文稿"),
-        BilingualPair(en: "Check Spelling While Typing", zh: "键入时检查拼写"),
-        BilingualPair(en: "Check Grammar With Spelling", zh: "检查拼写和语法"),
-        BilingualPair(en: "Correct Spelling Automatically", zh: "自动纠正拼写"),
-        BilingualPair(en: "Substitutions", zh: "替换"),
-        BilingualPair(en: "Show Substitutions", zh: "显示替换"),
-        BilingualPair(en: "Smart Copy/Paste", zh: "智能拷贝/粘贴"),
-        BilingualPair(en: "Smart Quotes", zh: "智能引号"),
-        BilingualPair(en: "Smart Dashes", zh: "智能破折号"),
-        BilingualPair(en: "Smart Links", zh: "智能链接"),
-        BilingualPair(en: "Data Detectors", zh: "数据检测器"),
-        BilingualPair(en: "Text Replacement", zh: "文本替换"),
-        BilingualPair(en: "Transformations", zh: "转换"),
-        BilingualPair(en: "Make Upper Case", zh: "变为大写"),
-        BilingualPair(en: "Make Lower Case", zh: "变为小写"),
-        BilingualPair(en: "Capitalize", zh: "首字母大写"),
-        BilingualPair(en: "Speech", zh: "语音"),
-        BilingualPair(en: "Start Speaking", zh: "开始朗读"),
-        BilingualPair(en: "Stop Speaking", zh: "停止朗读"),
-        BilingualPair(en: "Start Dictation...", zh: "开始听写..."),
-        BilingualPair(en: "Start Dictation…", zh: "开始听写…"),
-        BilingualPair(en: "Emoji & Symbols", zh: "表情与符号"),
-        BilingualPair(en: "Show Toolbar", zh: "显示工具栏"),
-        BilingualPair(en: "Hide Toolbar", zh: "隐藏工具栏"),
-        BilingualPair(en: "Customize Toolbar...", zh: "自定工具栏..."),
-        BilingualPair(en: "Customize Toolbar…", zh: "自定工具栏…"),
-        BilingualPair(en: "Show Sidebar", zh: "显示边栏"),
-        BilingualPair(en: "Hide Sidebar", zh: "隐藏边栏"),
-        BilingualPair(en: "Enter Full Screen", zh: "进入全屏幕"),
-        BilingualPair(en: "Exit Full Screen", zh: "退出全屏幕"),
-        BilingualPair(en: "Show Tab Bar", zh: "显示标签页栏"),
-        BilingualPair(en: "Hide Tab Bar", zh: "隐藏标签页栏"),
-        BilingualPair(en: "Show All Tabs", zh: "显示所有标签页"),
-        BilingualPair(en: "Show Next Tab", zh: "显示下一个标签页"),
-        BilingualPair(en: "Show Previous Tab", zh: "显示上一个标签页"),
-        BilingualPair(en: "Move Tab to New Window", zh: "将标签页移到新窗口"),
-        BilingualPair(en: "Merge All Windows", zh: "合并所有窗口"),
-        BilingualPair(en: "Minimize", zh: "最小化"),
-        BilingualPair(en: "Minimize All", zh: "全部最小化"),
-        BilingualPair(en: "Zoom", zh: "缩放"),
-        BilingualPair(en: "Fill", zh: "填充"),
-        BilingualPair(en: "Center", zh: "居中"),
-        BilingualPair(en: "Move & Resize", zh: "移动与调整大小"),
-        BilingualPair(en: "Full Screen Tile", zh: "全屏幕平铺"),
-        BilingualPair(en: "Left", zh: "左侧"),
-        BilingualPair(en: "Right", zh: "右侧"),
-        BilingualPair(en: "Top", zh: "顶部"),
-        BilingualPair(en: "Bottom", zh: "底部"),
-        BilingualPair(en: "Halves", zh: "二分屏"),
-        BilingualPair(en: "Quarters", zh: "四分屏"),
-        BilingualPair(en: "Arrange", zh: "排列"),
-        BilingualPair(en: "Left & Right", zh: "左右排列"),
-        BilingualPair(en: "Right & Left", zh: "右左排列"),
-        BilingualPair(en: "Top & Bottom", zh: "上下排列"),
-        BilingualPair(en: "Bottom & Top", zh: "下上排列"),
-        BilingualPair(en: "Return to Previous Size", zh: "恢复上一大小"),
-        BilingualPair(en: "Tile Window to Left of Screen", zh: "将窗口拼贴到屏幕左侧"),
-        BilingualPair(en: "Tile Window to Right of Screen", zh: "将窗口拼贴到屏幕右侧"),
-        BilingualPair(en: "Replace Tiled Window", zh: "替换拼贴窗口"),
-        BilingualPair(en: "Remove Window from Set", zh: "从窗口集中移除"),
-        BilingualPair(en: "Bring All to Front", zh: "前置全部窗口"),
-        BilingualPair(en: "Media Properties", zh: "媒体属性"),
-        BilingualPair(en: "Playlist", zh: "播放列表"),
-        BilingualPair(en: "Expand Music Queue", zh: "展开音乐列表"),
-        BilingualPair(en: "Collapse Music Queue", zh: "收起音乐列表"),
-        BilingualPair(en: "Float on Top", zh: "置顶浮动"),
-        BilingualPair(en: "Keyboard Shortcuts Cheatsheet...", zh: "键盘快捷键速查表..."),
-        BilingualPair(en: "Keyboard Shortcuts Cheatsheet…", zh: "键盘快捷键速查表…"),
-        BilingualPair(en: "SilkPlayer Help", zh: "SilkPlayer 帮助")
+    private static let knownItemSpecs: [ItemSpec] = [
+        ItemSpec(key: "silk.menu.item.about", defaultTitle: "About SilkPlayer"),
+        ItemSpec(key: "silk.menu.item.settings_ellipsis", defaultTitle: "Settings…"),
+        ItemSpec(key: "silk.menu.item.settings_dots", defaultTitle: "Settings..."),
+        ItemSpec(key: "silk.menu.item.preferences_ellipsis", defaultTitle: "Preferences…"),
+        ItemSpec(key: "silk.menu.item.preferences_dots", defaultTitle: "Preferences..."),
+        ItemSpec(key: "silk.menu.item.services", defaultTitle: "Services"),
+        ItemSpec(key: "silk.menu.item.hide_app", defaultTitle: "Hide SilkPlayer"),
+        ItemSpec(key: "silk.menu.item.hide_others", defaultTitle: "Hide Others"),
+        ItemSpec(key: "silk.menu.item.show_all", defaultTitle: "Show All"),
+        ItemSpec(key: "silk.menu.item.quit", defaultTitle: "Quit SilkPlayer"),
+        ItemSpec(key: "silk.menu.item.new_window", defaultTitle: "New Window"),
+        ItemSpec(key: "silk.menu.item.open_file_ellipsis", defaultTitle: "Open File…"),
+        ItemSpec(key: "silk.menu.item.open_file_dots", defaultTitle: "Open File..."),
+        ItemSpec(key: "silk.menu.item.open_recent", defaultTitle: "Open Recent"),
+        ItemSpec(key: "silk.menu.item.clear_menu", defaultTitle: "Clear Menu"),
+        ItemSpec(key: "silk.menu.item.close", defaultTitle: "Close"),
+        ItemSpec(key: "silk.menu.item.close_all", defaultTitle: "Close All"),
+        ItemSpec(key: "silk.menu.item.close_media", defaultTitle: "Close Media"),
+        ItemSpec(key: "silk.menu.item.close_window", defaultTitle: "Close Window"),
+        ItemSpec(key: "silk.menu.item.undo", defaultTitle: "Undo"),
+        ItemSpec(key: "silk.menu.item.redo", defaultTitle: "Redo"),
+        ItemSpec(key: "silk.menu.item.cut", defaultTitle: "Cut"),
+        ItemSpec(key: "silk.menu.item.copy", defaultTitle: "Copy"),
+        ItemSpec(key: "silk.menu.item.paste", defaultTitle: "Paste"),
+        ItemSpec(key: "silk.menu.item.paste_match_style", defaultTitle: "Paste and Match Style"),
+        ItemSpec(key: "silk.menu.item.delete", defaultTitle: "Delete"),
+        ItemSpec(key: "silk.menu.item.select_all", defaultTitle: "Select All"),
+        ItemSpec(key: "silk.menu.item.autofill", defaultTitle: "AutoFill"),
+        ItemSpec(key: "silk.menu.item.writing_tools", defaultTitle: "Writing Tools"),
+        ItemSpec(key: "silk.menu.item.find", defaultTitle: "Find"),
+        ItemSpec(key: "silk.menu.item.find_ellipsis", defaultTitle: "Find…"),
+        ItemSpec(key: "silk.menu.item.find_dots", defaultTitle: "Find..."),
+        ItemSpec(key: "silk.menu.item.find_replace_ellipsis", defaultTitle: "Find and Replace…"),
+        ItemSpec(key: "silk.menu.item.find_replace_dots", defaultTitle: "Find and Replace..."),
+        ItemSpec(key: "silk.menu.item.find_next", defaultTitle: "Find Next"),
+        ItemSpec(key: "silk.menu.item.find_prev", defaultTitle: "Find Previous"),
+        ItemSpec(key: "silk.menu.item.use_selection_find", defaultTitle: "Use Selection for Find"),
+        ItemSpec(key: "silk.menu.item.jump_to_selection", defaultTitle: "Jump to Selection"),
+        ItemSpec(key: "silk.menu.item.spelling_grammar", defaultTitle: "Spelling and Grammar"),
+        ItemSpec(key: "silk.menu.item.show_spelling_grammar", defaultTitle: "Show Spelling and Grammar"),
+        ItemSpec(key: "silk.menu.item.check_document_now", defaultTitle: "Check Document Now"),
+        ItemSpec(key: "silk.menu.item.check_spelling_typing", defaultTitle: "Check Spelling While Typing"),
+        ItemSpec(key: "silk.menu.item.check_grammar_spelling", defaultTitle: "Check Grammar With Spelling"),
+        ItemSpec(key: "silk.menu.item.correct_spelling_auto", defaultTitle: "Correct Spelling Automatically"),
+        ItemSpec(key: "silk.menu.item.substitutions", defaultTitle: "Substitutions"),
+        ItemSpec(key: "silk.menu.item.show_substitutions", defaultTitle: "Show Substitutions"),
+        ItemSpec(key: "silk.menu.item.smart_copy_paste", defaultTitle: "Smart Copy/Paste"),
+        ItemSpec(key: "silk.menu.item.smart_quotes", defaultTitle: "Smart Quotes"),
+        ItemSpec(key: "silk.menu.item.smart_dashes", defaultTitle: "Smart Dashes"),
+        ItemSpec(key: "silk.menu.item.smart_links", defaultTitle: "Smart Links"),
+        ItemSpec(key: "silk.menu.item.data_detectors", defaultTitle: "Data Detectors"),
+        ItemSpec(key: "silk.menu.item.text_replacement", defaultTitle: "Text Replacement"),
+        ItemSpec(key: "silk.menu.item.transformations", defaultTitle: "Transformations"),
+        ItemSpec(key: "silk.menu.item.make_upper_case", defaultTitle: "Make Upper Case"),
+        ItemSpec(key: "silk.menu.item.make_lower_case", defaultTitle: "Make Lower Case"),
+        ItemSpec(key: "silk.menu.item.capitalize", defaultTitle: "Capitalize"),
+        ItemSpec(key: "silk.menu.item.speech", defaultTitle: "Speech"),
+        ItemSpec(key: "silk.menu.item.start_speaking", defaultTitle: "Start Speaking"),
+        ItemSpec(key: "silk.menu.item.stop_speaking", defaultTitle: "Stop Speaking"),
+        ItemSpec(key: "silk.menu.item.start_dictation_ellipsis", defaultTitle: "Start Dictation…"),
+        ItemSpec(key: "silk.menu.item.start_dictation_dots", defaultTitle: "Start Dictation..."),
+        ItemSpec(key: "silk.menu.item.emoji_symbols", defaultTitle: "Emoji & Symbols"),
+        ItemSpec(key: "silk.menu.item.show_toolbar", defaultTitle: "Show Toolbar"),
+        ItemSpec(key: "silk.menu.item.hide_toolbar", defaultTitle: "Hide Toolbar"),
+        ItemSpec(key: "silk.menu.item.customize_toolbar_ellipsis", defaultTitle: "Customize Toolbar…"),
+        ItemSpec(key: "silk.menu.item.customize_toolbar_dots", defaultTitle: "Customize Toolbar..."),
+        ItemSpec(key: "silk.menu.item.show_sidebar", defaultTitle: "Show Sidebar"),
+        ItemSpec(key: "silk.menu.item.hide_sidebar", defaultTitle: "Hide Sidebar"),
+        ItemSpec(key: "silk.menu.item.enter_full_screen", defaultTitle: "Enter Full Screen"),
+        ItemSpec(key: "silk.menu.item.exit_full_screen", defaultTitle: "Exit Full Screen"),
+        ItemSpec(key: "silk.menu.item.show_tab_bar", defaultTitle: "Show Tab Bar"),
+        ItemSpec(key: "silk.menu.item.hide_tab_bar", defaultTitle: "Hide Tab Bar"),
+        ItemSpec(key: "silk.menu.item.show_all_tabs", defaultTitle: "Show All Tabs"),
+        ItemSpec(key: "silk.menu.item.show_next_tab", defaultTitle: "Show Next Tab"),
+        ItemSpec(key: "silk.menu.item.show_prev_tab", defaultTitle: "Show Previous Tab"),
+        ItemSpec(key: "silk.menu.item.move_tab_new_window", defaultTitle: "Move Tab to New Window"),
+        ItemSpec(key: "silk.menu.item.merge_all_windows", defaultTitle: "Merge All Windows"),
+        ItemSpec(key: "silk.menu.item.minimize", defaultTitle: "Minimize"),
+        ItemSpec(key: "silk.menu.item.minimize_all", defaultTitle: "Minimize All"),
+        ItemSpec(key: "silk.menu.item.zoom", defaultTitle: "Zoom"),
+        ItemSpec(key: "silk.menu.item.fill", defaultTitle: "Fill"),
+        ItemSpec(key: "silk.menu.item.center", defaultTitle: "Center"),
+        ItemSpec(key: "silk.menu.item.move_resize", defaultTitle: "Move & Resize"),
+        ItemSpec(key: "silk.menu.item.full_screen_tile", defaultTitle: "Full Screen Tile"),
+        ItemSpec(key: "silk.menu.item.left", defaultTitle: "Left"),
+        ItemSpec(key: "silk.menu.item.right", defaultTitle: "Right"),
+        ItemSpec(key: "silk.menu.item.top", defaultTitle: "Top"),
+        ItemSpec(key: "silk.menu.item.bottom", defaultTitle: "Bottom"),
+        ItemSpec(key: "silk.menu.item.halves", defaultTitle: "Halves"),
+        ItemSpec(key: "silk.menu.item.quarters", defaultTitle: "Quarters"),
+        ItemSpec(key: "silk.menu.item.arrange", defaultTitle: "Arrange"),
+        ItemSpec(key: "silk.menu.item.left_right", defaultTitle: "Left & Right"),
+        ItemSpec(key: "silk.menu.item.right_left", defaultTitle: "Right & Left"),
+        ItemSpec(key: "silk.menu.item.top_bottom", defaultTitle: "Top & Bottom"),
+        ItemSpec(key: "silk.menu.item.bottom_top", defaultTitle: "Bottom & Top"),
+        ItemSpec(key: "silk.menu.item.return_previous_size", defaultTitle: "Return to Previous Size"),
+        ItemSpec(key: "silk.menu.item.tile_left", defaultTitle: "Tile Window to Left of Screen"),
+        ItemSpec(key: "silk.menu.item.tile_right", defaultTitle: "Tile Window to Right of Screen"),
+        ItemSpec(key: "silk.menu.item.replace_tiled_window", defaultTitle: "Replace Tiled Window"),
+        ItemSpec(key: "silk.menu.item.remove_from_set", defaultTitle: "Remove Window from Set"),
+        ItemSpec(key: "silk.menu.item.bring_all_front", defaultTitle: "Bring All to Front"),
+        ItemSpec(key: "silk.menu.item.media_properties", defaultTitle: "Media Properties"),
+        ItemSpec(key: "silk.menu.item.playlist", defaultTitle: "Playlist"),
+        ItemSpec(key: "silk.menu.item.expand_music_queue", defaultTitle: "Expand Music Queue"),
+        ItemSpec(key: "silk.menu.item.collapse_music_queue", defaultTitle: "Collapse Music Queue"),
+        ItemSpec(key: "silk.menu.item.float_on_top", defaultTitle: "Float on Top"),
+        ItemSpec(key: "silk.menu.item.shortcuts_dots", defaultTitle: "Keyboard Shortcuts Cheatsheet..."),
+        ItemSpec(key: "silk.menu.item.shortcuts_ellipsis", defaultTitle: "Keyboard Shortcuts Cheatsheet…"),
+        ItemSpec(key: "silk.menu.item.silkplayer_help", defaultTitle: "SilkPlayer Help")
     ]
 
-    private static let exactTitleLookup: [String: BilingualPair] = {
-        var map: [String: BilingualPair] = [:]
-        for pair in exactPairs {
-            map[pair.en] = pair
-            map[pair.zh] = pair
+    private static let topLevelTitleLookup: [String: TopLevelMenuKind] = {
+        var map: [String: TopLevelMenuKind] = [
+            "视图": .view
+        ]
+        for kind in TopLevelMenuKind.allCases {
+            guard let key = kind.localizationKey else { continue }
+            map[kind.defaultTitle] = kind
+            for lang in AppLanguage.allCases {
+                let localized = L10n.localized(key, defaultValue: kind.defaultTitle, language: lang)
+                map[localized] = kind
+            }
         }
         return map
+    }()
+
+    private static let exactTitleToSpecLookup: [String: ItemSpec] = {
+        var map: [String: ItemSpec] = [:]
+        for spec in knownItemSpecs {
+            map[spec.defaultTitle] = spec
+            for lang in AppLanguage.allCases {
+                let localized = L10n.localized(spec.key, defaultValue: spec.defaultTitle, language: lang)
+                if map[localized] == nil {
+                    map[localized] = spec
+                }
+            }
+        }
+        return map
+    }()
+
+    private static let movePrefixKeys: [(key: String, defaultFormat: String)] = [
+        ("silk.menu.prefix.move_window_to", "Move Window to %@"),
+        ("silk.menu.prefix.move_to", "Move to %@")
+    ]
+
+    private static let movePrefixAffixes: [(key: String, defaultFormat: String, head: String, tail: String)] = {
+        var rules: [(key: String, defaultFormat: String, head: String, tail: String)] = []
+        for entry in movePrefixKeys {
+            for lang in AppLanguage.allCases {
+                let fmt = L10n.localized(entry.key, defaultValue: entry.defaultFormat, language: lang)
+                let parts = fmt.components(separatedBy: "%@")
+                if parts.count == 2 {
+                    rules.append((entry.key, entry.defaultFormat, parts[0], parts[1]))
+                }
+            }
+        }
+        // Check longer prefixes first so "Move Window to " wins over "Move to ".
+        return rules.sorted { ($0.head.count + $0.tail.count) > ($1.head.count + $1.tail.count) }
     }()
 
     public static func installTrackingObserverIfNeeded() {
@@ -162,20 +231,26 @@ public enum SilkMainMenuLocalizer {
 
     public static func synchronizeMainMenu(
         _ menu: NSMenu? = NSApp?.mainMenu,
-        isChinese: Bool = L10n.isChinese
+        language: AppLanguage = L10n.currentLanguage
     ) {
         guard let menu else { return }
         for (index, topItem) in menu.items.enumerated() {
-            if let kind = classifyTopLevelMenu(topItem, index: index) {
-                if let title = localizedTitle(for: kind, isChinese: isChinese) {
-                    topItem.title = title
-                    topItem.submenu?.title = title
-                }
+            if let kind = classifyTopLevelMenu(topItem, index: index),
+               let title = localizedTitle(for: kind, language: language) {
+                topItem.title = title
+                topItem.submenu?.title = title
             }
             if let submenu = topItem.submenu {
-                synchronizeSubmenu(submenu, isChinese: isChinese)
+                synchronizeSubmenu(submenu, language: language)
             }
         }
+    }
+
+    public static func synchronizeMainMenu(
+        _ menu: NSMenu? = NSApp?.mainMenu,
+        isChinese: Bool
+    ) {
+        synchronizeMainMenu(menu, language: isChinese ? .zhHans : .en)
     }
 
     private static func classifyTopLevelMenu(_ item: NSMenuItem, index: Int) -> TopLevelMenuKind? {
@@ -191,25 +266,10 @@ public enum SilkMainMenuLocalizer {
         if index == 0 || containsSelector(in: submenu, names: ["terminate:", "hide:"]) {
             return .app
         }
-
-        switch item.title {
-        case "File", "文件": return .file
-        case "Edit", "编辑": return .edit
-        case "View", "显示", "视图": return .view
-        case "Playback", "播放": return .playback
-        case "Audio", "音频": return .audio
-        case "Subtitle", "字幕": return .subtitle
-        case "Video", "视频": return .video
-        case "Window", "窗口": return .window
-        case "Help", "帮助": return .help
-        default: break
-        }
-
         if containsSelector(in: submenu, names: ["performMiniaturize:", "performZoom:", "arrangeInFront:"]) {
             return .window
         }
-        if containsSelector(in: submenu, names: ["showHelp:"]) ||
-            containsTitle(in: submenu, titles: ["Keyboard Shortcuts Cheatsheet...", "键盘快捷键速查表..."]) {
+        if containsSelector(in: submenu, names: ["showHelp:"]) {
             return .help
         }
         if containsSelector(in: submenu, names: ["toggleFullScreen:", "toggleToolbarShown:"]) {
@@ -218,128 +278,182 @@ public enum SilkMainMenuLocalizer {
         if containsSelector(in: submenu, names: ["copy:", "paste:", "undo:"]) {
             return .edit
         }
-        if containsSelector(in: submenu, names: ["performClose:"]) ||
-            containsTitle(in: submenu, titles: ["Open File...", "打开文件...", "New Window", "新建窗口"]) {
+        if containsSelector(in: submenu, names: ["performClose:"]) {
             return .file
+        }
+
+        switch item.identifier?.rawValue {
+        case "silk.menu.file": return .file
+        case "silk.menu.edit": return .edit
+        case "silk.menu.view": return .view
+        case "silk.menu.playback": return .playback
+        case "silk.menu.audio": return .audio
+        case "silk.menu.subtitle": return .subtitle
+        case "silk.menu.video": return .video
+        case "silk.menu.window": return .window
+        case "silk.menu.help": return .help
+        default: break
+        }
+
+        if let mapped = topLevelTitleLookup[item.title] {
+            return mapped
+        }
+
+        if containsKeyEquivalent(in: submenu, char: "/", modifiers: .command) {
+            return .help
+        }
+        if containsKeyEquivalent(in: submenu, char: "o", modifiers: .command)
+            || containsKeyEquivalent(in: submenu, char: "n", modifiers: .command) {
+            return .file
+        }
+        if containsKeyEquivalent(in: submenu, char: "f", modifiers: .command) {
+            return .video
+        }
+        if containsKeyEquivalent(in: submenu, char: "m", modifiers: []) {
+            return .audio
+        }
+        if containsKeyEquivalent(in: submenu, char: "s", modifiers: []) {
+            return .subtitle
         }
         return nil
     }
 
-    private static func localizedTitle(for kind: TopLevelMenuKind, isChinese: Bool) -> String? {
-        switch kind {
-        case .app: return nil
-        case .file: return isChinese ? "文件" : "File"
-        case .edit: return isChinese ? "编辑" : "Edit"
-        case .view: return isChinese ? "显示" : "View"
-        case .playback: return isChinese ? "播放" : "Playback"
-        case .audio: return isChinese ? "音频" : "Audio"
-        case .subtitle: return isChinese ? "字幕" : "Subtitle"
-        case .video: return isChinese ? "视频" : "Video"
-        case .window: return isChinese ? "窗口" : "Window"
-        case .help: return isChinese ? "帮助" : "Help"
-        }
+    private static func localizedTitle(for kind: TopLevelMenuKind, language: AppLanguage) -> String? {
+        guard let key = kind.localizationKey else { return nil }
+        return L10n.localized(key, defaultValue: kind.defaultTitle, language: language)
     }
 
-    private static func synchronizeSubmenu(_ menu: NSMenu, isChinese: Bool) {
+    private static func synchronizeSubmenu(_ menu: NSMenu, language: AppLanguage) {
         for item in menu.items {
             guard !item.isSeparatorItem, item.view == nil else { continue }
-            if let localized = localizedItemTitle(for: item, isChinese: isChinese) {
+            if let localized = localizedItemTitle(for: item, language: language) {
                 item.title = localized
                 item.submenu?.title = localized
             }
             if let childMenu = item.submenu {
-                synchronizeSubmenu(childMenu, isChinese: isChinese)
+                synchronizeSubmenu(childMenu, language: language)
             }
         }
     }
 
-    private static func localizedItemTitle(for item: NSMenuItem, isChinese: Bool) -> String? {
+    private static func localizedItemTitle(for item: NSMenuItem, language: AppLanguage) -> String? {
         if let app = NSApp, let servicesMenu = app.servicesMenu, item.submenu === servicesMenu {
-            return isChinese ? "服务" : "Services"
+            return L10n.localized("silk.menu.item.services", defaultValue: "Services", language: language)
         }
 
         if let actionName = item.action.map(NSStringFromSelector) {
-            if let bySelector = localizedTitleBySelector(actionName, currentTitle: item.title, isChinese: isChinese) {
+            if let bySelector = localizedTitleBySelector(actionName, item: item, language: language) {
                 return bySelector
             }
         }
 
-        let hasCheckSuffix = item.title.hasSuffix(" ✓")
-        let baseTitle = hasCheckSuffix ? String(item.title.dropLast(2)) : item.title
-
-        if let pair = exactTitleLookup[baseTitle] {
-            let localized = isChinese ? pair.zh : pair.en
-            return hasCheckSuffix ? localized + " ✓" : localized
+        if let spec = exactTitleToSpecLookup[item.title] {
+            return L10n.localized(spec.key, defaultValue: spec.defaultTitle, language: language)
         }
 
-        return localizedPrefixTitle(baseTitle, isChinese: isChinese)
+        return localizedPrefixTitle(item.title, language: language)
     }
 
     private static func localizedTitleBySelector(
         _ selectorName: String,
-        currentTitle: String,
-        isChinese: Bool
+        item: NSMenuItem,
+        language: AppLanguage
     ) -> String? {
         switch selectorName {
-        case "orderFrontStandardAboutPanel:": return isChinese ? "关于 SilkPlayer" : "About SilkPlayer"
-        case "hide:": return isChinese ? "隐藏 SilkPlayer" : "Hide SilkPlayer"
-        case "hideOtherApplications:": return isChinese ? "隐藏其他" : "Hide Others"
-        case "unhideAllApplications:": return isChinese ? "全部显示" : "Show All"
-        case "terminate:": return isChinese ? "退出 SilkPlayer" : "Quit SilkPlayer"
-        case "performClose:": return isChinese ? "关闭" : "Close"
-        case "clearRecentDocuments:": return isChinese ? "清除菜单" : "Clear Menu"
-        case "undo:": return isChinese ? "撤销" : "Undo"
-        case "redo:": return isChinese ? "重做" : "Redo"
-        case "cut:": return isChinese ? "剪切" : "Cut"
-        case "copy:": return isChinese ? "拷贝" : "Copy"
-        case "paste:": return isChinese ? "粘贴" : "Paste"
-        case "pasteAsPlainText:": return isChinese ? "粘贴并匹配样式" : "Paste and Match Style"
-        case "delete:": return isChinese ? "删除" : "Delete"
-        case "selectAll:": return isChinese ? "全选" : "Select All"
-        case "startDictation:": return isChinese ? "开始听写…" : "Start Dictation…"
-        case "orderFrontCharacterPalette:": return isChinese ? "表情与符号" : "Emoji & Symbols"
-        case "performMiniaturize:": return isChinese ? "最小化" : "Minimize"
-        case "miniaturizeAll:": return isChinese ? "全部最小化" : "Minimize All"
-        case "performZoom:": return isChinese ? "缩放" : "Zoom"
-        case "arrangeInFront:": return isChinese ? "前置全部窗口" : "Bring All to Front"
-        case "selectNextTab:": return isChinese ? "显示下一个标签页" : "Show Next Tab"
-        case "selectPreviousTab:": return isChinese ? "显示上一个标签页" : "Show Previous Tab"
-        case "moveTabToNewWindow:": return isChinese ? "将标签页移到新窗口" : "Move Tab to New Window"
-        case "mergeAllWindows:": return isChinese ? "合并所有窗口" : "Merge All Windows"
-        case "showHelp:": return isChinese ? "SilkPlayer 帮助" : "SilkPlayer Help"
+        case "orderFrontStandardAboutPanel:":
+            return L10n.localized("silk.menu.item.about", defaultValue: "About SilkPlayer", language: language)
+        case "hide:":
+            return L10n.localized("silk.menu.item.hide_app", defaultValue: "Hide SilkPlayer", language: language)
+        case "hideOtherApplications:":
+            return L10n.localized("silk.menu.item.hide_others", defaultValue: "Hide Others", language: language)
+        case "unhideAllApplications:":
+            return L10n.localized("silk.menu.item.show_all", defaultValue: "Show All", language: language)
+        case "terminate:":
+            return L10n.localized("silk.menu.item.quit", defaultValue: "Quit SilkPlayer", language: language)
+        case "performClose:":
+            return L10n.localized("silk.menu.item.close", defaultValue: "Close", language: language)
+        case "clearRecentDocuments:":
+            return L10n.localized("silk.menu.item.clear_menu", defaultValue: "Clear Menu", language: language)
+        case "undo:":
+            return L10n.localized("silk.menu.item.undo", defaultValue: "Undo", language: language)
+        case "redo:":
+            return L10n.localized("silk.menu.item.redo", defaultValue: "Redo", language: language)
+        case "cut:":
+            return L10n.localized("silk.menu.item.cut", defaultValue: "Cut", language: language)
+        case "copy:":
+            return L10n.localized("silk.menu.item.copy", defaultValue: "Copy", language: language)
+        case "paste:":
+            return L10n.localized("silk.menu.item.paste", defaultValue: "Paste", language: language)
+        case "pasteAsPlainText:":
+            return L10n.localized("silk.menu.item.paste_match_style", defaultValue: "Paste and Match Style", language: language)
+        case "delete:":
+            return L10n.localized("silk.menu.item.delete", defaultValue: "Delete", language: language)
+        case "selectAll:":
+            return L10n.localized("silk.menu.item.select_all", defaultValue: "Select All", language: language)
+        case "startDictation:":
+            return L10n.localized("silk.menu.item.start_dictation_ellipsis", defaultValue: "Start Dictation…", language: language)
+        case "orderFrontCharacterPalette:":
+            return L10n.localized("silk.menu.item.emoji_symbols", defaultValue: "Emoji & Symbols", language: language)
+        case "performMiniaturize:":
+            return L10n.localized("silk.menu.item.minimize", defaultValue: "Minimize", language: language)
+        case "miniaturizeAll:":
+            return L10n.localized("silk.menu.item.minimize_all", defaultValue: "Minimize All", language: language)
+        case "performZoom:":
+            return L10n.localized("silk.menu.item.zoom", defaultValue: "Zoom", language: language)
+        case "arrangeInFront:":
+            return L10n.localized("silk.menu.item.bring_all_front", defaultValue: "Bring All to Front", language: language)
+        case "selectNextTab:":
+            return L10n.localized("silk.menu.item.show_next_tab", defaultValue: "Show Next Tab", language: language)
+        case "selectPreviousTab:":
+            return L10n.localized("silk.menu.item.show_prev_tab", defaultValue: "Show Previous Tab", language: language)
+        case "moveTabToNewWindow:":
+            return L10n.localized("silk.menu.item.move_tab_new_window", defaultValue: "Move Tab to New Window", language: language)
+        case "mergeAllWindows:":
+            return L10n.localized("silk.menu.item.merge_all_windows", defaultValue: "Merge All Windows", language: language)
+        case "showHelp:":
+            return L10n.localized("silk.menu.item.silkplayer_help", defaultValue: "SilkPlayer Help", language: language)
         case "toggleFullScreen:":
-            let isExit = currentTitle.contains("Exit") || currentTitle.contains("退出")
-            return isExit ? (isChinese ? "退出全屏幕" : "Exit Full Screen") : (isChinese ? "进入全屏幕" : "Enter Full Screen")
+            let isFullScreen = (NSApp?.keyWindow?.styleMask.contains(.fullScreen) == true)
+                || item.state == .on
+                || exactTitleToSpecLookup[item.title]?.key == "silk.menu.item.exit_full_screen"
+            return isFullScreen
+                ? L10n.localized("silk.menu.item.exit_full_screen", defaultValue: "Exit Full Screen", language: language)
+                : L10n.localized("silk.menu.item.enter_full_screen", defaultValue: "Enter Full Screen", language: language)
         case "toggleToolbarShown:":
-            let isHide = currentTitle.contains("Hide") || currentTitle.contains("隐藏")
-            return isHide ? (isChinese ? "隐藏工具栏" : "Hide Toolbar") : (isChinese ? "显示工具栏" : "Show Toolbar")
+            let isToolbarVisible = (NSApp?.keyWindow?.toolbar?.isVisible == true)
+                || item.state == .on
+                || exactTitleToSpecLookup[item.title]?.key == "silk.menu.item.hide_toolbar"
+            return isToolbarVisible
+                ? L10n.localized("silk.menu.item.hide_toolbar", defaultValue: "Hide Toolbar", language: language)
+                : L10n.localized("silk.menu.item.show_toolbar", defaultValue: "Show Toolbar", language: language)
         case "runToolbarCustomizationPalette:":
-            return isChinese ? "自定工具栏…" : "Customize Toolbar…"
+            return L10n.localized("silk.menu.item.customize_toolbar_ellipsis", defaultValue: "Customize Toolbar…", language: language)
         case "toggleSidebar:":
-            let isHide = currentTitle.contains("Hide") || currentTitle.contains("隐藏")
-            return isHide ? (isChinese ? "隐藏边栏" : "Hide Sidebar") : (isChinese ? "显示边栏" : "Show Sidebar")
+            let isSidebarVisible = item.state == .on
+                || exactTitleToSpecLookup[item.title]?.key == "silk.menu.item.hide_sidebar"
+            return isSidebarVisible
+                ? L10n.localized("silk.menu.item.hide_sidebar", defaultValue: "Hide Sidebar", language: language)
+                : L10n.localized("silk.menu.item.show_sidebar", defaultValue: "Show Sidebar", language: language)
         case "toggleTabBar:":
-            let isHide = currentTitle.contains("Hide") || currentTitle.contains("隐藏")
-            return isHide ? (isChinese ? "隐藏标签页栏" : "Hide Tab Bar") : (isChinese ? "显示标签页栏" : "Show Tab Bar")
+            let isTabBarVisible = (NSApp?.keyWindow?.tabGroup?.isTabBarVisible == true)
+                || item.state == .on
+                || exactTitleToSpecLookup[item.title]?.key == "silk.menu.item.hide_tab_bar"
+            return isTabBarVisible
+                ? L10n.localized("silk.menu.item.hide_tab_bar", defaultValue: "Hide Tab Bar", language: language)
+                : L10n.localized("silk.menu.item.show_tab_bar", defaultValue: "Show Tab Bar", language: language)
         default:
             return nil
         }
     }
 
-    private static func localizedPrefixTitle(_ title: String, isChinese: Bool) -> String? {
-        let prefixRules: [(en: String, zh: String)] = [
-            ("Move Window to ", "将窗口移到"),
-            ("Move to ", "移到")
-        ]
-        for rule in prefixRules {
-            if title.hasPrefix(rule.en) {
-                let suffix = String(title.dropFirst(rule.en.count)).trimmingCharacters(in: .whitespaces)
-                return isChinese ? (rule.zh + (suffix.isEmpty ? "" : " \(suffix)")) : title
-            }
-            if title.hasPrefix(rule.zh) {
-                let suffix = String(title.dropFirst(rule.zh.count)).trimmingCharacters(in: .whitespaces)
-                return isChinese ? title : (rule.en + (suffix.isEmpty ? "" : suffix))
-            }
+    private static func localizedPrefixTitle(_ title: String, language: AppLanguage) -> String? {
+        for rule in movePrefixAffixes {
+            guard title.hasPrefix(rule.head), title.hasSuffix(rule.tail) else { continue }
+            let start = title.index(title.startIndex, offsetBy: rule.head.count)
+            let end = title.index(title.endIndex, offsetBy: -rule.tail.count)
+            guard start <= end else { continue }
+            let screenName = String(title[start..<end]).trimmingCharacters(in: .whitespaces)
+            return L10n.localizedFormat(rule.key, defaultFormat: rule.defaultFormat, language: language, screenName)
         }
         return nil
     }
@@ -353,9 +467,14 @@ public enum SilkMainMenuLocalizer {
         }
     }
 
-    private static func containsTitle(in menu: NSMenu?, titles: [String]) -> Bool {
+    private static func containsKeyEquivalent(
+        in menu: NSMenu?,
+        char: String,
+        modifiers: NSEvent.ModifierFlags
+    ) -> Bool {
         guard let menu else { return false }
-        let targetSet = Set(titles)
-        return menu.items.contains { targetSet.contains($0.title) }
+        return menu.items.contains { item in
+            item.keyEquivalent == char && item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift]) == modifiers
+        }
     }
 }

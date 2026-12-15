@@ -17,7 +17,7 @@ public struct AudioArtworkView: View {
     private var nextTrackPreviewTitle: String? {
         guard let item = playlist.upcomingItem else { return nil }
         if playlist.playbackMode == .singleLoop {
-            return "\(item.title) (\(L10n.tr("Single Loop", "单曲循环")))"
+            return "\(item.title) (\(L10n.localized("silk.app.ui.single_loop", defaultValue: "Single Loop")))"
         }
         return item.title
     }
@@ -107,7 +107,7 @@ public struct AudioArtworkView: View {
 
                             // 不对齐正在播放歌名（偏置缩进 18pt），再空两格预告，下一首：
                             HStack(spacing: 0) {
-                                Text(L10n.tr("Next:  ", "下一首：  "))
+                                Text(L10n.localized("silk.app.ui.next", defaultValue: "Next:  "))
                                     .font(.system(size: 12, weight: .medium, design: .rounded))
                                     .foregroundColor(Color(red: 0.95, green: 0.82, blue: 0.55).opacity(0.65))
 

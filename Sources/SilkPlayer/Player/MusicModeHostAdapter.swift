@@ -146,12 +146,12 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
 
         let validPaths = snapshot.queuePaths.filter { FileManager.default.fileExists(atPath: $0) }
         guard !validPaths.isEmpty else {
-            player.showOSD(.track(type: L10n.tr("Music Queue", "音乐队列"), title: L10n.tr("Previous music files are unavailable", "上次音乐队列文件已失效")))
+            player.showOSD(.track(type: L10n.localized("silk.app.ui.music_queue", defaultValue: "Music Queue"), title: L10n.localized("silk.app.ui.previous_music_files_are_unavailable", defaultValue: "Previous music files are unavailable")))
             return
         }
 
         if validPaths.count < snapshot.queuePaths.count {
-            player.showOSD(.track(type: L10n.tr("Music Queue", "音乐队列"), title: L10n.tr("Skipped unavailable tracks from previous session", "已跳过部分失效音乐曲目")))
+            player.showOSD(.track(type: L10n.localized("silk.app.ui.music_queue", defaultValue: "Music Queue"), title: L10n.localized("silk.app.ui.skipped_unavailable_tracks_from_previ_8b3e22", defaultValue: "Skipped unavailable tracks from previous session")))
         }
 
         if let mode = PlaybackMode(rawValue: snapshot.playbackModeRaw) {

@@ -9,8 +9,8 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .video: return L10n.tr("Videos", "视频")
-        case .audio: return L10n.tr("Music", "音乐")
+        case .video: return L10n.localized("silk.app.ui.videos", defaultValue: "Videos")
+        case .audio: return L10n.localized("silk.app.ui.music", defaultValue: "Music")
         }
     }
 
@@ -1576,11 +1576,6 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
     private nonisolated var customPlayHistoryStorageKey: String { "\(itemsStorageKey).playHistory" }
     private nonisolated var customRecentKeysStorageKey: String { "\(itemsStorageKey).recentTrackKeys" }
 
-    private func encodedIDs(for indices: [Int], in list: [PlaylistItem]) -> Data? {
-        let ids = indices.compactMap { ($0 >= 0 && $0 < list.count) ? list[$0].id : nil }
-        return try? JSONEncoder().encode(ids)
-    }
-
     private func decodedIndices(forKey key: String, in list: [PlaylistItem]) -> [Int]? {
         guard let data = userDefaults.data(forKey: key),
               let ids = try? JSONDecoder().decode([UUID].self, from: data) else {
@@ -1592,10 +1587,6 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
             idMap[item.id] = idx
         }
         return ids.compactMap { idMap[$0] }
-    }
-
-    private func encodedStrings(_ strings: [String]) -> Data? {
-        try? JSONEncoder().encode(strings)
     }
 
     private func decodedStrings(forKey key: String) -> [String]? {

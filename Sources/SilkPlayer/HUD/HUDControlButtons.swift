@@ -226,7 +226,7 @@ struct HUDMoreMenuButton<Content: View>: View {
         .onHover { hovering in
             isHovered = hovering
         }
-        .hudTooltip(L10n.tr("More Controls", "更多控制"), edge: .top)
+        .hudTooltip(L10n.localized("silk.app.ui.more_controls", defaultValue: "More Controls"), edge: .top)
     }
 }
 
@@ -247,8 +247,16 @@ struct HUDSpeedMenuButton: View {
     var body: some View {
         Menu {
             ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                Button(speedOptionTitle(for: rate)) {
+                Button {
                     player.setSpeed(rate)
+                } label: {
+                    let isSelected = abs(player.speed - rate) < 0.04
+                    let title = speedOptionTitle(for: rate)
+                    if isSelected {
+                        Label(title, systemImage: "checkmark")
+                    } else {
+                        Text(title)
+                    }
                 }
             }
         } label: {
@@ -277,17 +285,20 @@ struct HUDSpeedMenuButton: View {
             isHovered = hovering
         }
         .hudTooltip(
-            player.isAudioOnly ? "" : L10n.tr("Playback Speed (Click to choose)", "倍速播放 (点击选择常规倍速)"),
+            player.isAudioOnly ? "" : L10n.localized("silk.app.ui.playback_speed_click_to_choose", defaultValue: "Playback Speed (Click to choose)"),
             edge: .top,
             horizontalAlignment: .leading
         )
-        .help(L10n.tr("Playback Speed: \(String(format: "%.2fx", player.speed)) (Click to choose)", "倍速播放: \(String(format: "%.2fx", player.speed)) (点击选择常规倍速)"))
+        .help(L10n.localizedFormat(
+            "silk.app.fmt.playback_speed_tooltip",
+            defaultFormat: "Playback Speed: %@ (Click to choose)",
+            String(format: "%.2fx", player.speed)
+        ))
     }
 
     private func speedOptionTitle(for rate: Double) -> String {
-        let prefix = abs(player.speed - rate) < 0.04 ? "✓ " : ""
         let suffix = rate == 1.0 ? " (\(L10n.speedNormal))" : ""
-        return "\(prefix)\(String(format: "%.2fx", rate))\(suffix)"
+        return "\(String(format: "%.2fx", rate))\(suffix)"
     }
 
     private var pillForegroundColor: Color {
@@ -328,6 +339,115 @@ struct HUDSpeedMenuButton: View {
         } else {
             return String(format: "%.2fx", player.speed)
         }
+    }
+}
+
+@MainActor
+struct HUDTopBarSegmentedActionCapsule: View {
+    let isPinned: Bool
+    let pinHelpText: String
+    let showInspector: Bool
+    let isInspectorActive: Bool
+    let inspectorHelpText: String
+    let returnHelpText: String
+    let onTogglePin: () -> Void
+    let onToggleInspector: () -> Void
+    let onReturn: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HUDTopBarSegmentButton(
+                icon: isPinned ? "pin.fill" : "pin",
+                iconSize: 13.5,
+                isActive: isPinned,
+                helpText: pinHelpText,
+                tooltipAlignment: .center,
+                hitWidth: 30,
+                visualOffsetX: 1,
+                action: onTogglePin
+            )
+
+            if showInspector {
+                HUDTopBarSegmentButton(
+                    icon: isInspectorActive ? "info.circle.fill" : "info.circle",
+                    iconSize: 14,
+                    isActive: isInspectorActive,
+                    helpText: inspectorHelpText,
+                    tooltipAlignment: .center,
+                    hitWidth: 28,
+                    action: onToggleInspector
+                )
+            }
+
+            HUDTopBarSegmentButton(
+                icon: "arrow.uturn.backward",
+                iconSize: 13,
+                isActive: false,
+                helpText: returnHelpText,
+                tooltipAlignment: .trailing,
+                hitWidth: 31,
+                visualOffsetX: 1,
+                action: onReturn
+            )
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(Color.white.opacity(0.14))
+                    .frame(width: 1, height: 12)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(height: 28)
+        .background(
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(Color.black.opacity(0.32))
+            }
+        )
+        .overlay(
+            Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.65)
+        )
+        .shadow(color: Color.black.opacity(0.24), radius: 6, x: 0, y: 2)
+    }
+}
+
+@MainActor
+private struct HUDTopBarSegmentButton: View {
+    let icon: String
+    let iconSize: CGFloat
+    let isActive: Bool
+    let helpText: String
+    var tooltipAlignment: HorizontalAlignment = .center
+    var hitWidth: CGFloat = 28
+    var visualOffsetX: CGFloat = 0
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Image(systemName: icon)
+                    .font(.system(size: iconSize, weight: .medium))
+                    .foregroundStyle(isActive ? Color.cyan : Color.white.opacity(isHovered ? 0.98 : 0.86))
+                    .frame(width: 24, height: 22)
+                    .background(
+                        Capsule()
+                            .fill(
+                                isActive
+                                    ? Color.cyan.opacity(isHovered ? 0.26 : 0.18)
+                                    : Color.white.opacity(isHovered ? 0.14 : 0.0)
+                            )
+                    )
+                    .offset(x: visualOffsetX)
+            }
+            .frame(width: hitWidth, height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SilkFluidSpringButtonStyle(pressedScale: 0.93, pressedOpacity: 0.86))
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .hudTooltip(helpText, edge: .bottom, horizontalAlignment: tooltipAlignment)
     }
 }
 
@@ -413,7 +533,7 @@ struct HUDReturnCapsuleButton: View {
         .onHover { hovering in
             isHovered = hovering
         }
-        .hudTooltip(helpText.isEmpty ? L10n.tr("Return (Esc / Cmd+W)", "返回 (Esc / Cmd+W)") : helpText, edge: .bottom)
+        .hudTooltip(helpText.isEmpty ? L10n.localized("silk.app.ui.return_esc_cmd_w", defaultValue: "Return (Esc / Cmd+W)") : helpText, edge: .bottom)
     }
 }
 
@@ -453,7 +573,7 @@ struct HUDSubtitlePopoverButton: View {
             isHovered = hovering
         }
         .hudTooltip(
-            isPopoverPresented ? "" : L10n.tr("Subtitle Track Selection (S)", "字幕选择 (S)"),
+            isPopoverPresented ? "" : L10n.localized("silk.app.ui.subtitle_track_selection_s", defaultValue: "Subtitle Track Selection (S)"),
             edge: .top,
             horizontalAlignment: .center
         )
@@ -485,7 +605,7 @@ private struct HUDSubtitlePopoverContent: View {
 
     private var scaleText: String {
         if isSubtitleActive && player.isActiveSubtitleBitmapBased {
-            return L10n.tr("Bitmap", "图形字幕")
+            return L10n.localized("silk.app.ui.bitmap", defaultValue: "Bitmap")
         }
         return "\(Int(round(player.subtitleScale * 100)))%"
     }
@@ -493,7 +613,7 @@ private struct HUDSubtitlePopoverContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(L10n.tr("Subtitles", "字幕"))
+                Text(L10n.localized("silk.app.ui.subtitles", defaultValue: "Subtitles"))
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if hasSubtitles {
@@ -507,7 +627,7 @@ private struct HUDSubtitlePopoverContent: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
-                Button("＋ " + L10n.tr("Load", "载入")) {
+                Button(L10n.localized("silk.cmd.add_external_subtitle_short", defaultValue: "+ Load")) {
                     isPresented = false
                     player.openSubtitleDialog()
                 }
@@ -529,7 +649,7 @@ private struct HUDSubtitlePopoverContent: View {
                             .font(.system(size: 11.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(abs(player.subtitleDelay) >= 0.05 ? Color.accentColor : .primary)
-                        Button(L10n.tr("Reset", "重置")) {
+                        Button(L10n.localized("silk.app.ui.reset", defaultValue: "Reset")) {
                             player.resetSubtitleDelay()
                         }
                         .buttonStyle(.borderless)
@@ -566,7 +686,7 @@ private struct HUDSubtitlePopoverContent: View {
                             .font(.system(size: 11.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(abs(player.subtitleScale - 1.0) >= 0.04 ? Color.accentColor : .primary)
-                        Button(L10n.tr("Reset", "重置")) {
+                        Button(L10n.localized("silk.app.ui.reset", defaultValue: "Reset")) {
                             player.resetSubtitleScale()
                         }
                         .buttonStyle(.borderless)
@@ -643,7 +763,7 @@ private struct HUDSubtitlePopoverContent: View {
                 .frame(maxHeight: 150)
             } else {
                 Divider()
-                Text(L10n.tr("No Embedded Subtitles", "无内封字幕"))
+                Text(L10n.localized("silk.app.ui.no_embedded_subtitles", defaultValue: "No Embedded Subtitles"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)

@@ -106,7 +106,7 @@ public struct PlayerContainerView: View {
                 if !player.isAudioOnly && player.playbackState == .error {
                     VStack(spacing: 14) {
                         SilkGlassIcon(.warningAlert, size: 30, tint: .orange)
-                        Text(L10n.tr("Playback Failed", "无法播放当前媒体"))
+                        Text(L10n.localized("silk.app.ui.playback_failed", defaultValue: "Playback Failed"))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(.white)
                         Text(player.statusMessage)
@@ -116,11 +116,11 @@ public struct PlayerContainerView: View {
                             .lineLimit(3)
                             .frame(maxWidth: 360)
                         HStack(spacing: 10) {
-                            if let failedPath = player.currentFilePath {
+                            if player.currentFilePath != nil {
                                 Button {
-                                    player.loadMediaWithCrossfade(path: failedPath, startTime: player.currentTime, autoPlay: true)
+                                    player.reconnectCurrentStream()
                                 } label: {
-                                    Text(L10n.tr("Retry", "重试"))
+                                    Text(player.isLiveStream ? L10n.localized("silk.app.ui.reconnect", defaultValue: "Reconnect") : L10n.localized("silk.app.ui.retry", defaultValue: "Retry"))
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundColor(.white)
                                         .padding(.horizontal, 14)
@@ -135,7 +135,7 @@ public struct PlayerContainerView: View {
                             Button {
                                 onClosePlayback()
                             } label: {
-                                Text(L10n.tr("Close", "返回"))
+                                Text(L10n.localized("silk.app.ui.close", defaultValue: "Close"))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(.white.opacity(0.85))
                                     .padding(.horizontal, 14)
@@ -165,21 +165,40 @@ public struct PlayerContainerView: View {
                     )
                     .shadow(color: Color.black.opacity(0.45), radius: 18, x: 0, y: 8)
                     .environment(\.colorScheme, .dark)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .zIndex(38)
                 }
 
                 // Transient On-Screen Display (OSD) HUD (Seek, Play/Pause, Track, Adjustments, Screenshot)
-                // Centered at Top in video; positioned below titlebar in music mode to eliminate up-next banner occlusion
+                // Video: Top-left below traffic lights/top bar with dynamic window-size & chrome avoidance.
+                // Audio: Centered below titlebar to avoid up-next banner occlusion.
                 if let osd = player.activeOSD {
                     let activeTheme = SilkLibraryTheme.current()
-                    VStack {
+                    let isCompactOSD = geometry.size.width < 520 || player.isEffectiveVertical
+                    let osdMaxWidth = max(140, min(320, geometry.size.width - 88))
+                    let hasTopChrome = player.isHUDVisible || player.isEnhanceTrialCountdownVisible
+                    let videoOSDTopPadding: CGFloat = {
+                        if player.isFullscreen {
+                            return hasTopChrome ? 54 : 20
+                        } else {
+                            return hasTopChrome ? 46 : 16
+                        }
+                    }()
+
+                    VStack(spacing: 0) {
                         if player.isAudioOnly {
-                            PlayerOSDView(notification: osd)
+                            PlayerOSDView(notification: osd, isCompact: isCompactOSD)
                                 .padding(.top, 46)
                             Spacer()
                         } else {
-                            PlayerOSDView(notification: osd)
-                                .padding(.top, player.isFullscreen ? 76 : 84)
+                            HStack(spacing: 0) {
+                                PlayerOSDView(notification: osd, isCompact: isCompactOSD)
+                                    .frame(maxWidth: osdMaxWidth, alignment: .leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.leading, 16)
+                            .padding(.top, videoOSDTopPadding)
+                            .animation(.easeInOut(duration: 0.20), value: videoOSDTopPadding)
                             Spacer()
                         }
                     }
@@ -248,8 +267,8 @@ public struct PlayerContainerView: View {
 
                 // Interactive Backdrop for Drawer Dismissal:
                 // Tapping anywhere outside the drawer closes the drawer without pausing playback.
-                // Clears the full top bar (86pt landscape windowed / 60pt vertical windowed / 56pt fullscreen) so top-right Pin, Inspector, Close never get blocked.
-                let topChromeClearance: CGFloat = player.isFullscreen ? 56 : (player.isEffectiveVertical ? 60 : 86)
+                // Clears the coaxial top bar (44pt windowed / 54pt fullscreen) so top-right Pin, Inspector, Close never get blocked.
+                let topChromeClearance: CGFloat = player.isFullscreen ? 54 : 44
                 if (!isMusicModeActive && !shouldHidePlaylistDrawer && player.isPlaylistDrawerVisible) || player.isInspectorVisible {
                     Color.black.opacity(0.001)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

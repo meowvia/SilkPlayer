@@ -1,0 +1,252 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSDesktopFolderUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer benötigt Zugriff auf Ihren Schreibtisch-Ordner, um Videos abzuspielen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer requires access to your Desktop folder to play videos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer necesita acceso a su carpeta Escritorio para reproducir videos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer nécessite l'accès à votre dossier Bureau pour lire des vidéos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要访问桌面文件夹以播放视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要存取桌面檔案夾以播放影片。"
+          }
+        }
+      }
+    },
+    "NSDocumentsFolderUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer benötigt Zugriff auf Ihren Dokumente-Ordner, um Videos abzuspielen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer requires access to your Documents folder to play videos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer necesita acceso a su carpeta Documentos para reproducir videos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer nécessite l'accès à votre dossier Documents pour lire des vidéos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要访问文稿文件夹以播放视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要存取文件檔案夾以播放影片。"
+          }
+        }
+      }
+    },
+    "NSDownloadsFolderUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer benötigt Zugriff auf Ihren Downloads-Ordner, um Videos abzuspielen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer requires access to your Downloads folder to play videos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer necesita acceso a su carpeta Descargas para reproducir videos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer nécessite l'accès à votre dossier Téléchargements pour lire des vidéos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要访问下载文件夹以播放视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要存取下載項目檔案夾以播放影片。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer sucht im lokalen Netzwerk nach SMB-/NAS-Servern, um Ihre Mediathek einzubinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer discovers LAN SMB/NAS servers to mount your media library."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer detecta servidores SMB/NAS en la red local para montar su biblioteca multimedia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer recherche les serveurs SMB/NAS sur le réseau local pour monter votre médiathèque."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要发现局域网 SMB/NAS 设备以挂载共享片库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要探索區域網路 SMB/NAS 裝置以掛載共享媒體庫。"
+          }
+        }
+      }
+    },
+    "NSNetworkVolumesUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer benötigt Zugriff auf Netzwerkvolumes, um Videos abzuspielen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer requires access to network volumes to play videos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer necesita acceso a volúmenes de red para reproducir videos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer nécessite l'accès aux volumes réseau pour lire des vidéos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要访问网络共享磁盘以播放视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要存取網路磁碟區以播放影片。"
+          }
+        }
+      }
+    },
+    "NSRemovableVolumesUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer benötigt Zugriff auf externe Laufwerke, um Videos abzuspielen und Untertitel zu laden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer requires access to external drives to play videos and load subtitles."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer necesita acceso a unidades externas para reproducir videos y cargar subtítulos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer nécessite l'accès aux disques externes pour lire des vidéos et charger des sous-titres."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要访问外置磁盘以播放本地视频与外挂字幕。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SilkPlayer 需要存取外接磁碟以播放本機影片與外掛字幕。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

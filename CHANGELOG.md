@@ -5,6 +5,22 @@ All notable changes to **SilkPlayer** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-14
+
+### Added
+- **Pro 专属网络串流与 IPTV「直播 (Live)」中心 (提案 053)**：新增严格限 Pro 的网络串流入口（`Cmd+U`）及媒体库独立 `.live` 板块，支持远程订阅链接、本地 M3U / M3U8 / TXT 文件及单条频道导入管理；内置 `SilkLivePlaylistParser`（兼容 `#EXTINF` / `#EXTVLCOPT` 与同名多线路聚合）、`SilkLiveDatabase`（SQLite 4 表与 FTS5 检索）、`3.5s` 超时自动切源与偏好线路记忆、`SilkLiveLogoCacheService` 轻量台标缓存（20 MB LRU / 128×128 降采样 / 默认字标兜底），以及尾帧保活交叉淡入与防连点串台保护；零预置直播源并展示纯工具合规声明。
+- **6 语种全面国际化与实时切语架构 (提案 055)**：基于 `.xcstrings` String Catalog（`Localizable.xcstrings` + `InfoPlist.xcstrings`）及双仓独立资源 Bundle 正式支持 `en`、`zh-Hans`、`zh-Hant`、`es`、`fr`、`de` 六语种应用内实时切换；重构 `SilkMainMenuLocalizer` 为 Selector / Identifier 匹配，并接入 `scripts/validate_xcstrings.py` 自动化校验门禁。
+- **左侧统一多协议源边栏底座 (提案 062)**：升级 `SilkLANSourceDrawerView`，顶部整合「媒体源（SMB 2/3 / NFS、本地目录；预留 WebDAV / Jellyfin 扩展点）」与「直播（订阅链接、本地 M3U/TXT、单条频道）」两个原生菜单，支持按域分段管理与增删源后自动对齐激活域。
+
+### Changed
+- **播放窗口净化与直播态 HUD / OSD 交互打磨**：移除 `EmptyPlaybackView` Pro 态底部 IPTV 订阅胶囊及强跳直播域拦截，空播放窗口回归极简 Logo + Pro 徽章；针对直播场景重构底部播控栏（`● LIVE` 指示、频道名与原地线路切换胶囊，禁用进度拖拽）、复用右侧抽屉作为直播换台抽屉，并统一换台、切源与重连 OSD 样式及停留时长。
+- **多语种排版抗膨胀与语言感知刮削**：针对德、法、西等长文本语种全面优化工具栏、设置页、播放列表抽屉、媒体库详情页与音乐模式的排版弹性；`SilkMetadataScraperService` 按当前界面语言优先匹配影片资料与 ClearLogo；同步清理冗余旧版归档脚本并将历史发布文档收拢至 `Documentation/.archive/`。
+
+### Fixed
+- **自动更新 SHA-256 校验与订阅拉取上限加固 (ISSUE-038 / ISSUE-041)**：`UpdateService` 接入 `CryptoKit.SHA256` 对下载 DMG 执行 1 MB 分块流式完整性校验；`SilkLiveLibraryService` 为远程订阅拉取增加 20 MB 流式读取上限。
+- **窗口焦点、异常音频与字幕切换稳定性修复**：修复非活跃后台窗口点击切至前台误触发暂停、部分异常音频文件解析崩溃，以及软字幕多次切换丢失与媒体库响应式布局问题。
+- **SMB 高规格片源内置软字幕实时切换、冷播音画同步与拖动流畅度优化**：放开 `SilkDemuxer.extractSubtitleWindow` 对 PGS/VobSub 图形字幕的支持与 SMB 网络参数透传，并在 `avformat_open_input` 后立即丢弃非目标流避免大包数早期截断；新增 `SilkLibassSession.appendPackets` 避免重建 `ASS_Track` 闪烁，取消 `SilkSubtitleModel.appendLiveCue` 对全片文本字幕的 300 条裁剪（仅保留图形字幕位图 LRU 上限），并在切轨时立即清屏触发当前位点窗口刷新；同步修复 `SilkPlayerEngine` 本地冷播音频抢跑与 `SilkAudioEngine.hasAudioAnchor` 时钟覆写，收紧 `±0.55s / +0.65s` 音画纠偏阈值，并将 SMB Seek 远程缓冲门限从 48 包 / 2.0s 优化为 20 包 / 0.8s。
+
 ## [2.4.0] - 2026-12-08
 
 ### Added
