@@ -3190,7 +3190,17 @@ public final class AudioTrackMetadataService {
         ("", sanitizedName)
     }
     public nonisolated static func extractMetadataFromDisk<T: SilkAudioTrackItem>(item: T) async -> AudioTrackMetadata {
-        fallbackMetadata(for: item)
+        var meta = fallbackMetadata(for: item)
+        if meta.formatLabel.isEmpty {
+            let ext = URL(fileURLWithPath: item.path).pathExtension.uppercased()
+            switch ext {
+            case "WAV", "AIFF", "AIF", "FLAC", "ALAC", "APE", "MP3", "M4A", "OGG", "OPUS", "DSF", "DFF":
+                meta.formatLabel = (ext == "AIF") ? "AIFF" : ext
+            default:
+                break
+            }
+        }
+        return meta
     }
 }
 

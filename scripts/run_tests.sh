@@ -58,8 +58,12 @@ if ! python3 "${PROJECT_DIR}/scripts/validate_xcstrings.py" --audit-code; then
 fi
 
 if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
-    # CI Runner Environment: standard single-pass test
-    swift test ${SWIFT_TEST_ARGS[@]+"${SWIFT_TEST_ARGS[@]}"}
+    # CI Runner Environment: use xcodebuild test so .xcstrings compiles into .lproj across all Xcode versions
+    XCODEBUILD_ARGS=(test -scheme SilkPlayer -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO)
+    if [[ -n "${FILTER_PATTERN}" ]]; then
+        XCODEBUILD_ARGS+=(-only-testing:"SilkPlayerTests/${FILTER_PATTERN}")
+    fi
+    xcodebuild "${XCODEBUILD_ARGS[@]}"
 elif [[ "${LOCAL_ONLY}" == "true" ]]; then
     # Developer fast local pass
     echo "[1/1] Verifying Local Binary Framework Integration..."
