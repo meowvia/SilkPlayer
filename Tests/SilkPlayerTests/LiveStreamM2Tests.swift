@@ -24,7 +24,7 @@ final class LiveStreamM2Tests: XCTestCase {
     }
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     // MARK: - 1. M3U/M3U8 Parsing, EXTVLCOPT, Noise Cleaning & Multi-Route Aggregation

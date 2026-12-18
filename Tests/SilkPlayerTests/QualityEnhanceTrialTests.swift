@@ -23,7 +23,7 @@ final class QualityEnhanceTrialTests: XCTestCase {
 
     func testFingerprintIgnoresFilenameAndPathMoves() throws {
         try XCTSkipIf(
-            ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" ||
+            isSilkCIMockEnvironment ||
             ProcessInfo.processInfo.environment["SILKPLAYER_CI_MOCK"] == "1",
             "Mock ledger uses stub implementation"
         )
@@ -55,7 +55,7 @@ final class QualityEnhanceTrialTests: XCTestCase {
 
     func testTrialLedgerBlocksFastForwardSpeedSeekAndReopenBypass() throws {
         try XCTSkipIf(
-            ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" ||
+            isSilkCIMockEnvironment ||
             ProcessInfo.processInfo.environment["SILKPLAYER_CI_MOCK"] == "1",
             "Mock ledger uses stub implementation"
         )
