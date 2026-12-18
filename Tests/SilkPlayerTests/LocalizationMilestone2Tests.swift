@@ -9,7 +9,7 @@ final class LocalizationMilestone2Tests: XCTestCase {
     private var priorLanguage: AppLanguage = .en
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     override func setUp() async throws {

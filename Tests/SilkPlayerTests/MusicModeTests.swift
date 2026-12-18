@@ -7,7 +7,7 @@ import SilkCoreKit
 final class MusicModeTests: XCTestCase {
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     // MARK: - 1. Locked Widths & Responsive Breakpoints

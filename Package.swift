@@ -102,9 +102,15 @@ let package = Package(
             name: "SilkPlayerTests",
             dependencies: ["SilkPlayer", "SilkCoreKit"],
             path: "Tests/SilkPlayerTests",
-            swiftSettings: [
-                .swiftLanguageMode(.v6)
-            ]
+            swiftSettings: (ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true"
+                && FileManager.default.fileExists(atPath: "Packages/SilkCoreKit.xcframework"))
+                ? [
+                    .swiftLanguageMode(.v6)
+                ]
+                : [
+                    .swiftLanguageMode(.v6),
+                    .define("GITHUB_ACTIONS")
+                ]
         )
     ]
 )

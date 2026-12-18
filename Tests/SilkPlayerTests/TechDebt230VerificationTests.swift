@@ -6,7 +6,7 @@ import SilkCoreKit
 
 final class TechDebt230VerificationTests: XCTestCase {
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     func testSwsFallback422And444Conversion() throws {

@@ -26,7 +26,7 @@ final class ProLibraryAndLicenseTests: XCTestCase {
     }
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     private func base64URLEncode(_ data: Data) -> String {
