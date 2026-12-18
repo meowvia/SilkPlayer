@@ -59,7 +59,7 @@ fi
 
 if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
     # CI Runner Environment: use xcodebuild test so .xcstrings compiles into .lproj across all Xcode versions
-    XCODEBUILD_ARGS=(test -scheme SilkPlayer -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO)
+    XCODEBUILD_ARGS=(test -scheme SilkPlayer -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO TEST_RUNNER_GITHUB_ACTIONS=true)
     if [[ -n "${FILTER_PATTERN}" ]]; then
         XCODEBUILD_ARGS+=(-only-testing:"SilkPlayerTests/${FILTER_PATTERN}")
     fi
