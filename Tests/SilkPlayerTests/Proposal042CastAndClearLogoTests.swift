@@ -1,10 +1,6 @@
 import XCTest
 @testable import SilkPlayer
-#if GITHUB_ACTIONS
-@testable import SilkCoreKitMock
-#else
 import SilkCoreKit
-#endif
 
 @MainActor
 final class Proposal042CastAndClearLogoTests: XCTestCase {
