@@ -318,9 +318,9 @@
 
 ---
 
-## 提案 062: 左侧媒体源边栏统一多协议扩展与播放窗口净化 [2.5.0 底座落地 + 2.6.0 协议扩展规划]
+## ~~提案 062: 左侧媒体源边栏统一多协议扩展与播放窗口净化~~ [已在 2.6.0 落地销项]
 
-> 建档日期：2026-12-14 | 排期状态：`2.5.0` 完成播放窗口净化与左侧边栏底座重构；`WebDAV` / `Jellyfin` 等新协议按本架构在 `2.6.0+` 平滑接入 | 关联模块：`SilkPlayer`（`EmptyPlaybackView.swift`、`AppShellView.swift`、`SilkCoreKitMock.swift`）、`SilkCoreKit`（`SilkProLibraryView.swift`、`SilkProLiveView.swift`、`SilkSMBMountService.swift`、`SilkMediaLibraryEngine.swift`）
+> 建档日期：2026-12-14 | 定稿日期：2026-12-20 | 排期状态：`2.5.0` 完成播放窗口净化与左侧边栏底座重构；`2.6.0` 已落地 `WebDAV` 与 `Jellyfin / Emby` 媒体服务器多协议接入 | 关联模块：`SilkPlayer`（`EmptyPlaybackView.swift`、`AppShellView.swift`、`SilkCoreKitMock.swift`）、`SilkCoreKit`（`SilkProLibraryView.swift`、`SilkProLiveView.swift`、`SilkSMBMountService.swift`、`SilkWebDAVClient.swift`、`SilkMediaServerClient.swift`、`SilkMediaLibraryEngine.swift`）
 
 ### 1. 架构原则与界面分工
 1. **播放窗口极简边界**：
@@ -338,9 +338,9 @@
 
 ---
 
-## 提案 063: 杜比视界 Profile 7（UHD 蓝光）实时转 Profile 8.1 硬解直通 [2.6.0 排期]
+## ~~提案 063: 杜比视界 Profile 7（UHD 蓝光）实时转 Profile 8.1 硬解直通~~ [已在 2.6.0 落地销项]
 
-> 建档日期：2026-12-15 | 排期状态：已纳入 `2.6.0` 实施排期（不阻塞当前 `2.5.0` 发版）| 关联模块：`SilkCoreKit/Engine`（`SilkDemuxer.swift`、`SilkDynamicVisionPackager.swift`、`SilkPlayerEngine.swift`、`SilkMediaFormatHelper.swift`）、`SilkPlayer`（媒体检查器与 Mock 桩同步）
+> 建档日期：2026-12-15 | 定稿日期：2026-12-20 | 排期状态：已在 `2.6.0` 完成闭源自研 RPU 转换、`AVSampleBufferDisplayLayer` 硬解直通与检查器透出并验证通过 | 关联模块：`SilkCoreKit/Engine`（`SilkDemuxer.swift`、`SilkDolbyVisionRPUConverter.swift`、`SilkDynamicVisionPackager.swift`、`SilkPlayerEngine.swift`、`SilkMediaFormatHelper.swift`）、`SilkPlayer`（媒体检查器与 Mock 桩同步）
 
 ### 1. 需求背景与问题边界
 - **蓝光原盘与 REMUX 痛点**：UHD 蓝光原盘（M2TS / MKV REMUX）中的杜比视界多为 Profile 7（双层 BL + EL + RPU）。macOS `AVSampleBufferDisplayLayer` 仅原生支持单层 Profile 5 / 8.1 / 8.4 硬件直通，无法直接消费 Profile 7 增强层，导致目前只能降级播放 HDR10 基础层或走高功耗软解路线。
@@ -364,6 +364,53 @@
 ### 4. 验收标准
 - 使用 Profile 7 MEL 与 FEL 测试样片（MKV / M2TS）在 XDR 屏幕实机验证：成功激活系统级杜比视界直通且色彩/亮度曲线正常，CPU 占用接近常规 Profile 8.1 硬解水平；
 - 确认零新增第三方开源依赖、`@rpath` 依赖审计、双架构编译及异常帧 Metal 回退全通过。
+
+---
+
+## ~~提案 064: 全屏模式下隐藏窗口置顶图钉与顶栏自适应减法~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-20 | 定稿日期：2026-12-20 | 排期状态：已在 `2.6.0` 落地 | 关联模块：`SilkPlayer`（`PlayerHUDView.swift`、`HUDControlButtons.swift`、`PlayerWindowManager.swift`、`PlayerCommands.swift`）
+
+### 1. 需求背景与目标
+- macOS 原生全屏窗口独占独立 Space，不存在与桌面其他普通窗口叠层竞争的「窗口置顶」语义；当前全屏态顶栏仍常驻显示图钉按钮，属于当前态无视觉反馈、仅在退回窗口后才生效的冗余控件。
+- 在全屏模式下隐藏置顶图钉按钮，使顶栏视觉更克制专业，退回普通窗口模式后恢复显示与原有的置顶偏好状态。
+
+### 2. 交互与布局要求
+1. **全屏态隐藏，窗口态恢复**：
+   - 处于全屏模式（`isFullscreen == true`）时隐藏顶栏右侧窗口置顶图钉按钮；退出全屏回到普通窗口模式后恢复显示图钉按钮，不清除、不改写用户已保存的 `keepWindowOnTop` 偏好状态。
+   - 建议同步在全屏期间静默忽略/禁用窗口置顶快捷键触发，避免 UI 隐藏期间误改后台偏好。
+2. **顶栏自适应防碰撞同步**：
+   - 同步更新 `HUDTopBarLayoutEngine` 的右侧预留宽度测算，在全屏态扣除图钉按钮占位，使「返回」按钮与居中媒体信息/标题胶囊自然贴边自适应，不残留隐形空白占位。
+
+### 3. 验收标准
+- 进入全屏后顶栏仅保留返回与媒体信息等有效控件，居中胶囊与右侧控件间距紧凑自然；
+- 窗口模式下先开启置顶再进入全屏、随后退出全屏：全屏内不显示图钉，退回普通窗口后图钉按钮与置顶悬浮状态完整恢复。
+
+---
+
+## ~~提案 065: 移除顶栏媒体信息按钮并收口至右键「媒体属性」菜单及弹窗视觉优化~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-20 | 定稿日期：2026-12-20 | 排期状态：已在 `2.6.0` 落地 | 关联模块：`SilkPlayer`（`PlayerHUDView.swift`、`HUDControlButtons.swift`、`VideoView.swift`、`SilkUnifiedDrawerView.swift`）
+
+### 1. 需求背景与目标
+- 移除顶栏独立媒体信息按钮，进一步精简播放态顶栏元素；不采用“点击左上角片名触发”的隐藏交互方案，避免与窗口拖拽、双击缩放职责冲突且降低发现成本。
+- 改为在播放器右键菜单直接新增单层「媒体属性」菜单项（不设二级菜单），并顺带优化媒体属性弹出界面的透明度与信息呈现，提升整体视觉精致度与可读性。
+
+### 2. 交互与界面要求
+1. **顶栏移除与布局同步**：
+   - 移除播放态顶栏媒体信息按钮；
+   - 同步更新 `HUDTopBarLayoutEngine` 预留宽度测算，避免移除按钮后残留隐形空白占位。
+2. **右键菜单单层入口**：
+   - 在 `VideoView` 右键 `NSMenu` 中直接新增一级菜单项「媒体属性」，不增加二级子菜单；
+   - 若既有系统菜单栏或快捷键已绑定媒体信息开关，保持文案与快捷键映射一致，不破坏原有快捷键语义。
+3. **媒体属性弹窗视觉优化**：
+   - 适当优化 `SilkMediaInspectorView` 的背景透明度、材质层次、间距与信息分组排版，确保在明暗不同视频画面背景下仍具备清晰对比度与克制观感。
+
+### 3. 验收标准
+- 播放态顶栏不再显示媒体信息按钮，左上角片名维持纯展示与窗口拖拽/双击缩放行为；
+- 右键菜单可直接点击一级项「媒体属性」呼出或切换弹窗（无二级子菜单），已有快捷键与系统菜单项工作正常；
+- 媒体属性弹窗在亮色、暗色及高动态画面背景下均保持舒适的透明度与清晰的层级信息呈现。
+
 
 
 
