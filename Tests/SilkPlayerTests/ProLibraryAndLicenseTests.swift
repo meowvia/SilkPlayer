@@ -1133,6 +1133,29 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         XCTAssertTrue(settings.singleWindowMode)
         winMgr.openNewWindow()
         XCTAssertEqual(openedSessionIds.count, 1)
+
+        // 5. Closing the primary window (e.g. keepInDockOnClose) must unregister session via windowWillClose
+        // and reopen as a primary window (isSecondaryWindow == false), not a secondary blank window.
+        settings.dualWindowPlaybackEnabled = true
+        winMgr.unregisterSession(id: primarySession.id)
+        let closingWindow = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 960, height: 540),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        let closingSession = PlayerWindowSession(id: UUID(), window: closingWindow, isLoadedProvider: { false })
+        let closingDelegate = PlayerWindowDelegate(session: closingSession, player: nil)
+        closingSession.windowDelegate = closingDelegate
+        closingWindow.delegate = closingDelegate
+        winMgr.registerSession(closingSession)
+        closingDelegate.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: closingWindow))
+        XCTAssertTrue(winMgr.sessions.isEmpty)
+
+        winMgr.openNewWindow()
+        XCTAssertEqual(openedSessionIds.count, 2)
+        let reopenedLaunch = winMgr.peekPreparedWindowLaunch(for: openedSessionIds[1])
+        XCTAssertEqual(reopenedLaunch?.isSecondaryWindow, false)
     }
 
     func testSubtitleParserMultiFormatEncodingsAndTopPositioning() throws {
@@ -1599,5 +1622,30 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         let reloaded = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
         await reloaded.reloadItems()
         XCTAssertEqual(reloaded.items.first?.countryCodes, ["CN", "HK", "JP"])
+    }
+
+    func testMemoryReclaimForSourceSwitchAndWindowCleanup() async throws {
+        let root = try makeTempDir()
+        let dbURL = root.appendingPathComponent("reclaim_test.sqlite")
+        let engine = SilkMediaLibraryEngine(databaseURL: dbURL, usePersistentBookmarkStorage: false)
+
+        await engine.reclaimMemory(clearPosterCache: false)
+        await engine.reclaimMemory(clearPosterCache: true)
+        await engine.reclaimMemoryForSourceSwitch(to: "source-next")
+
+        let manager = PlayerWindowManager.shared
+        manager.openSettings(initialTab: 0)
+        let openedWindow = try XCTUnwrap(manager.settingsWindow)
+        XCTAssertNotNil(openedWindow.contentView)
+        manager.closeSettings()
+        XCTAssertNil(manager.settingsWindow)
+        XCTAssertNil(openedWindow.contentView)
+
+        let session = PlayerWindowSession()
+        manager.registerSession(session)
+        manager.enqueuePendingFiles(["/tmp/reclaim_pending.mkv"])
+        XCTAssertTrue(manager.hasPendingFiles)
+        manager.unregisterSession(id: session.id)
+        XCTAssertFalse(manager.hasPendingFiles)
     }
 }

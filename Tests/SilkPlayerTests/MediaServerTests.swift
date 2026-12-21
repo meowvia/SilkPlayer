@@ -144,6 +144,7 @@ final class MediaServerTests: XCTestCase {
 
         let movie = decoded.items[0]
         XCTAssertEqual(movie.tmdbId, 157336)
+        XCTAssertEqual(movie.fileName, "Interstellar.2014.2160p.mkv")
         XCTAssertEqual(movie.resolutionTag, "4K")
         XCTAssertEqual(movie.videoCodecTag, "HEVC")
         XCTAssertEqual(movie.audioSpecTag, "TRUEHD 7.1")
@@ -151,6 +152,7 @@ final class MediaServerTests: XCTestCase {
         XCTAssertTrue(movie.isHDR)
         XCTAssertEqual(movie.countryCodes, ["US"])
         XCTAssertEqual(movie.credits.first?.name, "Christopher Nolan")
+        XCTAssertNil(movie.credits.first?.tmdbPersonId)
         XCTAssertEqual(movie.posterUrl, "https://media.example.local:8920/jellyfin/Items/item-m1/Images/Primary?tag=img-1&maxWidth=640&quality=90")
         XCTAssertEqual(movie.clearLogoUrl, "https://media.example.local:8920/jellyfin/Items/item-m1/Images/Logo?tag=logo-1&maxWidth=640&quality=90")
         XCTAssertTrue(movie.directStreamUrl.contains("/Videos/item-m1/stream?static=true&MediaSourceId=ms-1&Container=mkv"))
@@ -160,6 +162,28 @@ final class MediaServerTests: XCTestCase {
         XCTAssertEqual(ep.seasonNumber, 1)
         XCTAssertEqual(ep.episodeNumber, 1)
         XCTAssertEqual(ep.posterUrl, "https://media.example.local:8920/jellyfin/Items/ser-1/Images/Primary?tag=ser-img&maxWidth=640&quality=90")
+
+        // Verify Windows backslash Path separation and Emby numeric Person.Id exclusion
+        let winJSON = """
+        {
+          "TotalRecordCount": 1,
+          "Items": [
+            {
+              "Id": "win-1",
+              "Name": "Avatar",
+              "Type": "Movie",
+              "Path": "D:\\\\Movies\\\\Avatar (2009)\\\\Avatar.2009.mkv",
+              "Container": "mkv",
+              "People": [
+                { "Id": "4291", "Name": "Sam Worthington", "Role": "Jake", "Type": "Actor" }
+              ]
+            }
+          ]
+        }
+        """
+        let winDecoded = try SilkMediaServerClient.decodeItemsResponse(data: Data(winJSON.utf8), kind: .emby, baseURL: baseURL)
+        XCTAssertEqual(winDecoded.items.first?.fileName, "Avatar.2009.mkv")
+        XCTAssertNil(winDecoded.items.first?.credits.first?.tmdbPersonId)
     }
 
     // MARK: - 3. Engine Ingestion, TMDB Bypass & Remote Direct-Play Routing (062-2)

@@ -49,32 +49,38 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
 
     private func buildSyntheticProfile7RPUNALU(
         isFEL: Bool,
+        vdrRpuProfile: UInt64 = 1,
+        coefLog2Denom: UInt32 = 23,
+        elBitDepthMinus8Raw: UInt32 = 2,
         includeDM: Bool = true,
-        includeStartCodeLikeDMBytes: Bool = false
+        includeStartCodeLikeDMBytes: Bool = false,
+        includeDMv2: Bool = false
     ) -> Data {
         var w = SpecBitWriter()
+        let coefLen = Int(coefLog2Denom)
+        let elBitDepth = Int(elBitDepthMinus8Raw & 0xFF) + 8
         // rpu_data_header
-        w.writeBits(2, count: 6)      // rpu_type = 2
-        w.writeBits(18, count: 11)    // rpu_format = 18 ((18 & 0x700) == 0)
-        w.writeBits(6, count: 4)      // vdr_rpu_profile = 6 (P7)
-        w.writeBits(0, count: 4)      // vdr_rpu_level = 0
-        w.writeBit(1)                 // vdr_seq_info_present_flag = 1
-        w.writeBit(0)                 // chroma_resampling_explicit_filter_flag
-        w.writeBits(0, count: 2)      // coefficient_data_type = 0 (fixed)
-        w.writeUE(23)                 // coefficient_log2_denom = 23
-        w.writeBits(1, count: 2)      // vdr_rpu_normalized_idc = 1
-        w.writeBit(0)                 // BL_video_full_range_flag = 0
-        w.writeUE(2)                  // BL_bit_depth_minus8 = 2 (10-bit)
-        w.writeUE(2)                  // EL_bit_depth_minus8 = 2 (10-bit)
-        w.writeUE(4)                  // vdr_bit_depth_minus8 = 4 (12-bit)
-        w.writeBit(0)                 // spatial_resampling_filter_flag
-        w.writeBits(0, count: 3)      // reserved_zero_3bits
-        w.writeBit(isFEL ? 1 : 0)     // el_spatial_resampling_filter_flag
-        w.writeBit(0)                 // disable_residual_flag = 0 (P7)
-        w.writeBit(includeDM ? 1 : 0) // vdr_dm_metadata_present_flag
-        w.writeBit(0)                 // use_prev_vdr_rpu_flag = 0
+        w.writeBits(2, count: 6)             // rpu_type = 2
+        w.writeBits(18, count: 11)           // rpu_format = 18 ((18 & 0x700) == 0)
+        w.writeBits(vdrRpuProfile, count: 4) // vdr_rpu_profile = 1 (standard P7)
+        w.writeBits(0, count: 4)             // vdr_rpu_level = 0
+        w.writeBit(1)                        // vdr_seq_info_present_flag = 1
+        w.writeBit(0)                        // chroma_resampling_explicit_filter_flag
+        w.writeBits(0, count: 2)             // coefficient_data_type = 0 (fixed)
+        w.writeUE(coefLog2Denom)             // coefficient_log2_denom
+        w.writeBits(1, count: 2)             // vdr_rpu_normalized_idc = 1
+        w.writeBit(0)                        // BL_video_full_range_flag = 0
+        w.writeUE(2)                         // BL_bit_depth_minus8 = 2 (10-bit)
+        w.writeUE(elBitDepthMinus8Raw)       // EL_bit_depth_minus8 (+ optional upper 8-bit ext_mapping_idc)
+        w.writeUE(4)                         // vdr_bit_depth_minus8 = 4 (12-bit)
+        w.writeBit(0)                        // spatial_resampling_filter_flag
+        w.writeBits(0, count: 3)             // dm_compression / reserved_zero_3bits
+        w.writeBit(isFEL ? 1 : 0)            // el_spatial_resampling_filter_flag
+        w.writeBit(0)                        // disable_residual_flag = 0 (P7)
+        w.writeBit(includeDM ? 1 : 0)        // vdr_dm_metadata_present_flag
+        w.writeBit(0)                        // use_prev_vdr_rpu_flag = 0
 
-        // rpu_data_mapping
+        // rpu_data_mapping (ETSI GS CCM 001 / FFmpeg dovi_rpudec.c order)
         w.writeUE(0) // vdr_rpu_id
         w.writeUE(0) // mapping_color_space
         w.writeUE(0) // mapping_chroma_format_idc
@@ -84,17 +90,24 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
             w.writeBits(1023, count: 10)
         }
 
+        // NLQ pivots & method precede partition counts and mapping curves
+        w.writeBits(0, count: 3)      // nlq_method_idc = 0 (LINEAR_DZ)
+        w.writeBits(0, count: 10)     // nlq_pivots[0]
+        w.writeBits(1023, count: 10)  // nlq_pivots[1]
+        w.writeUE(0)                  // num_x_partitions_minus1 = 0
+        w.writeUE(0)                  // num_y_partitions_minus1 = 0
+
         for cmp in 0..<3 {
             if isFEL && cmp > 0 {
                 // MMR mapping (order 2 -> mmr_order_minus1 = 1)
                 w.writeUE(1)
                 w.writeBits(1, count: 2)
                 w.writeSE(0)
-                w.writeBits(12345, count: 23)
+                w.writeBits(12345, count: coefLen)
                 for _ in 0..<2 {
                     for _ in 0..<7 {
                         w.writeSE(0)
-                        w.writeBits(4096, count: 23)
+                        w.writeBits(4096, count: coefLen)
                     }
                 }
             } else {
@@ -103,32 +116,27 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
                 w.writeUE(0)
                 w.writeBit(0)
                 w.writeSE(0)
-                w.writeBits(0, count: 23)
+                w.writeBits(0, count: coefLen)
                 w.writeSE(1)
-                w.writeBits(0, count: 23)
+                w.writeBits(0, count: coefLen)
             }
         }
 
-        // NLQ (present because disable_residual_flag == 0)
-        w.writeBits(0, count: 3)      // nlq_method_idc = 0 (LINEAR_DZ)
-        w.writeBits(0, count: 10)     // nlq_pivots[0]
-        w.writeBits(1023, count: 10)  // nlq_pivots[1]
-        w.writeUE(0)                  // num_x_partitions_minus1 = 0
-        w.writeUE(0)                  // num_y_partitions_minus1 = 0
+        // 3-channel NLQ residual coefficients
         for _ in 0..<3 {
-            w.writeBits(isFEL ? 64 : 0, count: 10) // nlq_offset
-            w.writeUE(1)                           // vdr_in_max_int
-            w.writeBits(0, count: 23)              // vdr_in_max
-            w.writeUE(isFEL ? 2 : 0)               // linear_deadzone_slope_int
-            w.writeBits(isFEL ? 100 : 0, count: 23)
-            w.writeUE(0)                           // linear_deadzone_threshold_int
-            w.writeBits(isFEL ? 50 : 0, count: 23)
+            w.writeBits(isFEL ? 64 : 0, count: elBitDepth) // nlq_offset
+            w.writeUE(1)                                    // vdr_in_max_int
+            w.writeBits(0, count: coefLen)                  // vdr_in_max
+            w.writeUE(isFEL ? 2 : 0)                        // linear_deadzone_slope_int
+            w.writeBits(isFEL ? 100 : 0, count: coefLen)
+            w.writeUE(0)                                    // linear_deadzone_threshold_int
+            w.writeBits(isFEL ? 50 : 0, count: coefLen)
         }
 
         if includeDM {
             w.writeUE(0) // affected_dm_metadata_id
             w.writeUE(0) // current_dm_metadata_id
-            w.writeBit(1) // scene_refresh_flag
+            w.writeUE(1) // scene_refresh_flag (ue(v))
             // 509 fixed DM bits
             for i in 0..<9 { w.writeBits(i == 0 ? 0x4000 : 0, count: 16) } // YCCtoRGB
             for _ in 0..<3 { w.writeBits(0, count: 32) }                   // offset
@@ -145,8 +153,9 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
             w.writeBits(3079, count: 12)  // source_max_PQ
             w.writeBits(42, count: 10)    // source_diagonal
 
-            // Extension blocks: L1 (5 bytes) + optional L6 (8 bytes)
+            // DM v1 extension blocks: L1 (5 bytes) + optional L6 (8 bytes)
             w.writeUE(includeStartCodeLikeDMBytes ? 2 : 1)
+            w.alignToByte()
             w.writeUE(5)
             w.writeBits(1, count: 8) // L1
             w.writeBits(10, count: 12)
@@ -161,6 +170,16 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
                 w.writeBits(0x0100, count: 16)
                 w.writeBits(1000, count: 16)
                 w.writeBits(400, count: 16)
+            }
+
+            if includeDMv2 {
+                // DM v2 extension block (CMv4.0 L254, 2 bytes)
+                w.writeUE(1)
+                w.alignToByte()
+                w.writeUE(2)
+                w.writeBits(254, count: 8)
+                w.writeBits(0, count: 8)
+                w.writeBits(2, count: 8)
             }
         }
 
@@ -177,6 +196,20 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
         var nalu = Data([0x7C, 0x01]) // HEVC UNSPEC62
         nalu.append(contentsOf: SilkDolbyVisionRPUConverter.escapeRBSP(rbsp))
         return nalu
+    }
+
+    private func dataFromHex(_ hex: String) -> Data {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(hex.count / 2)
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            if let b = UInt8(hex[idx..<next], radix: 16) {
+                bytes.append(b)
+            }
+            idx = next
+        }
+        return Data(bytes)
     }
 
     // MARK: - Tests
@@ -228,9 +261,87 @@ final class DolbyVisionRPUConverterTests: XCTestCase {
             XCTFail("Expected converted P8.1 RPU to report alreadyCompatible, got: \(secondPass)")
             return
         }
-        XCTAssertEqual(outInfo.vdrRpuProfile, 6)
+        XCTAssertEqual(outInfo.vdrRpuProfile, 1)
         XCTAssertTrue(outInfo.disableResidual)
         XCTAssertFalse(outInfo.elSpatialResamplingFilter)
+        XCTAssertFalse(outInfo.isProfile7Source)
+    }
+
+    func testRealAwakenGirlProfile7UNSPEC62ConversionAndDMRealignment() {
+        // Real UNSPEC62 NALU fixtures extracted from awaken-girl.4K.HDR.DV.mkv (Packets 0 & 1)
+        let packet0Hex = "7c011908090840613650af003ff801ffc00ffc001fffa000001000000d0000030080000068000004000003000040000020000020000003000400000302000003020000030000400000200000200000392b300001af512b37cfe758e12b3226500000080000030040000003004000000300e1b112180c3052f1847028a000000d31f2d7fff8000003000003000003000301007c070a8a300802d36a94810114007dc402800000030000030000090603e8000103e803d01399269380"
+        let packet1Hex = "7c011908090840613650af003ff801ffc00ffc001fffa000001000000d0000030080000068000004000003000040000020000020000003000400000302000003020000030000400000200000200000392b300001af512b37cfe758e12b3226500000080000030040000003004000000300e1b112180c3052f1847028a000000d31f2d7fff8000003000003000003000301007c070a8a300802d36a94810113f87cc402800000030000030000090603e8000103e803d0b72d1a1580"
+
+        for (idx, hex) in [packet0Hex, packet1Hex].enumerated() {
+            let p7NALU = dataFromHex(hex)
+            XCTAssertEqual(p7NALU.count, 187, "Fixture \(idx) length mismatch")
+
+            let converted = SilkDolbyVisionRPUConverter.convertProfile7NALUToProfile81(p7NALU)
+            guard case .converted(let p81NALU, let srcInfo) = converted else {
+                XCTFail("Expected real awaken-girl P7 NALU[\(idx)] to convert cleanly, got: \(converted)")
+                return
+            }
+            XCTAssertTrue(srcInfo.isProfile7Source)
+            XCTAssertEqual(srcInfo.vdrRpuProfile, 1)
+            XCTAssertFalse(srcInfo.disableResidual)
+            XCTAssertTrue(srcInfo.elSpatialResamplingFilter)
+            XCTAssertEqual(srcInfo.blBitDepth, 10)
+            XCTAssertEqual(srcInfo.elBitDepth, 10)
+            XCTAssertEqual(srcInfo.vdrBitDepth, 12)
+            XCTAssertLessThan(p81NALU.count, p7NALU.count)
+
+            let body = [UInt8](p81NALU.dropFirst(2))
+            guard let rbsp = SilkDolbyVisionRPUConverter.unescapeRBSP(body[...]) else {
+                XCTFail("Converted awaken-girl P8.1 RBSP unescape failed")
+                return
+            }
+            XCTAssertEqual(rbsp.first, 0x19)
+            XCTAssertEqual(rbsp.last, 0x80)
+            let crcIdx = rbsp.count - 5
+            let storedCRC =
+                (UInt32(rbsp[crcIdx]) << 24) |
+                (UInt32(rbsp[crcIdx + 1]) << 16) |
+                (UInt32(rbsp[crcIdx + 2]) << 8) |
+                UInt32(rbsp[crcIdx + 3])
+            XCTAssertEqual(storedCRC, SilkDolbyVisionRPUConverter.mpeg2CRC32(rbsp[1..<crcIdx]))
+
+            let secondPass = SilkDolbyVisionRPUConverter.convertProfile7NALUToProfile81(p81NALU)
+            guard case .alreadyCompatible(_, let outInfo) = secondPass else {
+                XCTFail("Expected converted awaken-girl P8.1 NALU[\(idx)] to re-parse as compatible, got: \(secondPass)")
+                return
+            }
+            XCTAssertEqual(outInfo.vdrRpuProfile, 1)
+            XCTAssertTrue(outInfo.disableResidual)
+            XCTAssertFalse(outInfo.elSpatialResamplingFilter)
+            XCTAssertFalse(outInfo.isProfile7Source)
+        }
+    }
+
+    func testProfile7ConversionWithDMv2HighDenomAndExtMappingIDC() {
+        let p7WithDMv2 = buildSyntheticProfile7RPUNALU(
+            isFEL: true,
+            vdrRpuProfile: 1,
+            coefLog2Denom: 24,
+            elBitDepthMinus8Raw: (0x01 << 8) | 2,
+            includeDM: true,
+            includeStartCodeLikeDMBytes: true,
+            includeDMv2: true
+        )
+        let firstPass = SilkDolbyVisionRPUConverter.convertProfile7NALUToProfile81(p7WithDMv2)
+        guard case .converted(let outNALU, let srcInfo) = firstPass else {
+            XCTFail("Expected P7 RPU with DMv2 and denom=24 to convert, got: \(firstPass)")
+            return
+        }
+        XCTAssertTrue(srcInfo.isProfile7Source)
+        XCTAssertEqual(srcInfo.elBitDepth, 10)
+
+        let secondPass = SilkDolbyVisionRPUConverter.convertProfile7NALUToProfile81(outNALU)
+        guard case .alreadyCompatible(_, let outInfo) = secondPass else {
+            XCTFail("Expected converted P8.1 with DMv2 to re-parse cleanly, got: \(secondPass)")
+            return
+        }
+        XCTAssertEqual(outInfo.vdrRpuProfile, 1)
+        XCTAssertTrue(outInfo.disableResidual)
         XCTAssertFalse(outInfo.isProfile7Source)
     }
 

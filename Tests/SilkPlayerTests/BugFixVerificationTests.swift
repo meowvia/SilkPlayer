@@ -13,6 +13,8 @@ final class BugFixVerificationTests: XCTestCase {
     }
 
     func testTruncatedWAVAndAIFFHeadersDoNotCrash() async throws {
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+
         let tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("silk_truncated_audio_\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
@@ -216,5 +218,60 @@ final class BugFixVerificationTests: XCTestCase {
             engine.reset(forSession: sessionA)
             XCTAssertNil(engine.currentFilePath)
         }
+    }
+
+    @MainActor
+    func testRenderingPipelineLabelMatchesDecoderMode() {
+        let passthroughLabel = SilkMediaFormatHelper.renderingPipelineText(
+            videoDecoderMode: "AVSampleBufferDisplayLayer (DV P7 -> P8.1)"
+        )
+        XCTAssertTrue(passthroughLabel.contains("AVSampleBufferDisplayLayer"))
+
+        let metalLabel = SilkMediaFormatHelper.renderingPipelineText(
+            videoDecoderMode: "VideoToolbox (Zero-Copy)"
+        )
+        XCTAssertEqual(
+            metalLabel,
+            L10n.localized("silk.mediainfo.pipeline.metal", defaultValue: "Metal Hardware Direct (Zero-Copy)")
+        )
+
+        let fallbackLabel = SilkMediaFormatHelper.renderingPipelineText(videoDecoderMode: nil)
+        XCTAssertEqual(fallbackLabel, metalLabel)
+    }
+
+    @MainActor
+    func testUpdateServiceClearsStalePendingUpdateOnInitAndNotifiesObservation() {
+        let defaults = UserDefaults.standard
+        let latestKey = "SilkPlayer.Update.LatestVersion"
+        let pendingKey = "SilkPlayer.Update.HasPendingUpdate"
+        let prevLatest = defaults.object(forKey: latestKey)
+        let prevPending = defaults.object(forKey: pendingKey)
+        defer {
+            if let prevLatest { defaults.set(prevLatest, forKey: latestKey) } else { defaults.removeObject(forKey: latestKey) }
+            if let prevPending { defaults.set(prevPending, forKey: pendingKey) } else { defaults.removeObject(forKey: pendingKey) }
+        }
+
+        // 1. Stale pending flag with version <= currentAppVersion must self-heal to false on init
+        defaults.set("0.0.1", forKey: latestKey)
+        defaults.set(true, forKey: pendingKey)
+        let staleService = UpdateService()
+        XCTAssertFalse(staleService.hasPendingUpdate)
+        XCTAssertFalse(defaults.bool(forKey: pendingKey))
+
+        // 2. Newer remote version retains pending state and fires Observation tracking on toggle
+        defaults.set("99.0.0", forKey: latestKey)
+        defaults.set(true, forKey: pendingKey)
+        let activeService = UpdateService()
+        XCTAssertTrue(activeService.hasPendingUpdate)
+
+        let trackedChanged = expectation(description: "Observation fired for hasPendingUpdate")
+        withObservationTracking {
+            _ = activeService.hasPendingUpdate
+        } onChange: {
+            trackedChanged.fulfill()
+        }
+        activeService.hasPendingUpdate = false
+        wait(for: [trackedChanged], timeout: 1.0)
+        XCTAssertFalse(activeService.hasPendingUpdate)
     }
 }

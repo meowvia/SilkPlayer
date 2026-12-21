@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import zlib
 import SilkCoreKit
 @testable import SilkPlayer
 
@@ -218,6 +219,78 @@ final class LiveStreamTier2Tests: XCTestCase {
         let pruned = epg.pruneExpiredPrograms(referenceDate: futureDate)
         XCTAssertEqual(pruned, 2)
         XCTAssertNil(epg.snapshot(for: channelById, at: futureDate))
+    }
+
+    func testDecompressGzipMultipleBlocksExceeding64KBWithoutTruncation() throws {
+        guard !isCIMockEnvironment else { return }
+
+        let now = try XCTUnwrap(SilkLiveXMLTVParser.parseXMLTVDate("20261215120000 +0000"))
+        var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv>\n"
+        xml += "<channel id=\"ch.large\"><display-name>Large Channel</display-name></channel>\n"
+        let channelCount = 600
+        for i in 0..<channelCount {
+            xml += "<channel id=\"ch.\(i)\"><display-name>Channel \(i) HD</display-name></channel>\n"
+            xml += "<programme start=\"20261215113000 +0000\" stop=\"20261215123000 +0000\" channel=\"ch.\(i)\">"
+            xml += "<title>Program \(i) - " + String(repeating: "X", count: 160) + "</title>"
+            xml += "</programme>\n"
+        }
+        xml += "</tv>"
+        let originalData = Data(xml.utf8)
+        XCTAssertGreaterThan(originalData.count, 130_000, "Fixture must span multiple 64KB inflate buffers")
+
+        let compressedData = try gzipCompress(originalData)
+        let decompressed = SilkLiveXMLTVParser.decompressGzipIfNeeded(compressedData)
+        XCTAssertEqual(decompressed, originalData)
+
+        let parsed = SilkLiveXMLTVParser.parse(data: compressedData, referenceDate: now)
+        XCTAssertEqual(parsed.retainedCount, channelCount)
+        XCTAssertEqual(parsed.programsByChannelKey["ch.\(channelCount - 1)"]?.first?.title.hasPrefix("Program \(channelCount - 1)"), true)
+    }
+
+    private func gzipCompress(_ input: Data) throws -> Data {
+        var stream = z_stream()
+        let initRet = deflateInit2_(
+            &stream,
+            Z_DEFAULT_COMPRESSION,
+            Z_DEFLATED,
+            15 + 16,
+            8,
+            Z_DEFAULT_STRATEGY,
+            ZLIB_VERSION,
+            Int32(MemoryLayout<z_stream>.size)
+        )
+        guard initRet == Z_OK else {
+            throw NSError(domain: "GzipTest", code: Int(initRet))
+        }
+        defer { deflateEnd(&stream) }
+
+        var output = Data()
+        let chunkSize = 16 * 1024
+        var outBuf = [UInt8](repeating: 0, count: chunkSize)
+
+        let ok = input.withUnsafeBytes { rawPtr -> Bool in
+            guard let base = rawPtr.bindMemory(to: Bytef.self).baseAddress else { return false }
+            stream.next_in = UnsafeMutablePointer(mutating: base)
+            stream.avail_in = uInt(input.count)
+            while true {
+                var ret: Int32 = Z_OK
+                let produced: Int = outBuf.withUnsafeMutableBytes { outPtr in
+                    stream.next_out = outPtr.bindMemory(to: Bytef.self).baseAddress
+                    stream.avail_out = uInt(chunkSize)
+                    ret = deflate(&stream, Z_FINISH)
+                    return chunkSize - Int(stream.avail_out)
+                }
+                if produced > 0 {
+                    output.append(outBuf, count: produced)
+                }
+                if ret == Z_STREAM_END { return true }
+                if ret != Z_OK { return false }
+            }
+        }
+        if !ok {
+            throw NSError(domain: "GzipTest", code: -1)
+        }
+        return output
     }
 
     // MARK: - 4. Apple TV-Style Quick Channel Dock Layout & Avoidance

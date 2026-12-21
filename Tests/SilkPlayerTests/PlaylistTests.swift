@@ -2593,4 +2593,67 @@ final class PlaylistRegressionTests: XCTestCase {
         XCTAssertFalse(resolved[0].frame.intersects(resolved[1].frame), "Clamped/co-located PGS bitmap parts must not overlap")
         XCTAssertLessThanOrEqual(resolved[0].frame.maxY, resolved[1].frame.minY)
     }
+
+    @MainActor
+    func testPlaylistManualReorderDualAndUnifiedModes() {
+        let suiteName = "com.silkplayer.tests.reorder.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let v1 = PlaylistItem(from: MediaItem(path: "/media/v1.mp4", title: "V1", fileSize: 100))
+        let v2 = PlaylistItem(from: MediaItem(path: "/media/v2.mp4", title: "V2", fileSize: 100))
+        let v3 = PlaylistItem(from: MediaItem(path: "/media/v3.mp4", title: "V3", fileSize: 100))
+        let a1 = PlaylistItem(from: MediaItem(path: "/media/a1.flac", title: "A1", fileSize: 100))
+
+        // 1. Dual playlist mode: reorder video items and track currentIndex
+        let manager = PlaylistManager(
+            isPersistenceEnabled: false,
+            autoRestore: false,
+            itemsStorageKey: "reorder.items",
+            indexStorageKey: "reorder.index",
+            modeStorageKey: "reorder.mode",
+            userDefaults: defaults
+        )
+        manager.isDualPlaylistMode = true
+        manager.setPlaylist(playlistItems: [v1, v2, v3], startingIndex: 1) // current = V2
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+
+        // Move V3 (index 2) to top (destination 0) -> [V3, V1, V2]
+        let movedTop = manager.moveItem(id: v3.id, toOffset: 0)
+        XCTAssertTrue(movedTop)
+        XCTAssertEqual(manager.videoItems.map(\.id), [v3.id, v1.id, v2.id])
+        XCTAssertEqual(manager.currentIndex, 2)
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+
+        // Move V3 (index 0) to end (destination 3) -> [V1, V2, V3]
+        let movedBottom = manager.moveItem(id: v3.id, toOffset: 3)
+        XCTAssertTrue(movedBottom)
+        XCTAssertEqual(manager.videoItems.map(\.id), [v1.id, v2.id, v3.id])
+        XCTAssertEqual(manager.currentIndex, 1)
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+
+        // No-op drag onto self returns false
+        XCTAssertFalse(manager.moveItem(id: v2.id, toOffset: 1))
+        XCTAssertFalse(manager.moveItem(id: v2.id, toOffset: 2))
+
+        // 2. Unified mode: reorder across video & audio items while tracking currentIndex
+        manager.appendItem(a1)
+        manager.isDualPlaylistMode = false
+        let unifiedBefore = manager.items.map(\.id)
+        XCTAssertEqual(unifiedBefore.count, 4)
+
+        // Move audio item A1 above all videos (destination 0)
+        let movedCross = manager.moveItem(id: a1.id, toOffset: 0)
+        XCTAssertTrue(movedCross)
+        XCTAssertEqual(manager.items.first?.id, a1.id)
+        XCTAssertEqual(manager.items.map(\.id), [a1.id, v1.id, v2.id, v3.id])
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+        XCTAssertEqual(manager.currentIndex, 2)
+
+        // Reordered helper bounds safety
+        let empty = PlaylistManager.reorderedItems([], fromOffsets: IndexSet(integer: 0), toOffset: 0)
+        XCTAssertTrue(empty.isEmpty)
+        let unchanged = PlaylistManager.reorderedItems([v1, v2], fromOffsets: IndexSet(integer: 9), toOffset: 0)
+        XCTAssertEqual(unchanged.map(\.id), [v1.id, v2.id])
+    }
 }

@@ -435,6 +435,13 @@ final class GeometryAndTransformTests: XCTestCase {
         let playbackModeItem = fullscreenMenu.items.first { $0.title == L10n.localized("silk.app.ui.playback_mode", defaultValue: "Playback Mode") }
         XCTAssertNotNil(playbackModeItem?.submenu)
         XCTAssertEqual(playbackModeItem?.submenu?.items.count, PlaybackMode.allCases.count)
+        // Proposal 065: Single-level Media Properties item before Settings...
+        let mediaPropsItem = fullscreenMenu.items.first { $0.title == L10n.mediaInspectorTitle }
+        XCTAssertNotNil(mediaPropsItem)
+        XCTAssertNil(mediaPropsItem?.submenu)
+        XCTAssertEqual(mediaPropsItem?.keyEquivalent, "i")
+        XCTAssertEqual(mediaPropsItem?.keyEquivalentModifierMask, .command)
+        XCTAssertEqual(mediaPropsItem?.state, player.isInspectorVisible ? .on : .off)
         XCTAssertEqual(fullscreenMenu.items.last?.title, L10n.settings + "...")
     }
 }
