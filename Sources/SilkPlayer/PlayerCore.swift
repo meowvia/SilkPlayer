@@ -112,12 +112,17 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     private let librarySuppressionKey = "PlayerCore-\(UUID().uuidString)"
     @Published public var mediaTitle: String = ""
     @Published public var currentFilePath: String? = nil
+    private var didPersistPositiveDurationForCurrentFile: Bool = false
+    private var lastPlaylistDurationReported: Double = 0.0
     private var lastClockPublishTime: CFAbsoluteTime = 0.0
+    private var pausedIdleTrimTask: Task<Void, Never>? = nil
+    private static let pausedIdleTrimNanoseconds: UInt64 = 15_000_000_000
 
     // MARK: - Audio Only & Artwork Metadata
     @Published public var isAudioOnly: Bool = false {
         didSet {
             if isAudioOnly != oldValue {
+                playerLayer?.isAudioRhythmMonitoringEnabled = isAudioOnly
                 PlayerWindowManager.shared.syncCommandState()
             }
         }
@@ -250,7 +255,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
         if let active = subtitleTracks.first(where: { $0.id == selectedSubtitleTrackId }) {
             let desc = (active.codec + " " + active.displayName).lowercased()
-            return desc.contains("pgs") || desc.contains("hdmv") || desc.contains("dvd") || desc.contains("vobsub") || desc.contains("xsub")
+            return desc.contains("pgs") || desc.contains("hdmv") || desc.contains("dvd") || desc.contains("vobsub") || desc.contains("xsub") || desc.contains(".sup")
         }
         return false
     }
@@ -696,6 +701,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
         newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
         newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled
+        newLayer.isAudioRhythmMonitoringEnabled = self.isAudioOnly
 
         self.subtitleModel.url = resolvedURL
         self.shouldAutoPlayOnReady = true
@@ -982,6 +988,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
         self.currentStreamOptions = streamOptions
         self.currentFilePath = path
+        self.didPersistPositiveDurationForCurrentFile = false
+        self.lastPlaylistDurationReported = 0.0
         self.isSubtitleDisabledByUser = AppSettings.shared.isSubtitleDisabled(forPath: path)
         self.hasUserManuallySelectedSubtitle = false
         self.lastSelectedSubtitleTrackId = nil
@@ -995,8 +1003,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             isHoveringQuickChannelDock = false
             renderContainer?.clearTailFrameImmediately()
         }
-        if !isRemoteStream && !isLikelyLive {
-            SilkThumbnailEngine.shared.prepare(for: path, sessionID: thumbnailSessionID)
+        if !isLikelyLive {
+            SilkThumbnailEngine.shared.prepare(for: path, sessionID: thumbnailSessionID, streamOptions: streamOptions)
         }
 
         let rawLastComponent = resolvedURL.deletingPathExtension().lastPathComponent
@@ -1072,6 +1080,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
         newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
         newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled
+        newLayer.isAudioRhythmMonitoringEnabled = self.isAudioOnly
 
         self.subtitleModel.url = resolvedURL
 
@@ -1135,6 +1144,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func play() {
+        cancelPausedIdleTrim()
         guard let layer = playerLayer else { return }
         layer.play()
         isPlaying = true
@@ -1163,6 +1173,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         thumbnailPrewarmTask = nil
         if !isLiveStream, let path = currentFilePath, currentTime > 0 {
             onProgressUpdate?(path, currentTime, duration)
+        }
+        if !isLiveStream {
+            schedulePausedIdleTrim()
         }
     }
 
@@ -1196,6 +1209,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func stop(resetUI: Bool, preserveAudioMode: Bool = false) {
+        cancelPausedIdleTrim()
+        lastPlaylistDurationReported = 0.0
         releasePlaybackActivity()
         stopAudioRhythmMonitoring()
         thumbnailPrewarmTask?.cancel()
@@ -1302,6 +1317,28 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     // MARK: - Memory Optimization & Trim
+    public func trimMemoryForMemoryPressure() {
+        SubtitleImageCache.shared.clear()
+        SilkThumbnailEngine.shared.trimMemory()
+        playerLayer?.trimTransientMemory(keepPacketQueue: true)
+    }
+
+    private func schedulePausedIdleTrim() {
+        cancelPausedIdleTrim()
+        pausedIdleTrimTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.pausedIdleTrimNanoseconds)
+            guard !Task.isCancelled, let self, !self.isPlaying, self.playbackState == .paused, !self.isScrubbing else { return }
+            self.playerLayer?.trimTransientMemory(keepPacketQueue: true)
+            SilkThumbnailEngine.shared.trimMemory()
+            SubtitleImageCache.shared.clear()
+        }
+    }
+
+    private func cancelPausedIdleTrim() {
+        pausedIdleTrimTask?.cancel()
+        pausedIdleTrimTask = nil
+    }
+
     public nonisolated static func trimMemoryFootprint() {
         #if canImport(Darwin)
         var count: UInt32 = 0
@@ -1330,6 +1367,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     private var stepSeekDebounceTask: Task<Void, Never>? = nil
 
     public func seek(to seconds: TimeInterval, exact: Bool = true) {
+        cancelPausedIdleTrim()
         stepSeekDebounceTask?.cancel()
         stepSeekDebounceTask = nil
         guard !isLiveStream && isSeekable, let layer = playerLayer else { return }
@@ -1372,6 +1410,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func stepFrame(forward: Bool) {
         guard !isLiveStream else { return }
+        cancelPausedIdleTrim()
         if isPlaying {
             pause()
         }
@@ -1386,6 +1425,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
 
     public func startScrubbing() {
+        cancelPausedIdleTrim()
         guard !isLiveStream && isSeekable else { return }
         isScrubbing = true
         scrubTime = currentTime
@@ -1462,7 +1502,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func adjustVolume(by delta: Double = 10.0) {
-        setVolume(volume + delta, maxLimit: AppSettings.shared.maxVolumeLimit, showOSD: true)
+        let limit = isAudioOnly ? 100.0 : AppSettings.shared.maxVolumeLimit
+        setVolume(volume + delta, maxLimit: limit, showOSD: true)
     }
 
     public func handleScrollWheelVolume(deltaY: Double) {
@@ -1655,7 +1696,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [
-            "srt", "ass", "ssa", "vtt", "sub", "smi", "lrc"
+            "srt", "ass", "ssa", "vtt", "sub", "sup", "smi", "lrc"
         ].compactMap { .init(filenameExtension: $0) }
         if panel.runModal() == .OK, let url = panel.url {
             addSubtitle(path: url.path)
@@ -1820,7 +1861,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             return true
         }
         let nameLower = info.name.lowercased()
-        return nameLower.contains("pgs") || nameLower.contains("hdmv") || nameLower.contains("dvd") || nameLower.contains("vobsub")
+        let idLower = info.subtitleID.lowercased()
+        return nameLower.contains("pgs") || nameLower.contains("hdmv") || nameLower.contains("dvd") || nameLower.contains("vobsub") || idLower.hasSuffix(".sup")
     }
 
     private static func bestRankedCandidate(from matches: [ClassifiedSubtitleCandidate]) -> ClassifiedSubtitleCandidate? {
@@ -1985,7 +2027,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 if let ffmpegTrack = subInfo as? FFmpegAssetTrack {
                     codec = ffmpegTrack.isImageSubtitle ? "PGS" : ffmpegTrack.codecName.uppercased()
                 } else if let urlSub = subInfo as? URLSubtitleInfo {
-                    codec = urlSub.downloadURL.pathExtension.uppercased()
+                    let ext = urlSub.downloadURL.pathExtension.lowercased()
+                    codec = ext == "sup" ? "PGS" : ext.uppercased()
                 } else {
                     codec = ""
                 }
@@ -2294,7 +2337,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         // 1. Dolby Vision / Hardware Dynamic Vision Passthrough: Priority to SilkThumbnailEngine for true-color tone-mapped rendering (COLOR-002)
         if (self.isDolbyVision || (self.isHDRContent && self.playerLayer?.isHardwareDynamicVisionActive == true)),
            let path = self.currentFilePath, !path.isEmpty {
-            finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: targetTime)
+            finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(
+                for: path,
+                at: targetTime,
+                streamOptions: self.currentStreamOptions
+            )
         }
 
         // 2. Standard SDR / Metal rendered pixel buffer capture (locked to screen display)
@@ -2306,7 +2353,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
         // 3. Fallback to SilkThumbnailEngine if hardware capture fails or for other formats
         if finalCGImage == nil, let path = self.currentFilePath, !path.isEmpty {
-            finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(for: path, at: targetTime)
+            finalCGImage = await SilkThumbnailEngine.shared.captureScreenshotCGImage(
+                for: path,
+                at: targetTime,
+                streamOptions: self.currentStreamOptions
+            )
         }
 
         // 4. Fallback: Extract exact frame from AVAsset with zero tolerance
@@ -2390,7 +2441,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 let sparse = await SilkThumbnailEngine.shared.captureSparseFramesCGImage(
                     for: path,
                     timestamps: timestamps,
-                    targetWidth: 800
+                    targetWidth: 800,
+                    streamOptions: self.currentStreamOptions
                 )
                 candidates = sparse.map { SilkPosterCandidateFrame(time: $0.time, image: $0.image) }
 
@@ -2401,7 +2453,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                         windowRadius: 15.0,
                         targetCount: 15,
                         targetWidth: 800,
-                        maxDuration: totalDuration
+                        maxDuration: totalDuration,
+                        streamOptions: self.currentStreamOptions
                     )
                     if burst.count > candidates.count {
                         candidates = burst.map { SilkPosterCandidateFrame(time: $0.time, image: $0.image) }
@@ -2681,9 +2734,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         }
         updateTrafficLightsVisibility()
         renderContainer?.applyRenderViewLayout()
-        if !isPlaying {
-            renderCurrentFrameImmediately()
-        }
+        renderCurrentFrameImmediately()
     }
 
     public func refreshMediaTelemetry() {
@@ -2918,6 +2969,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func destroy() {
+        cancelPausedIdleTrim()
         stop()
         SilkMediaLibraryEngine.shared.setBackgroundScanSuppressed(false, key: librarySuppressionKey)
         hudAutoHideTimer?.invalidate()
@@ -3132,7 +3184,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     guard !Task.isCancelled, let self else { return }
                     guard self.isLoaded, !self.isLiveStream, !self.isAudioOnly, self.currentFilePath == activePath else { return }
-                    SilkThumbnailEngine.shared.prewarmIfNeeded(for: activePath)
+                    SilkThumbnailEngine.shared.prewarmIfNeeded(for: activePath, streamOptions: self.currentStreamOptions)
                 }
             }
         case .buffering:
@@ -3193,22 +3245,28 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             }
             return
         }
+        let safeTime: TimeInterval
+        if totalTime.isFinite && totalTime > 0 {
+            safeTime = max(0.0, min(totalTime, currentTime))
+        } else {
+            safeTime = max(0.0, currentTime)
+        }
         if !self.isScrubbing {
             if let pending = self.pendingSeekTarget {
-                if abs(currentTime - pending) <= self.pendingSeekTolerance {
+                if abs(safeTime - pending) <= self.pendingSeekTolerance {
                     self.pendingSeekTarget = nil
                     self.pendingSeekTolerance = 0.6
                     self.lastClockPublishTime = CFAbsoluteTimeGetCurrent()
-                    self.currentTime = currentTime
+                    self.currentTime = safeTime
                 }
             } else {
                 let now = CFAbsoluteTimeGetCurrent()
                 let cadence: CFTimeInterval = self.isAudioOnly ? 0.20 : 0.08
-                let delta = abs(currentTime - self.clock.currentTime)
-                let crossedRewind = (currentTime > 3.0) != self.canRewindToStart
+                let delta = abs(safeTime - self.clock.currentTime)
+                let crossedRewind = (safeTime > 3.0) != self.canRewindToStart
                 if !self.isPlaying || delta >= 0.45 || crossedRewind || (now - self.lastClockPublishTime) >= cadence {
                     self.lastClockPublishTime = now
-                    self.currentTime = currentTime
+                    self.currentTime = safeTime
                 }
             }
         }
@@ -3219,7 +3277,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if totalTime.isFinite && abs(self.cachedDuration - totalTime) > 0.001 {
             self.cachedDuration = totalTime
         }
-        if totalTime.isFinite && totalTime > 0, let p = self.currentFilePath {
+        if totalTime.isFinite && totalTime > 0, let p = self.currentFilePath,
+           abs(totalTime - self.lastPlaylistDurationReported) > 0.5 {
+            self.lastPlaylistDurationReported = totalTime
             PlaylistManager.shared.updateDuration(forPath: p, duration: totalTime)
         }
         if becameValidDuration, self.isAudioOnly, let path = self.currentFilePath {
@@ -3232,11 +3292,19 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 duration: totalTime,
                 tags: nil
             )
+        } else if becameValidDuration, !self.isLiveStream, !self.isAudioOnly, !self.didPersistPositiveDurationForCurrentFile {
+            let activeVideoTrack = layer.player.tracks(mediaType: .video).first(where: { $0.isEnabled }) ?? layer.player.tracks(mediaType: .video).first
+            let resolvedColor = Self.resolveColorMetadata(for: activeVideoTrack)
+            self.persistProbedMediaSpecsIfApplicable(
+                player: layer.player,
+                activeVideoTrack: activeVideoTrack,
+                resolvedColor: resolvedColor
+            )
         }
         if !self.isAudioOnly {
-            _ = self.subtitleModel.subtitle(currentTime: currentTime)
+            _ = self.subtitleModel.subtitle(currentTime: safeTime)
         }
-        self.onProgressUpdate?(self.currentFilePath ?? "", currentTime, totalTime)
+        self.onProgressUpdate?(self.currentFilePath ?? "", safeTime, totalTime)
     }
 
     private func handleLiveMidStreamDisconnectIfEligible(layer: SilkPlayerLayer) -> Bool {
@@ -3483,11 +3551,81 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.videoCodec = !rawCodec.isEmpty ? rawCodec : "HEVC / H.264"
         self.hwdecCurrent = "VideoToolbox (Hardware Direct)"
         refreshMediaTelemetry()
+        persistProbedMediaSpecsIfApplicable(
+            player: player,
+            activeVideoTrack: activeVideoTrack,
+            resolvedColor: resolvedColor
+        )
 
         applyContentAspectRatioLock()
         if !hasAppliedInitialWindowSize {
             hasAppliedInitialWindowSize = true
             applyAdaptiveWindowGeometry(animated: false)
+        }
+    }
+
+    private func persistProbedMediaSpecsIfApplicable(
+        player: SilkPlayerWrapper,
+        activeVideoTrack: SilkMediaTrack?,
+        resolvedColor: (isDolbyVision: Bool, isHDRContent: Bool, hdrFormatString: String)
+    ) {
+        guard !isLiveStream, let path = self.currentFilePath, !path.isEmpty else { return }
+        let w = max(displayVideoWidth, videoWidth)
+        let h = max(displayVideoHeight, videoHeight)
+        let resTag: String
+        if w >= 7600 || h >= 4300 {
+            resTag = "8K"
+        } else if w >= 3800 || h >= 2100 {
+            resTag = "4K"
+        } else if w >= 1900 || h >= 1060 {
+            resTag = "1080P"
+        } else if w >= 1200 || h >= 700 {
+            resTag = "720P"
+        } else {
+            resTag = ""
+        }
+
+        let rawCodec = (self.videoCodec != "Unknown") ? self.videoCodec : (player.dynamicInfo?.metadata["codec"] ?? "")
+        let upperCodec = rawCodec.uppercased()
+        let codecTag: String
+        if upperCodec.contains("HEVC") || upperCodec.contains("H.265") || upperCodec.contains("H265") {
+            codecTag = "HEVC"
+        } else if upperCodec.contains("H.264") || upperCodec.contains("H264") || upperCodec.contains("AVC") {
+            codecTag = "H.264"
+        } else if upperCodec.contains("AV1") {
+            codecTag = "AV1"
+        } else if upperCodec.contains("PRORES") {
+            codecTag = "ProRes"
+        } else if upperCodec.contains("VP9") {
+            codecTag = "VP9"
+        } else if !rawCodec.isEmpty && rawCodec != "HEVC / H.264" {
+            codecTag = rawCodec.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            codecTag = ""
+        }
+
+        let audioTrack = player.tracks(mediaType: .audio).first(where: { $0.isEnabled }) ?? player.tracks(mediaType: .audio).first
+        let audioTag = audioTrack?.name ?? ""
+        let isDV = resolvedColor.isDolbyVision
+        let isHDR = resolvedColor.isHDRContent
+        let hdrTag = (isDV || isHDR) ? resolvedColor.hdrFormatString : ""
+        let dur = self.duration
+
+        guard isDV || isHDR || !resTag.isEmpty || !codecTag.isEmpty || dur > 0 else { return }
+        if dur > 0 {
+            self.didPersistPositiveDurationForCurrentFile = true
+        }
+        Task { @MainActor in
+            await SilkMediaLibraryEngine.shared.updateProbedMediaSpecs(
+                path: path,
+                resolutionTag: resTag,
+                videoCodecTag: codecTag,
+                audioSpecTag: audioTag,
+                isHDR: isHDR,
+                isDolbyVision: isDV,
+                hdrFormatTag: hdrTag,
+                durationSeconds: dur
+            )
         }
     }
 }

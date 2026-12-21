@@ -142,8 +142,8 @@ public enum HUDTopBarLayoutEngine {
 
         let trafficLightPadding: CGFloat = isFullscreen ? 0 : (tier == .minimal ? 54 : 70)
         let clockWidth: CGFloat = (isFullscreen && showClockInTrailing) ? 72 : 0
-        let inspectorWidth: CGFloat = tier != .minimal ? 38 : 0
-        let estimatedTrailingWidth: CGFloat = clockWidth + 30 + inspectorWidth + 82
+        let pinWidth: CGFloat = isFullscreen ? 0 : 30
+        let estimatedTrailingWidth: CGFloat = clockWidth + pinWidth + 48
 
         let trimmedHDR = hdrLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hdrWidth: CGFloat = trimmedHDR.isEmpty ? 0 : (ceil(CGFloat(trimmedHDR.count) * 7.2) + 40.0)
@@ -649,19 +649,14 @@ public struct PlayerHUDView: View {
                 }
 
                 HUDTopBarSegmentedActionCapsule(
+                    showPin: !player.isFullscreen,
                     isPinned: settings.keepWindowOnTop,
                     pinHelpText: settings.keepWindowOnTop ? L10n.localized("silk.app.ui.unpin_window", defaultValue: "Unpin Window") : L10n.localized("silk.app.ui.keep_window_on_top", defaultValue: "Keep Window on Top"),
-                    showInspector: tier != .minimal && !isVertical,
-                    isInspectorActive: player.isInspectorVisible,
-                    inspectorHelpText: L10n.localized("silk.app.ui.media_properties_i", defaultValue: "Media Properties (I)"),
                     returnHelpText: L10n.localized("silk.app.ui.return_esc_cmd_w", defaultValue: "Return (Esc / Cmd+W)"),
                     onTogglePin: {
                         PlayerWindowManager.shared.toggleAlwaysOnTop()
                         let next = PlayerWindowManager.shared.isAlwaysOnTop
                         player.showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.always_on_top", defaultValue: "Always on Top"), value: next ? L10n.localized("silk.app.ui.on", defaultValue: "On") : L10n.localized("silk.app.ui.off_2", defaultValue: "Off")))
-                    },
-                    onToggleInspector: {
-                        player.toggleInspector()
                     },
                     onReturn: {
                         player.isPlaylistDrawerVisible = false

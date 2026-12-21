@@ -103,12 +103,9 @@ public final class UpdateService {
     /// Set to a `PromoCampaignConfig` when running a limited-time campaign; keep `nil` between campaigns.
     public nonisolated static let activePromoCampaign: PromoCampaignConfig? = nil
 
-    public var hasPendingUpdate: Bool {
-        get {
-            UserDefaults.standard.bool(forKey: userDefaultsHasPendingUpdateKey)
-        }
-        set {
-            UserDefaults.standard.set(newValue, forKey: userDefaultsHasPendingUpdateKey)
+    public var hasPendingUpdate: Bool = false {
+        didSet {
+            UserDefaults.standard.set(hasPendingUpdate, forKey: userDefaultsHasPendingUpdateKey)
         }
     }
 
@@ -119,6 +116,17 @@ public final class UpdateService {
     public init() {
         if let savedLatest = UserDefaults.standard.string(forKey: userDefaultsLatestVersionKey) {
             self.latestVersion = savedLatest
+        }
+        let savedPending = UserDefaults.standard.bool(forKey: userDefaultsHasPendingUpdateKey)
+        if savedPending,
+           let savedLatest = self.latestVersion,
+           Self.compareVersions(savedLatest, Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0") == .orderedDescending {
+            self.hasPendingUpdate = true
+        } else {
+            self.hasPendingUpdate = false
+            if savedPending {
+                UserDefaults.standard.set(false, forKey: userDefaultsHasPendingUpdateKey)
+            }
         }
         if let savedURL = UserDefaults.standard.string(forKey: userDefaultsLatestDownloadURLKey) {
             self.latestDownloadURL = savedURL

@@ -184,7 +184,7 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
     public var isAudioOnly: Bool { player.isAudioOnly }
     public var isMuted: Bool { player.isMuted }
     public var volume: Double { player.volume }
-    public var maxVolumeLimit: Double { settings.maxVolumeLimit }
+    public var maxVolumeLimit: Double { 100.0 }
     public var duration: Double { player.duration }
     public var mediaTitle: String { player.mediaTitle }
     public var currentFilePath: String? { player.currentFilePath }
@@ -261,7 +261,8 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
     }
 
     public func setVolume(_ volume: Double, maxLimit: Double, showOSD: Bool) {
-        player.setVolume(volume, maxLimit: maxLimit, showOSD: showOSD)
+        let cappedLimit = min(100.0, maxLimit)
+        player.setVolume(min(volume, cappedLimit), maxLimit: cappedLimit, showOSD: showOSD)
     }
 
     public func cyclePlaybackModeAndShowOSD() {
@@ -309,11 +310,12 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
     }
 
     public func importMediaPaths(_ paths: [String], onAdded: @escaping @MainActor ([SilkMusicQueueEntry]) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
+        Task.detached(priority: .userInitiated) { [weak self] in
             let expanded = PlayerWindowManager.expandFilesAndDirectories(paths)
             guard !expanded.isEmpty else { return }
 
             var newItems: [PlaylistItem] = []
+            newItems.reserveCapacity(expanded.count)
             for p in expanded {
                 let title = URL(fileURLWithPath: p).deletingPathExtension().lastPathComponent
                 let size = (try? FileManager.default.attributesOfItem(atPath: p)[.size] as? Int64) ?? 0
@@ -321,15 +323,16 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
                 newItems.append(PlaylistItem(from: item))
             }
 
-            Task { @MainActor [weak self] in
+            let itemsToImport = newItems
+            await MainActor.run {
                 guard let self else { return }
                 let wasEmpty = self.playlist.isEmpty
                 let needsAutoPlay = wasEmpty || !self.player.isLoaded
-                self.playlist.appendItems(newItems)
-                let entries = newItems.map { Self.makeEntry($0) }
+                self.playlist.appendItems(itemsToImport)
+                let entries = itemsToImport.map { Self.makeEntry($0) }
                 self.objectWillChange.send()
                 onAdded(entries)
-                if needsAutoPlay, let target = newItems.first {
+                if needsAutoPlay, let target = itemsToImport.first {
                     let category = PlaylistManager.category(for: target.url)
                     self.selectQueueItem(id: target.id, in: Self.mapCategory(category))
                 }
@@ -358,6 +361,13 @@ public final class SilkMusicPlayerHost: SilkMusicModeHost {
         } else {
             playlist.removeItem(id: id)
         }
+        persistMusicSnapshot()
+        objectWillChange.send()
+    }
+
+    public func movePlaylistItem(id: UUID, toOffset destination: Int, in category: SilkMusicMediaCategory?) {
+        let mapped = category.map { Self.unmapCategory($0) }
+        guard playlist.moveItem(id: id, toOffset: destination, inCategory: mapped) else { return }
         persistMusicSnapshot()
         objectWillChange.send()
     }

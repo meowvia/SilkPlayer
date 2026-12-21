@@ -115,6 +115,7 @@ public struct PlayerProgressSection: View {
                         )
                         .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.60), radius: 2, x: 0, y: 1)
                         .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(showRemainingTime ? L10n.localized("silk.app.ui.click_to_show_total_duration", defaultValue: "Click to show total duration") : L10n.localized("silk.app.ui.click_to_show_remaining_countdown", defaultValue: "Click to show remaining countdown"))
@@ -630,12 +631,12 @@ public struct PlayerScrubberView: View {
                             lastHoverRequestedTime = snappedTargetTime
                             hoverDebounceTask?.cancel()
                             if isInitialLanding {
-                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime)
+                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime, streamOptions: player.currentStreamOptions)
                             } else {
                                 hoverDebounceTask = Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 35_000_000)
                                     guard !Task.isCancelled else { return }
-                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime)
+                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime, streamOptions: player.currentStreamOptions)
                                 }
                             }
                         }
@@ -674,12 +675,12 @@ public struct PlayerScrubberView: View {
                             lastHoverRequestedTime = targetTime
                             hoverDebounceTask?.cancel()
                             if isInitialScrub {
-                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime)
+                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime, streamOptions: player.currentStreamOptions)
                             } else {
                                 hoverDebounceTask = Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 35_000_000)
                                     guard !Task.isCancelled else { return }
-                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime)
+                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime, streamOptions: player.currentStreamOptions)
                                 }
                             }
                         }
@@ -856,7 +857,7 @@ public struct ScrubberHoverCardView: View {
                         .lineLimit(1)
                         .frame(maxWidth: 150)
                 }
-                Text(formatMillisecondsTime(time))
+                Text(formatPlaybackTime(time))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundColor(.white)

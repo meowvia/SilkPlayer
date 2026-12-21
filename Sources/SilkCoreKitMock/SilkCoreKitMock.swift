@@ -7,11 +7,14 @@ import CoreGraphics
 import CoreImage
 import CoreMedia
 import CoreVideo
+import CryptoKit
 import Foundation
+import ImageIO
 import Metal
 import MetalKit
 import QuartzCore
 import SwiftUI
+import UniformTypeIdentifiers
 import VideoToolbox
 
 public enum SilkPlayerEngineError: Error, LocalizedError, Sendable, Equatable {
@@ -227,6 +230,46 @@ public class SilkMetalRenderView: NSView {
     }
 }
 
+public struct SilkPacketQueue<Element> {
+    private var storage: [Element] = []
+    private var head: Int = 0
+
+    public init() {}
+
+    public var count: Int { storage.count - head }
+    public var isEmpty: Bool { head >= storage.count }
+    public var first: Element? { head < storage.count ? storage[head] : nil }
+    public var last: Element? { head < storage.count ? storage.last : nil }
+
+    public mutating func append(_ element: Element) {
+        storage.append(element)
+    }
+
+    public mutating func dequeue() -> Element? {
+        guard head < storage.count else { return nil }
+        let element = storage[head]
+        head += 1
+        if head >= 64 && head * 2 >= storage.count {
+            storage.removeFirst(head)
+            head = 0
+        } else if head >= storage.count {
+            storage.removeAll(keepingCapacity: true)
+            head = 0
+        }
+        return element
+    }
+
+    public mutating func drain(_ body: (Element) -> Void) {
+        if head < storage.count {
+            for i in head..<storage.count {
+                body(storage[i])
+            }
+        }
+        storage.removeAll(keepingCapacity: false)
+        head = 0
+    }
+}
+
 @MainActor
 public final class SilkPlayerEngine: ObservableObject {
     public let renderView = SilkMetalRenderView()
@@ -279,7 +322,9 @@ public final class SilkPlayerEngine: ObservableObject {
     public var isHardwareDynamicVisionActive: Bool { activeDynamicVisionMode.isPassthrough }
     public var activeDynamicVisionMode: SilkDynamicVisionMode = .none
     public var isHDR10Plus: Bool = false
+    public var isAudioRhythmMonitoringEnabled: Bool = false
     public var mediaTelemetrySnapshot: SilkMediaTelemetrySnapshot { SilkMediaTelemetrySnapshot() }
+    public func trimTransientMemory(keepPacketQueue: Bool = true) {}
 
     public static func evaluateAudioRouteChangeNeedsReconfigure(
         mode: String,
@@ -382,11 +427,91 @@ public final class SilkPlayerEngine: ObservableObject {
         return dict
     }
 
+    nonisolated public static func evaluateVideoAheadDesyncActionForTesting(
+        diffSeconds: Double,
+        hasAudio: Bool,
+        hasAudioOutputStarted: Bool,
+        hasAudioSamples: Bool,
+        secondsSinceSeekOrPreRoll: Double,
+        secondsSinceLastAutoResync: Double,
+        isLiveStream: Bool
+    ) -> String {
+        guard hasAudio, hasAudioOutputStarted, diffSeconds > 0.002 else {
+            return "none"
+        }
+        if diffSeconds <= 1.25 {
+            return "waitForAudioCatchup"
+        }
+        if diffSeconds <= 2.50 {
+            if secondsSinceSeekOrPreRoll < 3.0 {
+                return "waitForAudioCatchup"
+            }
+            if !hasAudioSamples {
+                return isLiveStream ? "inlineAudioReanchor" : (secondsSinceLastAutoResync >= 4.0 ? "seekResync" : "waitForAudioCatchup")
+            }
+            return "waitForAudioCatchup"
+        }
+        if isLiveStream {
+            return "inlineAudioReanchor"
+        }
+        if secondsSinceSeekOrPreRoll >= 3.0 && secondsSinceLastAutoResync >= 4.0 {
+            return "seekResync"
+        }
+        return "waitForAudioCatchup"
+    }
+
     public static func probeLoopbackHLSDemuxForTesting(
         url: URL,
         streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions(isLiveHint: true)
     ) -> (opened: Bool, isLiveStream: Bool, hasVideo: Bool, videoWidth: Int, videoHeight: Int) {
         (false, false, false, 0, 0)
+    }
+
+    public static func probeLocalDemuxNormalizationForTesting(
+        url: URL,
+        seekSeconds: TimeInterval = 2.0
+    ) -> (
+        opened: Bool,
+        isLiveStream: Bool,
+        duration: Double,
+        startTimeOffset: Double,
+        firstVideoPacketPts: Double?,
+        firstAudioPacketPts: Double?,
+        keyframeAtOrBeforeSeek: Double?,
+        postSeekVideoPacketPts: Double?,
+        decodedFramePtsAfterSeekZero: Double?
+    ) {
+        (false, false, 0, 0, nil, nil, nil, nil, nil)
+    }
+
+    nonisolated public static func evaluateRemoteCushionFastPathReleaseForTesting(
+        pendingAudioPlayAfterPreRoll: Bool,
+        hasAudioStream: Bool,
+        isPassthrough: Bool
+    ) -> (resumeAudio: Bool, resumePassthroughClock: Bool, notifyPlaying: Bool) {
+        (
+            resumeAudio: pendingAudioPlayAfterPreRoll && hasAudioStream,
+            resumePassthroughClock: isPassthrough,
+            notifyPlaying: true
+        )
+    }
+
+    nonisolated public static func applyAudioSoftLimiterForTesting(samples: inout [Float]) {
+        var peak: Float = 0.0
+        for s in samples {
+            let a = abs(s)
+            if a > peak { peak = a }
+        }
+        guard peak > 1.0 else { return }
+        for i in samples.indices {
+            let x = samples[i]
+            let ax = abs(x)
+            if ax > 0.85 {
+                let sign: Float = x < 0 ? -1.0 : 1.0
+                let excess = ax - 0.85
+                samples[i] = sign * (0.85 + 0.15 * tanh(excess / 0.15))
+            }
+        }
     }
 
     public init() {}
@@ -635,6 +760,10 @@ public final class SilkPlayerWrapper: NSObject, ObservableObject {
     public var attachedPictureData: Data? { engine.attachedPictureData }
     public var fontAttachments: [SilkFontAttachment] { [] }
     public var audioRhythmBands: [Float] { [0.4, 0.6, 0.3, 0.7, 0.5, 0.4, 0.3] }
+    public var isAudioRhythmMonitoringEnabled: Bool {
+        get { engine.isAudioRhythmMonitoringEnabled }
+        set { engine.isAudioRhythmMonitoringEnabled = newValue }
+    }
     public var subtitleDataSouce: SubtitleDataSouce? { nil }
 
     public init(engine: SilkPlayerEngine = SilkPlayerEngine()) {
@@ -667,6 +796,10 @@ public final class SilkPlayerLayer: NSObject, SilkEngineDelegate {
     public var attachedPictureData: Data? { player.attachedPictureData }
     public var fontAttachments: [SilkFontAttachment] { player.fontAttachments }
     public var audioRhythmBands: [Float] { player.audioRhythmBands }
+    public var isAudioRhythmMonitoringEnabled: Bool {
+        get { player.engine.isAudioRhythmMonitoringEnabled }
+        set { player.engine.isAudioRhythmMonitoringEnabled = newValue }
+    }
     public var isQualityEnhancementEnabled: Bool {
         get { player.engine.isQualityEnhancementEnabled }
         set { player.engine.isQualityEnhancementEnabled = newValue }
@@ -730,6 +863,9 @@ public final class SilkPlayerLayer: NSObject, SilkEngineDelegate {
     }
     public func play() {}
     public func pause() {}
+    public func trimTransientMemory(keepPacketQueue: Bool = true) {
+        player.engine.trimTransientMemory(keepPacketQueue: keepPacketQueue)
+    }
     public func stop() {}
     public func close() {}
     public func cancelOpen() {}
@@ -823,6 +959,7 @@ public struct SubtitleCue: @unchecked Sendable {
     public let image: NSImage?
     public let origin: CGPoint
     public let position: TextPosition?
+    public let bitmapSignature: UInt64?
 
     public init(
         startTime: TimeInterval = 0,
@@ -831,7 +968,8 @@ public struct SubtitleCue: @unchecked Sendable {
         attributedText: NSAttributedString? = nil,
         image: NSImage? = nil,
         origin: CGPoint = .zero,
-        position: TextPosition? = nil
+        position: TextPosition? = nil,
+        bitmapSignature: UInt64? = nil
     ) {
         self.startTime = startTime
         self.endTime = endTime
@@ -840,6 +978,50 @@ public struct SubtitleCue: @unchecked Sendable {
         self.image = image
         self.origin = origin
         self.position = position
+        if let bitmapSignature {
+            self.bitmapSignature = bitmapSignature
+        } else if let image {
+            self.bitmapSignature = Self.computeBitmapSignature(for: image)
+        } else {
+            self.bitmapSignature = nil
+        }
+    }
+
+    public func withTimeRange(startTime: TimeInterval? = nil, endTime: TimeInterval? = nil) -> SubtitleCue {
+        SubtitleCue(
+            startTime: startTime ?? self.startTime,
+            endTime: endTime ?? self.endTime,
+            text: self.text,
+            attributedText: self.attributedText,
+            image: self.image,
+            origin: self.origin,
+            position: self.position,
+            bitmapSignature: self.bitmapSignature
+        )
+    }
+
+    public static func fnv1a64(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for b in bytes {
+            hash ^= UInt64(b)
+            hash &*= 1_099_511_628_211
+        }
+        return hash
+    }
+
+    public static func computeBitmapSignature(for image: NSImage) -> UInt64? {
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let data = cg.dataProvider?.data {
+            let ptr = CFDataGetBytePtr(data)
+            let len = CFDataGetLength(data)
+            if let ptr, len > 0 {
+                return fnv1a64(UnsafeRawBufferPointer(start: ptr, count: len))
+            }
+        }
+        if let tiff = image.tiffRepresentation, !tiff.isEmpty {
+            return tiff.withUnsafeBytes { fnv1a64($0) }
+        }
+        return nil
     }
 }
 
@@ -1086,42 +1268,80 @@ public final class SilkSubtitleModel: ObservableObject {
             updateActiveSubtitles()
         }
     }
-    public func appendLiveCue(_ cue: SubtitleCue, streamIndex: Int32? = nil) {
-        guard let active = selectedSubtitleInfo, shouldAcceptLiveCallback(streamIndex: streamIndex, for: active) else { return }
-        if cue.image != nil {
-            for i in active.cues.indices {
-                let existing = active.cues[i]
-                if existing.image != nil && existing.startTime < cue.startTime - 0.05 && existing.endTime > cue.startTime {
-                    active.cues[i] = SubtitleCue(
-                        startTime: existing.startTime,
-                        endTime: cue.startTime,
-                        text: existing.text,
-                        attributedText: existing.attributedText,
-                        image: existing.image,
-                        origin: existing.origin,
-                        position: existing.position
-                    )
+    @discardableResult
+    nonisolated public static func mergeIncomingCue(_ incoming: SubtitleCue, into cues: inout [SubtitleCue]) -> Bool {
+        if incoming.image != nil {
+            for i in cues.indices {
+                let existing = cues[i]
+                guard existing.image != nil else { continue }
+                let sameOrigin = abs(existing.origin.x - incoming.origin.x) < 1.0 && abs(existing.origin.y - incoming.origin.y) < 1.0
+                let sameSize = existing.image?.size == incoming.image?.size
+                guard sameOrigin && sameSize else { continue }
+
+                let sameContent: Bool
+                let timeDelta = abs(existing.startTime - incoming.startTime)
+                let intervalsOverlap = max(existing.startTime, incoming.startTime) <= min(existing.endTime, incoming.endTime) + 0.10
+                if let sigA = existing.bitmapSignature, let sigB = incoming.bitmapSignature {
+                    sameContent = (sigA == sigB) && (timeDelta <= 0.25 || intervalsOverlap)
+                } else {
+                    sameContent = (timeDelta < 0.05)
+                }
+
+                if sameContent {
+                    let mergedStart = min(existing.startTime, incoming.startTime)
+                    let mergedEnd = max(existing.endTime, incoming.endTime)
+                    if mergedStart != existing.startTime || mergedEnd != existing.endTime {
+                        cues[i] = existing.withTimeRange(startTime: mergedStart, endTime: mergedEnd)
+                        if i > 0 && cues[i].startTime < cues[i - 1].startTime {
+                            cues.sort { $0.startTime < $1.startTime }
+                        }
+                        return true
+                    }
+                    return false
                 }
             }
-        }
-        let isDuplicate = active.cues.contains { existing in
-            guard abs(existing.startTime - cue.startTime) < 0.05 else { return false }
-            if existing.image != nil || cue.image != nil {
-                guard existing.image != nil, cue.image != nil else { return false }
-                let sameOrigin = abs(existing.origin.x - cue.origin.x) < 1.0 && abs(existing.origin.y - cue.origin.y) < 1.0
-                let sameSize = existing.image?.size == cue.image?.size
-                return sameOrigin && sameSize
-            } else {
-                let samePosition = existing.position == nil || cue.position == nil || existing.position?.verticalAlign == cue.position?.verticalAlign
-                return existing.text == cue.text && samePosition
+
+            var adjustedEnd = incoming.endTime
+            for i in cues.indices {
+                let existing = cues[i]
+                guard existing.image != nil else { continue }
+                if existing.startTime < incoming.startTime - 0.05 && existing.endTime > incoming.startTime {
+                    cues[i] = existing.withTimeRange(endTime: incoming.startTime)
+                } else if existing.startTime > incoming.startTime + 0.05 && existing.startTime < adjustedEnd {
+                    adjustedEnd = existing.startTime
+                }
             }
-        }
-        if !isDuplicate {
-            let needsSort = active.cues.last.map { cue.startTime < $0.startTime } ?? false
-            active.cues.append(cue)
+            let cueToInsert = (adjustedEnd != incoming.endTime)
+                ? incoming.withTimeRange(endTime: max(incoming.startTime + 0.1, adjustedEnd))
+                : incoming
+            let needsSort = cues.last.map { cueToInsert.startTime < $0.startTime } ?? false
+            cues.append(cueToInsert)
             if needsSort {
-                active.cues.sort(by: { $0.startTime < $1.startTime })
+                cues.sort { $0.startTime < $1.startTime }
             }
+            return true
+        }
+
+        let isDuplicate = cues.contains { existing in
+            guard existing.image == nil else { return false }
+            guard abs(existing.startTime - incoming.startTime) < 0.05 else { return false }
+            let sameAlign = existing.position?.verticalAlign == incoming.position?.verticalAlign
+                || existing.position == nil
+                || incoming.position == nil
+            return existing.text == incoming.text && sameAlign
+        }
+        guard !isDuplicate else { return false }
+        let needsSort = cues.last.map { incoming.startTime < $0.startTime } ?? false
+        cues.append(incoming)
+        if needsSort {
+            cues.sort { $0.startTime < $1.startTime }
+        }
+        return true
+    }
+
+    public func appendLiveCue(_ cue: SubtitleCue, streamIndex: Int32? = nil) {
+        guard let active = selectedSubtitleInfo, shouldAcceptLiveCallback(streamIndex: streamIndex, for: active) else { return }
+        if Self.mergeIncomingCue(cue, into: &active.cues) {
             if cue.image != nil {
                 let maxBitmapCues = 160
                 var bitmapCount = active.cues.reduce(0) { $0 + ($1.image != nil ? 1 : 0) }
@@ -1212,7 +1432,11 @@ public final class SilkThumbnailEngine: ObservableObject {
     private var activeSessionPaths: [UUID: String] = [:]
 
     public init() {}
-    public func prepare(for filePath: String?, sessionID: UUID? = nil) {
+    public func prepare(
+        for filePath: String?,
+        sessionID: UUID? = nil,
+        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions()
+    ) {
         guard let raw = filePath, !raw.isEmpty else {
             if let sessionID {
                 reset(forSession: sessionID)
@@ -1226,10 +1450,18 @@ public final class SilkThumbnailEngine: ObservableObject {
         }
         currentFilePath = raw
     }
-    public func prewarmIfNeeded(for filePath: String?) {}
+    public func prewarmIfNeeded(
+        for filePath: String?,
+        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions()
+    ) {}
     public func setScrubbing(_ active: Bool, videoWidth: Int = 0) {}
-    public func requestThumbnail(for filePath: String?, at time: Double) {}
+    public func requestThumbnail(
+        for filePath: String?,
+        at time: Double,
+        streamOptions: SilkStreamOpenOptions? = nil
+    ) {}
     public func clearCurrent() {}
+    public func trimMemory() {}
     public func reset() {
         activeSessionPaths.removeAll()
         currentFilePath = nil
@@ -1260,8 +1492,16 @@ public final class SilkThumbnailEngine: ObservableObject {
             currentFilePath = nil
         }
     }
-    public func captureScreenshot(for filePath: String?, at time: Double) async -> NSImage? { nil }
-    public func captureScreenshotCGImage(for filePath: String?, at time: Double) async -> CGImage? { nil }
+    public func captureScreenshot(
+        for filePath: String?,
+        at time: Double,
+        streamOptions: SilkStreamOpenOptions? = nil
+    ) async -> NSImage? { nil }
+    public func captureScreenshotCGImage(
+        for filePath: String?,
+        at time: Double,
+        streamOptions: SilkStreamOpenOptions? = nil
+    ) async -> CGImage? { nil }
     public func captureScreenshotSync(for filePath: String?, at time: Double) -> NSImage? { nil }
     public func captureBurstFramesCGImage(
         for filePath: String?,
@@ -1269,13 +1509,20 @@ public final class SilkThumbnailEngine: ObservableObject {
         windowRadius: Double = 2.5,
         targetCount: Int = 27,
         targetWidth: Int32 = 800,
-        maxDuration: Double = 0
+        maxDuration: Double = 0,
+        streamOptions: SilkStreamOpenOptions? = nil
     ) async -> [SilkBurstFrame] { [] }
     public func captureSparseFramesCGImage(
         for filePath: String?,
         timestamps: [Double],
-        targetWidth: Int32 = 800
+        targetWidth: Int32 = 800,
+        streamOptions: SilkStreamOpenOptions? = nil
     ) async -> [SilkBurstFrame] { [] }
+    nonisolated public static func extractPosterFallbackWithSimulatedHardwareFailureForTesting(
+        filePath: String,
+        targetWidth: Int32 = 640
+    ) async -> (image: CGImage, timestamp: Double, startedWithHardware: Bool, endedWithHardware: Bool)? { nil }
+    nonisolated public static func exerciseInterruptStateLoopForTesting(iterations: Int = 65_000) -> Bool { true }
 }
 
 extension SilkPlayerEngine: @unchecked Sendable {}
@@ -1590,6 +1837,8 @@ public final class SilkWebDAVClient: @unchecked Sendable {
 
     public init(session: URLSession? = nil) {}
 
+    public func cachedAuthMode(for url: URL) -> SilkWebDAVAuthMode? { nil }
+
     public static func saveCredential(url: String, username: String, password: String) {}
     public static func loadCredential(url: String, username: String) -> String? { nil }
     public static func deleteCredential(url: String, username: String) {}
@@ -1639,6 +1888,16 @@ public final class SilkWebDAVClient: @unchecked Sendable {
         allowInsecureTLS: Bool = false
     ) async throws -> [SilkWebDAVEntry] {
         []
+    }
+
+    public func fetchData(
+        at url: URL,
+        username: String = "",
+        password: String = "",
+        allowInsecureTLS: Bool = false,
+        maxBytes: Int = 2 * 1024 * 1024
+    ) async throws -> Data {
+        Data()
     }
 }
 
@@ -2069,14 +2328,22 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
 
     public var hasValidLocalPoster: Bool {
         guard let local = posterPath, !local.isEmpty else { return false }
-        return FileManager.default.fileExists(atPath: local)
+        if local.contains("/Caches/SilkPlayer/Posters/") {
+            return FileManager.default.fileExists(atPath: local)
+        }
+        return true
     }
 
     public var effectivePosterSource: String? {
-        if let local = posterPath, !local.isEmpty, FileManager.default.fileExists(atPath: local) {
-            return local
+        if let local = posterPath, !local.isEmpty {
+            if !local.contains("/Caches/SilkPlayer/Posters/") || FileManager.default.fileExists(atPath: local) {
+                return local
+            }
         }
-        return posterUrl
+        if let remote = posterUrl, !remote.isEmpty {
+            return remote
+        }
+        return nil
     }
 
     public var hasValidLocalBackdrop: Bool {
@@ -2241,8 +2508,13 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     @Published public private(set) var scanningSourceName: String? = nil
     @Published public private(set) var scanningDiscoveredCount: Int = 0
     @Published public private(set) var lastScanError: String? = nil
+    @Published public private(set) var posterFallbackRefreshToken: UInt64 = 0
     @Published public var activeDetailPath: String? = nil
     public var minimumVideoFileSizeMBOverride: Int? = nil
+
+    internal func bumpPosterFallbackRefreshToken() {
+        posterFallbackRefreshToken &+= 1
+    }
 
     nonisolated public static func isFatalScanIOError(_ error: Error) -> Bool {
         let fatalPosixCodes: Set<Int> = [
@@ -2296,18 +2568,49 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     public func updateSourceAutoScan(id: String, enabled: Bool) async {}
     public var isBackgroundScanSuppressed: Bool { false }
     public func setBackgroundScanSuppressed(_ suppressed: Bool, key: String = "default") {}
-    public func enqueueBackgroundRescan(sourceIds: [String]) {}
-    public func rescanAll() async {}
+    public func enqueueBackgroundRescan(sourceIds: [String]) {
+        for sid in sourceIds {
+            SilkVideoPosterFallbackService.shared.resetCooldowns(forSourceId: sid)
+        }
+        bumpPosterFallbackRefreshToken()
+    }
+    public func rescanAll() async {
+        SilkVideoPosterFallbackService.shared.resetCooldowns(forSourceId: nil)
+        bumpPosterFallbackRefreshToken()
+    }
     public func rescanAutoSourcesOnLaunch() async {}
-    public func rescanSource(id: String) async {}
+    public func rescanSource(id: String) async {
+        SilkVideoPosterFallbackService.shared.resetCooldowns(forSourceId: id)
+        bumpPosterFallbackRefreshToken()
+    }
     public func reloadItems() async {}
     public func search(query: String) async -> [SilkMediaLibraryRecord] { items }
     public func recordPlaybackProgress(path: String, position: Double, duration: Double) async {}
     public func setWatchState(path: String, state: SilkWatchState) async {}
     public func clearAllWatchMemory() async {}
     public func trimInMemoryCaches() async {}
-    public func clearPosterCache() async {}
-    public func reclaimMemory() async {}
+    public func clearPosterCache() async {
+        SilkVideoPosterFallbackService.shared.clearCache()
+        bumpPosterFallbackRefreshToken()
+    }
+    public func reclaimMemory(clearPosterCache: Bool = true) async {}
+    public func reclaimMemoryForSourceSwitch(to sourceId: String) async {}
+    nonisolated public static func isEmptyOrNavigationDVDVOB(
+        fileName: String,
+        fileSizeBytes: Int64,
+        durationSeconds: Double? = nil,
+        isKnownFileSize: Bool = true
+    ) -> Bool {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        guard ext == "vob" else { return false }
+        if isKnownFileSize && fileSizeBytes < 512 * 1024 {
+            return true
+        }
+        if let durationSeconds, durationSeconds > 0, durationSeconds < 0.5 {
+            return true
+        }
+        return false
+    }
     public func renameMediaItem(path: String, newTitle: String) async {}
     public func renameSeriesGroup(sourceId: String?, oldSeriesName: String, tmdbId: Int? = nil, newSeriesName: String) async {}
     public func removeMediaItemFromLibrary(path: String) async {}
@@ -2315,6 +2618,8 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     public func deleteMediaItemFile(path: String) async -> Result<Void, Error> { .success(()) }
     public func deleteSeriesFiles(paths: [String]) async -> Result<Int, Error> { .success(0) }
     public func resolvePlayableURL(for path: String) async -> URL? { URL(fileURLWithPath: path) }
+    public func resolveCachedStreamOptions(for urlString: String) -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
+    public func resolveHTTPArtworkOptions(for urlString: String) -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
     public func resolveStreamOptions(for pathOrURL: String) async -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
     public func updateRecordMetadata(
         path rawPath: String,
@@ -2341,6 +2646,17 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     }
 
     public func enrichMediaSpecsIfNeeded(for record: SilkMediaLibraryRecord, force: Bool = false) async -> SilkMediaLibraryRecord { record }
+
+    public func updateProbedMediaSpecs(
+        path rawPath: String,
+        resolutionTag: String,
+        videoCodecTag: String,
+        audioSpecTag: String,
+        isHDR: Bool,
+        isDolbyVision: Bool,
+        hdrFormatTag: String,
+        durationSeconds: Double
+    ) async {}
 
     @discardableResult
     public func addRemoteLiveSource(
@@ -3063,7 +3379,10 @@ public final class SilkMetadataScraperService: ObservableObject {
     public func scrape(record: SilkMediaLibraryRecord) async -> Bool { false }
     @discardableResult
     public func enrichDetailMetadataIfNeeded(for record: SilkMediaLibraryRecord) async -> Bool { false }
-    public func scrapeBatch(records: [SilkMediaLibraryRecord], forceAll: Bool = false) async {}
+    public func scrapeBatch(records: [SilkMediaLibraryRecord], forceAll: Bool = false) async {
+        SilkVideoPosterFallbackService.shared.resetCooldowns(forSourceId: nil)
+        SilkMediaLibraryEngine.shared.bumpPosterFallbackRefreshToken()
+    }
 }
 
 extension SilkMetadataScraperService: @unchecked Sendable {}
@@ -3625,8 +3944,8 @@ public enum MusicModeGeometry: Sendable {
     public static let minWidth: CGFloat = 520.0
     public static let maxWidth: CGFloat = 768.0
     public static let minHeight: CGFloat = 500.0
-    public static let collapsedStandardHeight: CGFloat = 224.0
-    public static let collapsedExtendedHeight: CGFloat = 232.0
+    public static let collapsedStandardHeight: CGFloat = 204.0
+    public static let collapsedExtendedHeight: CGFloat = 212.0
     public static let collapseDragThreshold: CGFloat = 370.0
     public static let expandDragThreshold: CGFloat = 330.0
     public static let extendedQueueWidthThreshold: CGFloat = 680.0
@@ -3647,7 +3966,7 @@ public enum MusicModeGeometry: Sendable {
     }
 
     public static func collapsedHeight(forWindowWidth width: CGFloat, screenVisibleHeight: CGFloat? = nil) -> CGFloat {
-        let base = collapsedStandardHeight
+        let base = width >= extendedQueueWidthThreshold ? collapsedExtendedHeight : collapsedStandardHeight
         if let screenVisibleHeight, screenVisibleHeight.isFinite, screenVisibleHeight > 0 {
             return min(base, floor(screenVisibleHeight))
         }
@@ -3887,6 +4206,7 @@ public protocol SilkMusicModeHost: ObservableObject {
     func importMediaPaths(_ paths: [String], onAdded: @escaping @MainActor ([SilkMusicQueueEntry]) -> Void)
     func clearPlaylist(category: SilkMusicMediaCategory?)
     func removePlaylistItem(id: UUID, in category: SilkMusicMediaCategory?)
+    func movePlaylistItem(id: UUID, toOffset destination: Int, in category: SilkMusicMediaCategory?)
     func selectQueueItem(id: UUID, in category: SilkMusicMediaCategory)
     func sortAudioQueue(optionID: String, forceDirectionAscending: Bool?)
     func toggleAudioSortDirection()
@@ -3894,6 +4214,10 @@ public protocol SilkMusicModeHost: ObservableObject {
     func makeProgressSectionView(windowWidth: CGFloat, isCollapsed: Bool) -> AnyView
     func makeSpeedMenuButtonView() -> AnyView
     func makeVinylDiscView(diameter: CGFloat, isPlaying: Bool) -> AnyView
+}
+
+public extension SilkMusicModeHost {
+    func movePlaylistItem(id: UUID, toOffset destination: Int, in category: SilkMusicMediaCategory?) {}
 }
 
 public struct SilkMusicQueueEntry: SilkAudioTrackItem, Identifiable, Hashable, Sendable {
@@ -4130,6 +4454,7 @@ public struct SilkNFOMetadata: Sendable, Equatable {
 
 public enum SilkNFOParser {
     public static func parse(fileURL: URL) -> SilkNFOMetadata? { nil }
+    public static func parse(data: Data) -> SilkNFOMetadata? { nil }
     public static func parse(content: String) -> SilkNFOMetadata { SilkNFOMetadata() }
 }
 
@@ -4397,6 +4722,8 @@ public struct SilkHEVCPackagedSample: Sendable, Equatable {
     public let hvccData: Data
     public let isSyncSample: Bool
     public let hasVCLSlice: Bool
+    public let isCRAPicture: Bool
+    public let isRASLPicture: Bool
     public let hdr10PlusT35Payload: Data?
     public let vps: [Data]
     public let sps: [Data]
@@ -4404,6 +4731,28 @@ public struct SilkHEVCPackagedSample: Sendable, Equatable {
 
     public var hasParameterSets: Bool {
         !vps.isEmpty && !sps.isEmpty && !pps.isEmpty
+    }
+
+    public init(
+        hvccData: Data,
+        isSyncSample: Bool,
+        hasVCLSlice: Bool,
+        isCRAPicture: Bool = false,
+        isRASLPicture: Bool = false,
+        hdr10PlusT35Payload: Data?,
+        vps: [Data],
+        sps: [Data],
+        pps: [Data]
+    ) {
+        self.hvccData = hvccData
+        self.isSyncSample = isSyncSample
+        self.hasVCLSlice = hasVCLSlice
+        self.isCRAPicture = isCRAPicture
+        self.isRASLPicture = isRASLPicture
+        self.hdr10PlusT35Payload = hdr10PlusT35Payload
+        self.vps = vps
+        self.sps = sps
+        self.pps = pps
     }
 }
 
@@ -4627,6 +4976,8 @@ public enum SilkDynamicVisionPackager: Sendable {
         var vps: [Data] = [], sps: [Data] = [], pps: [Data] = [], keptNALUs: [Data] = []
         var isSync = packetIsKeyFlag
         var hasVCL = false
+        var isCRA = false
+        var hasRASL = false
         var hdr10PlusPayload: Data? = nil
         for nalu in parsedNALUs {
             guard let t = hevcNALType(nalu) else { continue }
@@ -4639,6 +4990,8 @@ public enum SilkDynamicVisionPackager: Sendable {
                 if t <= 31 {
                     hasVCL = true
                     if t >= 16 && t <= 21 { isSync = true }
+                    if t == 21 { isCRA = true }
+                    else if t == 8 || t == 9 { hasRASL = true }
                 } else if (t == 39 || t == 40), hdr10PlusPayload == nil {
                     hdr10PlusPayload = extractHDR10PlusT35Payload(fromSEINALU: nalu)
                 }
@@ -4652,7 +5005,17 @@ public enum SilkDynamicVisionPackager: Sendable {
             withUnsafeBytes(of: &bigLen) { out.append(contentsOf: $0) }
             out.append(nalu)
         }
-        return SilkHEVCPackagedSample(hvccData: out, isSyncSample: isSync, hasVCLSlice: hasVCL, hdr10PlusT35Payload: hdr10PlusPayload, vps: vps, sps: sps, pps: pps)
+        return SilkHEVCPackagedSample(
+            hvccData: out,
+            isSyncSample: isSync,
+            hasVCLSlice: hasVCL,
+            isCRAPicture: isCRA,
+            isRASLPicture: !isCRA && hasRASL,
+            hdr10PlusT35Payload: hdr10PlusPayload,
+            vps: vps,
+            sps: sps,
+            pps: pps
+        )
     }
 
     public static func makeFormatDescription(
@@ -5077,4 +5440,592 @@ public final class SilkStabilityDiagnostics: @unchecked Sendable {
     public static let shared = SilkStabilityDiagnostics()
     private init() {}
     public func log(_ category: String, _ message: String) {}
+}
+
+// MARK: - Video Poster Fallback Service Mock (CI Only)
+
+public struct SilkVideoPosterFallbackSource: Hashable, Sendable {
+    public let sourceId: String
+    public let path: String
+    public let modifiedTimestamp: Double
+    public let fileSizeBytes: Int64
+    public let durationSeconds: Double
+
+    public init(
+        sourceId: String,
+        path: String,
+        modifiedTimestamp: Double = 0,
+        fileSizeBytes: Int64 = 0,
+        durationSeconds: Double = 0
+    ) {
+        self.sourceId = sourceId
+        self.path = path
+        self.modifiedTimestamp = modifiedTimestamp
+        self.fileSizeBytes = fileSizeBytes
+        self.durationSeconds = durationSeconds
+    }
+
+    public init?(record: SilkMediaLibraryRecord) {
+        guard record.kind != .audio, !record.path.isEmpty else { return nil }
+        self.sourceId = record.sourceId
+        self.path = record.path
+        self.modifiedTimestamp = record.modifiedTimestamp
+        self.fileSizeBytes = record.fileSizeBytes
+        self.durationSeconds = record.durationSeconds
+    }
+}
+
+public struct SilkVideoPosterFallbackMetrics: Sendable, Equatable {
+    public let meanLuminance: Double
+    public let stdDevLuminance: Double
+    public let laplacianVariance: Double
+    public let isBlackOrFlat: Bool
+    public let qualityScore: Double
+
+    public init(
+        meanLuminance: Double,
+        luminanceStdDev: Double,
+        laplacianVariance: Double,
+        isBlackOrFlat: Bool,
+        qualityScore: Double
+    ) {
+        self.meanLuminance = meanLuminance
+        self.stdDevLuminance = luminanceStdDev
+        self.laplacianVariance = laplacianVariance
+        self.isBlackOrFlat = isBlackOrFlat
+        self.qualityScore = qualityScore
+    }
+}
+
+public struct SilkVideoPosterFallbackCacheManifest: Codable, Sendable, Equatable {
+    public static let currentSchemaVersion = 1
+
+    public let schemaVersion: Int
+    public let path: String
+    public let fileSizeBytes: Int64
+    public let modifiedTimestamp: Double
+    public let diskFileSizeBytes: Int64?
+    public let diskModifiedTimestamp: Double?
+    public let frameTimestamp: Double
+    public let createdAt: Double
+
+    public init(
+        schemaVersion: Int = SilkVideoPosterFallbackCacheManifest.currentSchemaVersion,
+        path: String,
+        fileSizeBytes: Int64,
+        modifiedTimestamp: Double,
+        diskFileSizeBytes: Int64? = nil,
+        diskModifiedTimestamp: Double? = nil,
+        frameTimestamp: Double,
+        createdAt: Double = Date().timeIntervalSince1970
+    ) {
+        self.schemaVersion = schemaVersion
+        self.path = path
+        self.fileSizeBytes = fileSizeBytes
+        self.modifiedTimestamp = modifiedTimestamp
+        self.diskFileSizeBytes = diskFileSizeBytes
+        self.diskModifiedTimestamp = diskModifiedTimestamp
+        self.frameTimestamp = frameTimestamp
+        self.createdAt = createdAt
+    }
+}
+
+public enum SilkVideoFrameQualityEvaluator: Sendable {
+    public static func evaluate(_ cgImage: CGImage) -> SilkVideoPosterFallbackMetrics {
+        let srcW = max(1, cgImage.width)
+        let srcH = max(1, cgImage.height)
+        let maxSampleDim = 96
+        let sampleW = srcW >= srcH ? min(maxSampleDim, max(16, srcW)) : max(12, Int((Double(min(maxSampleDim, max(16, srcH))) * Double(srcW) / Double(srcH)).rounded()))
+        let sampleH = srcW >= srcH ? max(12, Int((Double(sampleW) * Double(srcH) / Double(srcW)).rounded())) : min(maxSampleDim, max(16, srcH))
+        let pixelCount = sampleW * sampleH
+        var grayPixels = [UInt8](repeating: 0, count: pixelCount)
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        let ok = grayPixels.withUnsafeMutableBytes { rawBuf -> Bool in
+            guard let base = rawBuf.baseAddress,
+                  let ctx = CGContext(
+                      data: base,
+                      width: sampleW,
+                      height: sampleH,
+                      bitsPerComponent: 8,
+                      bytesPerRow: sampleW,
+                      space: graySpace,
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ) else { return false }
+            ctx.interpolationQuality = .low
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+            return true
+        }
+        guard ok else {
+            return SilkVideoPosterFallbackMetrics(meanLuminance: 0, luminanceStdDev: 0, laplacianVariance: 0, isBlackOrFlat: true, qualityScore: 0)
+        }
+        var sum = 0.0
+        var sqSum = 0.0
+        for p in grayPixels {
+            let v = Double(p) / 255.0
+            sum += v
+            sqSum += v * v
+        }
+        let n = Double(pixelCount)
+        let mean = sum / n
+        let stdDev = sqrt(max(0.0, (sqSum / n) - (mean * mean)))
+        var lapSum = 0.0
+        var lapSqSum = 0.0
+        var lapCount = 0
+        if sampleW >= 3 && sampleH >= 3 {
+            for y in 1..<(sampleH - 1) {
+                let row = y * sampleW
+                for x in 1..<(sampleW - 1) {
+                    let idx = row + x
+                    let c = Double(grayPixels[idx]) / 255.0
+                    let l = Double(grayPixels[idx - 1]) / 255.0
+                    let r = Double(grayPixels[idx + 1]) / 255.0
+                    let u = Double(grayPixels[idx - sampleW]) / 255.0
+                    let d = Double(grayPixels[idx + sampleW]) / 255.0
+                    let lap = 4.0 * c - l - r - u - d
+                    lapSum += lap
+                    lapSqSum += lap * lap
+                    lapCount += 1
+                }
+            }
+        }
+        let lapMean = lapCount > 0 ? (lapSum / Double(lapCount)) : 0.0
+        let lapVar = lapCount > 0 ? max(0.0, (lapSqSum / Double(lapCount)) - (lapMean * lapMean)) : 0.0
+        let isBlackOrFlat = (mean < 0.045) || (mean > 0.965) || (stdDev < 0.025)
+        let contrastWeight = 0.65 + 0.35 * min(stdDev / 0.20, 1.0)
+        let rawScore = lapVar * contrastWeight + stdDev * 0.01
+        let qualityScore = isBlackOrFlat ? (rawScore * 0.005) : max(1e-7, rawScore)
+        return SilkVideoPosterFallbackMetrics(
+            meanLuminance: mean,
+            luminanceStdDev: stdDev,
+            laplacianVariance: lapVar,
+            isBlackOrFlat: isBlackOrFlat,
+            qualityScore: qualityScore
+        )
+    }
+
+    public static func detectSymmetricLetterboxCrop(for image: CGImage) -> (topRatio: CGFloat, bottomRatio: CGFloat) { (0, 0) }
+    public static func cropSymmetricLetterboxIfNeeded(_ image: CGImage) -> CGImage { image }
+}
+
+public enum SilkVideoPosterFallbackPlanner: Sendable {
+    public static func candidateTimestamps(duration: Double) -> [Double] {
+        guard duration.isFinite, duration > 0 else { return [8.0, 20.0, 2.0, 0.0] }
+        if duration <= 1.0 { return [0.0] }
+        let maxSeek = max(0.0, duration - 0.15)
+        let raw: [Double]
+        if duration < 10.0 {
+            raw = [duration * 0.35, duration * 0.65, duration * 0.15, 0.0]
+        } else if duration < 60.0 {
+            raw = [max(5.0, duration * 0.18), duration * 0.42, duration * 0.68, 1.0]
+        } else {
+            raw = [min(35.0, max(12.0, duration * 0.04)), min(120.0, max(30.0, duration * 0.10)), duration * 0.22, 3.0]
+        }
+        var result: [Double] = []
+        for t in raw {
+            let clamped = min(maxSeek, max(0.0, t))
+            if result.allSatisfy({ abs($0 - clamped) >= 0.6 }) {
+                result.append(clamped)
+            }
+        }
+        return result.isEmpty ? [0.0] : result
+    }
+
+    public static func accurateFallbackTimestamp(duration: Double) -> Double {
+        guard duration.isFinite, duration > 0 else { return 5.0 }
+        if duration <= 1.0 { return max(0.0, duration * 0.5) }
+        return min(max(3.0, duration * 0.45), max(0.0, duration - 0.25))
+    }
+
+    public static func cacheKey(forPath path: String) -> String {
+        let digest = SHA256.hash(data: Data(path.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func isManifestValid(
+        _ manifest: SilkVideoPosterFallbackCacheManifest,
+        for source: SilkVideoPosterFallbackSource,
+        liveDiskSize: Int64?,
+        liveDiskModifiedTimestamp: Double?,
+        expectedSchemaVersion: Int = SilkVideoPosterFallbackCacheManifest.currentSchemaVersion
+    ) -> Bool {
+        guard manifest.schemaVersion == expectedSchemaVersion else { return false }
+        guard manifest.path == source.path else { return false }
+        guard manifest.fileSizeBytes == source.fileSizeBytes else { return false }
+        guard abs(manifest.modifiedTimestamp - source.modifiedTimestamp) < 0.001 else { return false }
+        if let expectedDiskSize = manifest.diskFileSizeBytes, let liveDiskSize, expectedDiskSize != liveDiskSize {
+            return false
+        }
+        if let expectedDiskMtime = manifest.diskModifiedTimestamp, let liveDiskModifiedTimestamp, abs(expectedDiskMtime - liveDiskModifiedTimestamp) >= 0.001 {
+            return false
+        }
+        return true
+    }
+
+    public static func aspectFillNormalizedCropRect(imageSize: CGSize, targetAspectRatio: CGFloat) -> CGRect {
+        guard imageSize.width > 0, imageSize.height > 0, targetAspectRatio > 0 else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let imageAspect = imageSize.width / imageSize.height
+        if abs(imageAspect - targetAspectRatio) < 0.0001 {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        if imageAspect > targetAspectRatio {
+            let normW = targetAspectRatio / imageAspect
+            return CGRect(x: (1.0 - normW) * 0.5, y: 0, width: normW, height: 1.0)
+        } else {
+            let normH = imageAspect / targetAspectRatio
+            return CGRect(x: 0, y: (1.0 - normH) * 0.5, width: 1.0, height: normH)
+        }
+    }
+
+    public static func effectiveThumbnailMaxPixelSize(
+        imagePixelSize: CGSize,
+        targetMaxDimension: Int,
+        containerAspectRatio: CGFloat?
+    ) -> Int {
+        let clampedBase = max(64, targetMaxDimension)
+        guard let containerAspectRatio,
+              containerAspectRatio > 0,
+              imagePixelSize.width > 0,
+              imagePixelSize.height > 0 else {
+            return clampedBase
+        }
+        let imageAspect = imagePixelSize.width / imagePixelSize.height
+        if containerAspectRatio < 1.0 && imageAspect > 1.0 {
+            return min(1280, max(clampedBase, Int(ceil(Double(clampedBase) * Double(imageAspect)))))
+        }
+        if containerAspectRatio > 1.0 && imageAspect < 1.0 {
+            return min(1280, max(clampedBase, Int(ceil(Double(clampedBase) / Double(imageAspect)))))
+        }
+        return clampedBase
+    }
+}
+
+public final class SilkVideoPosterFallbackService: @unchecked Sendable {
+    public typealias URLAndOptionsResolver = @Sendable (SilkVideoPosterFallbackSource) async -> (url: URL?, streamOptions: SilkStreamOpenOptions)
+    public typealias FrameExtractor = @Sendable (
+        _ playablePath: String,
+        _ streamOptions: SilkStreamOpenOptions,
+        _ targetWidth: Int32,
+        _ timeoutSeconds: Double,
+        _ shouldAbort: @escaping @Sendable () -> Bool
+    ) async -> (image: CGImage, timestamp: Double)?
+
+    public static let shared = SilkVideoPosterFallbackService()
+    public static let defaultMaxConcurrentExtractions = 2
+    public static let defaultMaxDiskBytes: Int64 = 256 * 1024 * 1024
+    public static let defaultMaxFileCount = 2000
+
+    private let cacheDirectory: URL
+    private let frameExtractor: FrameExtractor?
+    private let urlAndOptionsResolver: URLAndOptionsResolver?
+    private let negativeCooldownSeconds: TimeInterval
+    private let extractionTimeoutOverride: Double?
+    private let cooldownLock = NSLock()
+    private var itemNegativeCooldowns: [String: Date] = [:]
+    private var itemSourceIds: [String: String] = [:]
+    private var sourceNegativeCooldowns: [String: Date] = [:]
+
+    public init(
+        cacheDirectory: URL? = nil,
+        maxConcurrentExtractions: Int = SilkVideoPosterFallbackService.defaultMaxConcurrentExtractions,
+        negativeCooldownSeconds: TimeInterval = 60.0,
+        targetFrameWidth: Int32 = 960,
+        extractionTimeoutSeconds: Double? = nil,
+        maxDiskBytes: Int64 = SilkVideoPosterFallbackService.defaultMaxDiskBytes,
+        maxFileCount: Int = SilkVideoPosterFallbackService.defaultMaxFileCount,
+        urlAndOptionsResolver: URLAndOptionsResolver? = nil,
+        frameExtractor: FrameExtractor? = nil
+    ) {
+        self.cacheDirectory = cacheDirectory ?? FileManager.default.temporaryDirectory
+        self.negativeCooldownSeconds = max(0, negativeCooldownSeconds)
+        self.extractionTimeoutOverride = extractionTimeoutSeconds
+        self.urlAndOptionsResolver = urlAndOptionsResolver
+        self.frameExtractor = frameExtractor
+    }
+
+    public func cachedFileURL(for source: SilkVideoPosterFallbackSource) -> URL {
+        cacheDirectory.appendingPathComponent("\(SilkVideoPosterFallbackPlanner.cacheKey(forPath: source.path)).jpg")
+    }
+
+    public func manifestFileURL(for source: SilkVideoPosterFallbackSource) -> URL {
+        cacheDirectory.appendingPathComponent("\(SilkVideoPosterFallbackPlanner.cacheKey(forPath: source.path)).meta.json")
+    }
+
+    private func isInCooldown(cacheKey: String, sourceId: String) -> Bool {
+        cooldownLock.withLock {
+            let now = Date()
+            if let until = itemNegativeCooldowns[cacheKey] {
+                if until > now { return true }
+                itemNegativeCooldowns.removeValue(forKey: cacheKey)
+                itemSourceIds.removeValue(forKey: cacheKey)
+            }
+            if !sourceId.isEmpty, let until = sourceNegativeCooldowns[sourceId] {
+                if until > now { return true }
+                sourceNegativeCooldowns.removeValue(forKey: sourceId)
+            }
+            return false
+        }
+    }
+
+    private func recordCooldown(cacheKey: String, sourceId: String) {
+        guard negativeCooldownSeconds > 0 else { return }
+        cooldownLock.withLock {
+            itemNegativeCooldowns[cacheKey] = Date().addingTimeInterval(negativeCooldownSeconds)
+            if !sourceId.isEmpty {
+                itemSourceIds[cacheKey] = sourceId
+            }
+        }
+    }
+
+    public func cancelPendingExtractions(excludingSourceId: String? = nil) {}
+
+    public func cancelPendingExtractionsAndWait(excludingSourceId: String? = nil) async {}
+
+    public func resetCooldowns(forSourceId sourceId: String? = nil) {
+        cooldownLock.withLock {
+            guard let sourceId, !sourceId.isEmpty else {
+                itemNegativeCooldowns.removeAll()
+                itemSourceIds.removeAll()
+                sourceNegativeCooldowns.removeAll()
+                return
+            }
+            sourceNegativeCooldowns.removeValue(forKey: sourceId)
+            let keys = itemSourceIds.compactMap { $0.value == sourceId ? $0.key : nil }
+            for key in keys {
+                itemNegativeCooldowns.removeValue(forKey: key)
+                itemSourceIds.removeValue(forKey: key)
+            }
+        }
+    }
+
+    public func resolveFallbackPosterFileURL(for source: SilkVideoPosterFallbackSource) async -> URL? {
+        guard !source.path.isEmpty else { return nil }
+        let key = SilkVideoPosterFallbackPlanner.cacheKey(forPath: source.path)
+        let imgURL = cachedFileURL(for: source)
+        let metaURL = manifestFileURL(for: source)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: imgURL.path),
+           fm.fileExists(atPath: metaURL.path),
+           let attrs = try? fm.attributesOfItem(atPath: imgURL.path),
+           let sz = attrs[.size] as? Int64, sz > 0,
+           let metaData = try? Data(contentsOf: metaURL),
+           let manifest = try? JSONDecoder().decode(SilkVideoPosterFallbackCacheManifest.self, from: metaData),
+           SilkVideoPosterFallbackPlanner.isManifestValid(manifest, for: source, liveDiskSize: nil, liveDiskModifiedTimestamp: nil),
+           let cgSource = CGImageSourceCreateWithURL(imgURL as CFURL, nil),
+           CGImageSourceGetCount(cgSource) > 0,
+           let props = CGImageSourceCopyPropertiesAtIndex(cgSource, 0, nil) as? [CFString: Any],
+           let w = props[kCGImagePropertyPixelWidth] as? Int, w > 0,
+           let h = props[kCGImagePropertyPixelHeight] as? Int, h > 0 {
+            return imgURL
+        }
+        if isInCooldown(cacheKey: key, sourceId: source.sourceId) {
+            return nil
+        }
+        guard let frameExtractor else {
+            recordCooldown(cacheKey: key, sourceId: source.sourceId)
+            return nil
+        }
+        let resolved = await urlAndOptionsResolver?(source) ?? (URL(fileURLWithPath: source.path), SilkStreamOpenOptions())
+        guard let url = resolved.url else {
+            recordCooldown(cacheKey: key, sourceId: source.sourceId)
+            return nil
+        }
+        let path = url.isFileURL ? url.path : url.absoluteString
+        let timeout = extractionTimeoutOverride ?? (url.isFileURL ? 6.0 : 15.0)
+        guard let extracted = await frameExtractor(path, resolved.streamOptions, 960, timeout, { Task.isCancelled }) else {
+            recordCooldown(cacheKey: key, sourceId: source.sourceId)
+            return nil
+        }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, extracted.image, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        try? fm.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        try? (data as Data).write(to: imgURL, options: .atomic)
+        let manifest = SilkVideoPosterFallbackCacheManifest(
+            path: source.path,
+            fileSizeBytes: source.fileSizeBytes,
+            modifiedTimestamp: source.modifiedTimestamp,
+            frameTimestamp: extracted.timestamp
+        )
+        if let metaData = try? JSONEncoder().encode(manifest) {
+            try? metaData.write(to: metaURL, options: .atomic)
+        }
+        return imgURL
+    }
+
+    public static func fetchValidatedRemoteCGImage(
+        from url: URL,
+        cacheFileURL: URL? = nil,
+        maxPixelSize: Int = 540,
+        containerAspectRatio: CGFloat? = nil,
+        options: SilkStreamOpenOptions = SilkStreamOpenOptions(),
+        session: URLSession? = nil
+    ) async -> CGImage? {
+        if Task.isCancelled { return nil }
+        let fm = FileManager.default
+        if let cacheFileURL,
+           fm.fileExists(atPath: cacheFileURL.path),
+           let attrs = try? fm.attributesOfItem(atPath: cacheFileURL.path),
+           let sz = attrs[.size] as? Int64, sz > 0,
+           let cached = decodeDownsampledCGImage(at: cacheFileURL, maxPixelSize: maxPixelSize, containerAspectRatio: containerAspectRatio) {
+            return cached
+        }
+        let activeSession = session ?? URLSession.shared
+        var req = URLRequest(url: url, timeoutInterval: 10.0)
+        for (k, v) in options.customHeaders {
+            req.setValue(v, forHTTPHeaderField: k)
+        }
+        guard let (data, response) = try? await activeSession.data(for: req),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              !data.isEmpty,
+              let src = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize),
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+            return nil
+        }
+        if let cacheFileURL {
+            try? fm.createDirectory(at: cacheFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: cacheFileURL, options: .atomic)
+        }
+        return cgThumb
+    }
+
+    public func loadPosterCGImageWithFallback(
+        posterSource: String?,
+        fallbackVideo: SilkVideoPosterFallbackSource?,
+        maxPixelSize: Int = 540,
+        containerAspectRatio: CGFloat? = 2.0 / 3.0,
+        posterCacheFileURL: URL? = nil,
+        httpOptionsResolver: (@Sendable (String) async -> SilkStreamOpenOptions)? = nil,
+        httpSession: URLSession? = nil
+    ) async -> (image: CGImage, usedFallback: Bool)? {
+        if let posterSource, !posterSource.isEmpty {
+            if posterSource.hasPrefix("http://") || posterSource.hasPrefix("https://") {
+                if let url = URL(string: posterSource) {
+                    let opts = await httpOptionsResolver?(posterSource) ?? SilkStreamOpenOptions()
+                    if let cg = await Self.fetchValidatedRemoteCGImage(
+                        from: url,
+                        cacheFileURL: posterCacheFileURL,
+                        maxPixelSize: maxPixelSize,
+                        containerAspectRatio: containerAspectRatio,
+                        options: opts,
+                        session: httpSession
+                    ) {
+                        return (cg, false)
+                    }
+                }
+            } else if let cg = Self.decodeDownsampledCGImage(
+                at: URL(fileURLWithPath: posterSource),
+                maxPixelSize: maxPixelSize,
+                containerAspectRatio: containerAspectRatio
+            ) {
+                return (cg, false)
+            }
+        }
+        guard let fallbackVideo,
+              let fb = await loadFallbackPosterCGImage(
+                for: fallbackVideo,
+                maxPixelSize: maxPixelSize,
+                containerAspectRatio: containerAspectRatio
+              ) else {
+            return nil
+        }
+        return (fb, true)
+    }
+
+    public func loadFallbackPosterCGImage(
+        for source: SilkVideoPosterFallbackSource,
+        maxPixelSize: Int = 540,
+        containerAspectRatio: CGFloat? = 2.0 / 3.0
+    ) async -> CGImage? {
+        guard let url = await resolveFallbackPosterFileURL(for: source) else { return nil }
+        return Self.decodeDownsampledCGImage(at: url, maxPixelSize: maxPixelSize, containerAspectRatio: containerAspectRatio)
+    }
+
+    public func loadFallbackPosterImage(
+        for source: SilkVideoPosterFallbackSource,
+        maxPixelSize: Int = 540,
+        containerAspectRatio: CGFloat? = 2.0 / 3.0
+    ) async -> NSImage? {
+        guard let cg = await loadFallbackPosterCGImage(
+            for: source,
+            maxPixelSize: maxPixelSize,
+            containerAspectRatio: containerAspectRatio
+        ) else {
+            return nil
+        }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+
+    public func clearCache() {
+        resetCooldowns(forSourceId: nil)
+    }
+
+    public static func decodeDownsampledCGImage(
+        at fileURL: URL,
+        maxPixelSize: Int,
+        containerAspectRatio: CGFloat?
+    ) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(fileURL as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize),
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+}
+
+public enum SilkSharedURLSessions {
+    private static let insecureDelegate = SilkMockInsecureTLSDelegate()
+
+    public static let standard: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        return URLSession(configuration: config)
+    }()
+
+    public static let insecureTLS: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        return URLSession(configuration: config, delegate: insecureDelegate, delegateQueue: nil)
+    }()
+
+    public static func session(allowInsecureTLS: Bool) -> URLSession {
+        allowInsecureTLS ? insecureTLS : standard
+    }
+}
+
+private final class SilkMockInsecureTLSDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        completionHandler(.performDefaultHandling, nil)
+    }
 }

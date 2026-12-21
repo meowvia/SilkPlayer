@@ -809,6 +809,11 @@ public struct AppShellView: View {
         updateAppTrafficLights()
         if isNowPlaying {
             isLeftSourceDrawerVisible = false
+            if !wasPlaying {
+                Task {
+                    await libraryEngine.reclaimMemory(clearPosterCache: true)
+                }
+            }
             player.hostWindow?.isMovableByWindowBackground = false
             player.hostWindow?.isOpaque = false
             player.hostWindow?.backgroundColor = .clear
@@ -1058,11 +1063,25 @@ public struct AppShellView: View {
     }
 
     private func playPlaylistItem(_ item: PlaylistItem, forceStartFromBeginning: Bool = false) {
+        inFlightResolveTask?.cancel()
+        inFlightResolveTask = nil
+        resolvingTargetPath = nil
+        playRequestGeneration &+= 1
+        let requestGen = playRequestGeneration
+
         playlistManager.selectItem(item)
         let resumeTime = forceStartFromBeginning ? 0.0 : AppSettings.shared.getSavedPosition(for: item.path)
         if item.path.contains("://") {
-            Task { @MainActor in
+            resolvingTargetPath = item.path
+            inFlightResolveTask = Task { @MainActor in
+                defer {
+                    if requestGen == playRequestGeneration {
+                        inFlightResolveTask = nil
+                        resolvingTargetPath = nil
+                    }
+                }
                 let streamOptions = await SilkMediaLibraryEngine.shared.resolveStreamOptions(for: item.path)
+                guard !Task.isCancelled, requestGen == playRequestGeneration else { return }
                 startPlayback(path: item.path, startTime: resumeTime, autoPlay: true, streamOptions: streamOptions)
             }
         } else {
@@ -1372,6 +1391,11 @@ public struct AppShellView: View {
         PlayerWindowManager.shared.unregisterSession(id: sessionId)
         player.destroy()
         navigationModel.state = .idle
+        if PlayerWindowManager.shared.sessions.isEmpty {
+            Task {
+                await libraryEngine.reclaimMemory(clearPosterCache: true)
+            }
+        }
     }
 
     private func handleWindowAcquired(_ window: NSWindow) {

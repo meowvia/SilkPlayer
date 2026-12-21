@@ -1505,13 +1505,8 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
             ? audioItems[audioCurrentIndex].id
             : nil
 
-        var updated = audioItems
-        let moving = source.sorted().map { updated[$0] }
-        for index in source.sorted(by: >) {
-            updated.remove(at: index)
-        }
-        let adjustedDest = max(0, min(updated.count, destination - source.filter { $0 < destination }.count))
-        updated.insert(contentsOf: moving, at: adjustedDest)
+        let updated = Self.reorderedItems(audioItems, fromOffsets: source, toOffset: destination)
+        guard updated.map(\.id) != previousAudioItems.map(\.id) else { return }
 
         audioSortOrder = .manual
         audioItems = updated
@@ -1521,6 +1516,151 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
             previousUnifiedItems: previousUnifiedItems,
             playingId: playingId
         )
+    }
+
+    /// Returns a copy of `list` with elements at `source` moved to `destination` (SwiftUI `onMove` convention).
+    public static func reorderedItems(_ list: [PlaylistItem], fromOffsets source: IndexSet, toOffset destination: Int) -> [PlaylistItem] {
+        guard !list.isEmpty, !source.isEmpty else { return list }
+        let validSource = source.filter { $0 >= 0 && $0 < list.count }.sorted()
+        guard !validSource.isEmpty else { return list }
+
+        var updated = list
+        let moving = validSource.map { updated[$0] }
+        for index in validSource.reversed() {
+            updated.remove(at: index)
+        }
+        let clampedDestination = max(0, min(list.count, destination))
+        let adjustedDest = max(0, min(updated.count, clampedDestination - validSource.filter { $0 < clampedDestination }.count))
+        updated.insert(contentsOf: moving, at: adjustedDest)
+        return updated
+    }
+
+    /// Moves one or more items in the currently visible playlist (dual-category or unified mode)
+    /// while remapping playback indices, shuffle queues, play history, and persisting the custom order.
+    public func moveItem(fromOffsets source: IndexSet, toOffset destination: Int) {
+        if isDualPlaylistMode {
+            if activeCategory == .audio {
+                moveAudioItem(fromOffsets: source, toOffset: destination)
+                return
+            }
+            guard !videoItems.isEmpty else { return }
+            let previousVideoItems = videoItems
+            let previousUnifiedItems = unifiedItems
+            let playingId: UUID? = (videoCurrentIndex >= 0 && videoCurrentIndex < videoItems.count)
+                ? videoItems[videoCurrentIndex].id
+                : nil
+
+            let updated = Self.reorderedItems(videoItems, fromOffsets: source, toOffset: destination)
+            guard updated.map(\.id) != previousVideoItems.map(\.id) else { return }
+
+            videoItems = updated
+            finalizeCategoryReorder(
+                for: .video,
+                previousCategoryItems: previousVideoItems,
+                previousUnifiedItems: previousUnifiedItems,
+                playingId: playingId
+            )
+            return
+        }
+
+        // Unified playlist mode
+        guard !unifiedItems.isEmpty else { return }
+        let previousUnifiedItems = unifiedItems
+        let previousVideoItems = videoItems
+        let previousAudioItems = audioItems
+
+        let updatedUnified = Self.reorderedItems(unifiedItems, fromOffsets: source, toOffset: destination)
+        guard updatedUnified.map(\.id) != previousUnifiedItems.map(\.id) else { return }
+
+        let unifiedPlayingId: UUID? = (unifiedCurrentIndex >= 0 && unifiedCurrentIndex < previousUnifiedItems.count)
+            ? previousUnifiedItems[unifiedCurrentIndex].id
+            : nil
+        let videoPlayingId: UUID? = (videoCurrentIndex >= 0 && videoCurrentIndex < previousVideoItems.count)
+            ? previousVideoItems[videoCurrentIndex].id
+            : nil
+        let audioPlayingId: UUID? = (audioCurrentIndex >= 0 && audioCurrentIndex < previousAudioItems.count)
+            ? previousAudioItems[audioCurrentIndex].id
+            : nil
+
+        let updatedVideoItems = updatedUnified.filter { Self.category(for: $0.url) == .video }
+        let updatedAudioItems = updatedUnified.filter { Self.category(for: $0.url) == .audio }
+        if updatedAudioItems.map(\.id) != previousAudioItems.map(\.id) {
+            audioSortOrder = .manual
+        }
+
+        unifiedItems = updatedUnified
+        videoItems = updatedVideoItems
+        audioItems = updatedAudioItems
+
+        let unifiedIDMap = Dictionary(uniqueKeysWithValues: updatedUnified.enumerated().map { ($0.element.id, $0.offset) })
+        let videoIDMap = Dictionary(uniqueKeysWithValues: updatedVideoItems.enumerated().map { ($0.element.id, $0.offset) })
+        let audioIDMap = Dictionary(uniqueKeysWithValues: updatedAudioItems.enumerated().map { ($0.element.id, $0.offset) })
+
+        if let unifiedPlayingId, let idx = unifiedIDMap[unifiedPlayingId] {
+            unifiedCurrentIndex = idx
+        }
+        if let videoPlayingId, let idx = videoIDMap[videoPlayingId] {
+            videoCurrentIndex = idx
+        }
+        if let audioPlayingId, let idx = audioIDMap[audioPlayingId] {
+            audioCurrentIndex = idx
+        }
+
+        unifiedPlayHistory = remapIndexSequence(unifiedPlayHistory, from: previousUnifiedItems, to: unifiedIDMap)
+        unifiedShuffleQueue = remapIndexSequence(unifiedShuffleQueue, from: previousUnifiedItems, to: unifiedIDMap)
+            .filter { $0 != unifiedCurrentIndex }
+        videoPlayHistory = remapIndexSequence(videoPlayHistory, from: previousVideoItems, to: videoIDMap)
+        videoShuffleQueue = remapIndexSequence(videoShuffleQueue, from: previousVideoItems, to: videoIDMap)
+            .filter { $0 != videoCurrentIndex }
+        audioPlayHistory = remapIndexSequence(audioPlayHistory, from: previousAudioItems, to: audioIDMap)
+        audioShuffleQueue = remapIndexSequence(audioShuffleQueue, from: previousAudioItems, to: audioIDMap)
+            .filter { $0 != audioCurrentIndex }
+
+        if playbackMode == .shuffle {
+            nextShuffleIndex = nil
+            ensureShuffleCandidate()
+        }
+        saveToStorage()
+    }
+
+    /// Convenience helper moving a single item identified by `id` to `destination` (SwiftUI `onMove` convention).
+    @discardableResult
+    public func moveItem(id: UUID, toOffset destination: Int) -> Bool {
+        guard let sourceIndex = items.firstIndex(where: { $0.id == id }) else { return false }
+        let before = items.map(\.id)
+        moveItem(fromOffsets: IndexSet(integer: sourceIndex), toOffset: destination)
+        return items.map(\.id) != before
+    }
+
+    /// Moves a single item inside the specified category (even when it is not the active tab in dual-playlist mode).
+    @discardableResult
+    public func moveItem(id: UUID, toOffset destination: Int, inCategory category: MediaCategory?) -> Bool {
+        guard let category, isDualPlaylistMode, category != activeCategory else {
+            return moveItem(id: id, toOffset: destination)
+        }
+        if category == .audio {
+            guard let sourceIndex = audioItems.firstIndex(where: { $0.id == id }) else { return false }
+            let before = audioItems.map(\.id)
+            moveAudioItem(fromOffsets: IndexSet(integer: sourceIndex), toOffset: destination)
+            return audioItems.map(\.id) != before
+        } else {
+            guard let sourceIndex = videoItems.firstIndex(where: { $0.id == id }) else { return false }
+            let previousVideoItems = videoItems
+            let previousUnifiedItems = unifiedItems
+            let playingId: UUID? = (videoCurrentIndex >= 0 && videoCurrentIndex < videoItems.count)
+                ? videoItems[videoCurrentIndex].id
+                : nil
+            let updated = Self.reorderedItems(videoItems, fromOffsets: IndexSet(integer: sourceIndex), toOffset: destination)
+            guard updated.map(\.id) != previousVideoItems.map(\.id) else { return false }
+            videoItems = updated
+            finalizeCategoryReorder(
+                for: .video,
+                previousCategoryItems: previousVideoItems,
+                previousUnifiedItems: previousUnifiedItems,
+                playingId: playingId
+            )
+            return true
+        }
     }
 
     /// Selects a track inside a target category without disturbing an active category until playback triggers.
@@ -1834,6 +1974,19 @@ public enum MediaCategory: String, CaseIterable, Codable, Sendable {
         syncUnifiedItems()
         syncUnifiedCurrentIndex()
         if !isDualPlaylistMode {
+            // Preserve custom unified order when saved items match the restored video+audio set
+            if let uData = userDefaults.data(forKey: itemsStorageKey),
+               let uDecoded = try? JSONDecoder().decode([PlaylistItem].self, from: uData),
+               uDecoded.count == unifiedItems.count,
+               Set(uDecoded.map(\.id)) == Set(unifiedItems.map(\.id)) {
+                let activeID: UUID? = (unifiedCurrentIndex >= 0 && unifiedCurrentIndex < unifiedItems.count)
+                    ? unifiedItems[unifiedCurrentIndex].id
+                    : nil
+                self.unifiedItems = uDecoded
+                if let activeID, let idx = uDecoded.firstIndex(where: { $0.id == activeID }) {
+                    self.unifiedCurrentIndex = idx
+                }
+            }
             self.unifiedPlayHistory = decodedIndices(forKey: customPlayHistoryStorageKey, in: unifiedItems) ?? []
             self.unifiedRecentTrackKeys = decodedStrings(forKey: customRecentKeysStorageKey) ?? []
             if unifiedRecentTrackKeys.isEmpty, unifiedCurrentIndex >= 0, unifiedCurrentIndex < unifiedItems.count {

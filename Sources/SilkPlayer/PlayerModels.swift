@@ -118,6 +118,17 @@ public struct MediaFileClassifier: Sendable {
             }
             let ext = fileURL.pathExtension.lowercased()
             if videoExtensions.contains(ext) || audioExtensions.contains(ext) {
+                if videoExtensions.contains(ext) {
+                    let vals = try? fileURL.resourceValues(forKeys: [.fileSizeKey])
+                    let fileSize = Int64(vals?.fileSize ?? 0)
+                    if SilkMediaLibraryEngine.isEmptyOrNavigationDVDVOB(
+                        fileName: fileURL.lastPathComponent,
+                        fileSizeBytes: fileSize,
+                        isKnownFileSize: vals?.fileSize != nil
+                    ) {
+                        continue
+                    }
+                }
                 results.append(fileURL)
                 if results.count >= maxCount {
                     break

@@ -965,22 +965,25 @@ public struct SilkSettingsView: View {
                 Button {
                     triggerActivation()
                 } label: {
-                    if licenseEngine.isProcessing {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 44)
-                    } else {
-                        Text(L10n.localized("silk.app.ui.activate", defaultValue: "Activate"))
-                            .font(.system(size: 12, weight: .medium))
+                    Group {
+                        if licenseEngine.isProcessing {
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(width: 44)
+                        } else {
+                            Text(L10n.localized("silk.app.ui.activate", defaultValue: "Activate"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
                     }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(licenseKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || licenseEngine.isProcessing ? (isProThemed ? currentTheme.accentColor.opacity(0.35) : Color.accentColor.opacity(0.35)) : (isProThemed ? currentTheme.accentColor : Color.accentColor))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
-                .foregroundColor(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(licenseKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || licenseEngine.isProcessing ? (isProThemed ? currentTheme.accentColor.opacity(0.35) : Color.accentColor.opacity(0.35)) : (isProThemed ? currentTheme.accentColor : Color.accentColor))
-                )
                 .buttonStyle(.plain)
                 .disabled(licenseKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || licenseEngine.isProcessing)
 
@@ -1009,6 +1012,7 @@ public struct SilkSettingsView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .stroke(isProThemed ? currentTheme.borderColor : Color.secondary.opacity(0.24), lineWidth: 0.75)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -1056,6 +1060,7 @@ public struct SilkSettingsView: View {
                                 Capsule()
                                     .fill(Color.accentColor.opacity(0.12))
                             )
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .focusable(false)
@@ -1311,6 +1316,7 @@ public struct SilkSettingsView: View {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .stroke(isProThemed ? currentTheme.borderColor : Color(nsColor: .separatorColor), lineWidth: 0.75)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
         .focusable(false)
@@ -1446,35 +1452,57 @@ public struct SilkSettingsView: View {
 
             // Action Links & Updates
             HStack(spacing: 10) {
+                let hasUpdate = updateService.hasPendingUpdate
+                let updateAccent: Color = isProThemed ? currentTheme.accentColor : Color.accentColor
                 Button {
                     updateService.checkManually()
                 } label: {
                     HStack(spacing: 5) {
-                        if updateService.isChecking {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.65)
-                        } else {
-                            SilkGlassSystemIcon("arrow.triangle.2.circlepath", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
+                        Group {
+                            if updateService.isChecking {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .scaleEffect(0.65)
+                            } else if hasUpdate {
+                                SilkGlassSystemIcon("arrow.up.circle.fill", size: 14, tint: updateAccent)
+                            } else {
+                                SilkGlassSystemIcon("arrow.triangle.2.circlepath", size: 14, tint: isProThemed ? currentTheme.primaryText : .primary)
+                            }
                         }
-                        Text(L10n.localized("silk.app.ui.check_for_updates", defaultValue: "Check for Updates"))
-                            .font(.system(size: 11.5, weight: .medium))
+                        .frame(width: 14, height: 14)
+                        Text(
+                            hasUpdate
+                                ? L10n.localized("silk.app.ui.update_available", defaultValue: "Update Available")
+                                : L10n.localized("silk.app.ui.check_for_updates", defaultValue: "Check for Updates")
+                        )
+                            .font(.system(size: 11.5, weight: hasUpdate ? .semibold : .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
-                    .foregroundColor(isProThemed ? currentTheme.primaryText : .primary)
+                    .foregroundColor(hasUpdate ? updateAccent : (isProThemed ? currentTheme.primaryText : .primary))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4.5)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isProThemed ? currentTheme.pillSurface : Color(nsColor: .controlBackgroundColor))
+                            .fill(
+                                hasUpdate
+                                    ? updateAccent.opacity(isLightPro ? 0.14 : 0.18)
+                                    : (isProThemed ? currentTheme.pillSurface : Color(nsColor: .controlBackgroundColor))
+                            )
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(isProThemed ? currentTheme.borderColor : Color(nsColor: .separatorColor), lineWidth: 0.75)
+                            .stroke(
+                                hasUpdate
+                                    ? updateAccent.opacity(0.55)
+                                    : (isProThemed ? currentTheme.borderColor : Color(nsColor: .separatorColor)),
+                                lineWidth: hasUpdate ? 0.95 : 0.75
+                            )
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .disabled(updateService.isChecking)
                 .focusable(false)
                 .focusEffectDisabled()
 
@@ -1501,6 +1529,7 @@ public struct SilkSettingsView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .stroke(isProThemed ? currentTheme.borderColor : Color(nsColor: .separatorColor), lineWidth: 0.75)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
@@ -1527,6 +1556,7 @@ public struct SilkSettingsView: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .stroke(isProThemed ? currentTheme.borderColor : Color(nsColor: .separatorColor), lineWidth: 0.75)
                     )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .focusable(false)

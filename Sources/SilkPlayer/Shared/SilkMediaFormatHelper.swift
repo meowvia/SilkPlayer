@@ -41,6 +41,15 @@ public enum SilkMediaFormatHelper {
         return "—"
     }
 
+    /// Returns the localized rendering pipeline label matching the active video decoder mode.
+    @MainActor
+    public static func renderingPipelineText(videoDecoderMode: String?) -> String {
+        if videoDecoderMode?.contains("AVSampleBufferDisplayLayer") == true {
+            return L10n.localized("silk.mediainfo.pipeline.passthrough", defaultValue: "AVSampleBufferDisplayLayer (Hardware Passthrough)")
+        }
+        return L10n.localized("silk.mediainfo.pipeline.metal", defaultValue: "Metal Hardware Direct (Zero-Copy)")
+    }
+
     /// Formats all media specifications into a clean, structured, clipboard-ready summary
     /// focusing on authentic video, audio, and subtitle specifications.
     @MainActor
@@ -108,9 +117,7 @@ public enum SilkMediaFormatHelper {
             lines.append("• \(L10n.localized("silk.app.ui.dynamic_range", defaultValue: "Dynamic Range")): \(L10n.localized("silk.mediainfo.sdr", defaultValue: "SDR (Standard Dynamic Range)"))")
         }
 
-        let pipelineText = (telemetry?.videoDecoderMode.contains("AVSampleBufferDisplayLayer") == true)
-            ? L10n.localized("silk.mediainfo.pipeline.passthrough", defaultValue: "AVSampleBufferDisplayLayer (Hardware Passthrough)")
-            : L10n.localized("silk.mediainfo.pipeline.metal", defaultValue: "Metal Hardware Direct (Zero-Copy)")
+        let pipelineText = renderingPipelineText(videoDecoderMode: telemetry?.videoDecoderMode)
         lines.append("• \(L10n.localized("silk.app.ui.rendering_pipeline", defaultValue: "Rendering Pipeline")): \(pipelineText)")
 
         if !videoAspectRatio.isEmpty && videoAspectRatio != "auto" {

@@ -496,6 +496,7 @@ public struct PlayerCommands: Commands {
                     set: { _ in windowManager.toggleAlwaysOnTop() }
                 )
             )
+            .disabled(activePlayer?.isFullscreen == true)
 
             Divider()
         }

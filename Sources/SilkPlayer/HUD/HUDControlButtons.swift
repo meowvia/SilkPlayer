@@ -344,38 +344,25 @@ struct HUDSpeedMenuButton: View {
 
 @MainActor
 struct HUDTopBarSegmentedActionCapsule: View {
+    let showPin: Bool
     let isPinned: Bool
     let pinHelpText: String
-    let showInspector: Bool
-    let isInspectorActive: Bool
-    let inspectorHelpText: String
     let returnHelpText: String
     let onTogglePin: () -> Void
-    let onToggleInspector: () -> Void
     let onReturn: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            HUDTopBarSegmentButton(
-                icon: isPinned ? "pin.fill" : "pin",
-                iconSize: 13.5,
-                isActive: isPinned,
-                helpText: pinHelpText,
-                tooltipAlignment: .center,
-                hitWidth: 30,
-                visualOffsetX: 1,
-                action: onTogglePin
-            )
-
-            if showInspector {
+            if showPin {
                 HUDTopBarSegmentButton(
-                    icon: isInspectorActive ? "info.circle.fill" : "info.circle",
-                    iconSize: 14,
-                    isActive: isInspectorActive,
-                    helpText: inspectorHelpText,
+                    icon: isPinned ? "pin.fill" : "pin",
+                    iconSize: 13.5,
+                    isActive: isPinned,
+                    helpText: pinHelpText,
                     tooltipAlignment: .center,
-                    hitWidth: 28,
-                    action: onToggleInspector
+                    hitWidth: 30,
+                    visualOffsetX: 1,
+                    action: onTogglePin
                 )
             }
 
@@ -386,14 +373,16 @@ struct HUDTopBarSegmentedActionCapsule: View {
                 helpText: returnHelpText,
                 tooltipAlignment: .trailing,
                 hitWidth: 31,
-                visualOffsetX: 1,
+                visualOffsetX: showPin ? 1 : 0,
                 action: onReturn
             )
             .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(Color.white.opacity(0.14))
-                    .frame(width: 1, height: 12)
-                    .allowsHitTesting(false)
+                if showPin {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(width: 1, height: 12)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .frame(height: 28)
