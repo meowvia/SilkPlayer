@@ -5,6 +5,24 @@ All notable changes to **SilkPlayer** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-21
+
+### Added
+- **杜比视界 Profile 7 实时转 8.1 硬解直通 (提案 063)**：在闭源 `SilkCoreKit` 内自研 RPU 转换与增强层剥离（零新增第三方开源依赖），将 UHD 蓝光 Profile 7 实时转为 macOS 原生支持的 Profile 8.1 走 `AVSampleBufferDisplayLayer` 硬解直通，保留异常帧 Metal 回退并在检查器展示转换状态。
+- **Pro 媒体库多协议扩展与统一凭证托管 (提案 062)**：左侧媒体源边栏新增 **WebDAV** 直连与 **Jellyfin / Emby** 媒体服务器接入，统一采用单主密钥 AES-GCM 加密的 `SilkCredentialVault` 托管凭证；WebDAV 直连扫描同步识别 `.nfo` 元数据（同目录/父目录 5 级优先级、并发上限 4）及旁挂海报、背景图、ClearLogo 与音频封面。
+- **IPTV EPG 电子节目单**：在直播中心、底栏播放条、换台抽屉与快捷频道栏展示当前/下一档 EPG 节目信息。
+- **外挂 `.sup`（蓝光 PGS）位图字幕支持**：新增 `SilkExternalSUPTrack`（内存映射 + 按需 FFmpeg `pgssub` 解码 + 12 条 LRU 缓存），支持播放中拖入或文件选择器加载外挂 `.sup` 并标识为 `PGS`。
+- **播放列表与音乐模式拖动排序**：`SilkPlaylistDrawerView` 与 `SilkMusicModeView` 均支持手动拖动条目排序（兼容双播放列表与单列表统一模式，重映射当前索引/随机队列/历史并持久化，搜索态自动禁用且不冲突外部文件拖入）。
+
+### Changed
+- **播放顶栏减法与「媒体属性」弹窗优化 (提案 064 / 065)**：全屏模式下隐藏窗口置顶图钉并禁用快捷键/菜单切换（不改写已保存偏好）；移除顶栏媒体信息按钮并收口至播放器右键菜单一级项「媒体属性」（`⌘I`，无二级菜单）；优化 `SilkMediaInspectorView` 半透明层次、边框高光、留白与标签对比度。
+- **性能与交互打磨**：为 `SilkCredentialVault` 增加解密快照缓存，优化竖版卡片悬停稳定性及详情页退出时的全局缩略图任务管理，纯音频模式快捷键/滚轮音量限制为 `100%` 上限，修复 `UpdateService.hasPendingUpdate` 状态刷新及更新按钮防连点。
+
+### Fixed
+- **外挂 `.sup` 及二进制字幕拖入崩溃修复**：在 `SilkSubtitleParser.parse` 与 `SilkSubtitleModel.addSubtitle` 入口拦截 `.sup`、`.idx`、二进制 `.sub`、`PG` 头、NUL 字节与超大载荷，防止误走文本解码与 `parseSRT` 造成主线程卡死或崩溃。
+- **安全性、缓存与播放稳定性修复**：跨源 HTTP 重定向剥离 `Authorization` / `X-Emby-Token` / `Cookie`；远端海报磁盘缓存改用完整 URL FNV-1a 哈希并设置 32 MB 载荷上限；清理废弃 `InsecureTLSDelegate`；修复 `SilkLiveEPGService` 取消处理与持锁写盘；修复非驻留 Dock 模式关窗跳过保存播放列表；恢复 Metal 远程缓冲阈值并兼容空 DM v2 杜比视界头部。
+- **CI 双轨测试兼容**：自 `main` 合入 4 个 CI 修复提交（`d8f2689`、`217f6a9`、`468e03c`、`dd34cdf`），保证 GitHub Actions `.xcstrings` 编译与 Mock 测试隔离稳定通过。
+
 ## [2.5.0] - 2026-12-14
 
 ### Added
