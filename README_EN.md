@@ -87,19 +87,23 @@ No Docker stack or external server required. Switch between **Movies/TV**, **Aud
 - **Standalone Music Manager & Player (Pro)**: Browse local and SMB music by folder, album, or track with automatic format badges (WAV / APE / FLAC / MP3). Switch between an expanded vinyl queue and a compact companion window, restore from the menu bar icon with a double-click, and persist queue/position state.
 - **Built-in IPTV Live Hub (Pro)**: Load M3U subscription URLs, local M3U/TXT playlists, or individual streams with current/next EPG program listings, 4K and multi-source tags, one-click health checks, grid/list views, and `⌘F` channel search.
 
+<div align="center">
+  <img src="Documentation/Screenshots/showcase_detail_movie.jpg" alt="Movie Detail View with Probed Specs" width="96%" />
+  <br>
+  <sub><b>Movie Detail &amp; Probed Specs</b>: 4K / HDR / DV badges, cast, and related picks</sub>
+</div>
+
+<br>
+
+<div align="center">
+  <img src="Documentation/Screenshots/showcase_detail_series.jpg" alt="TV Series Multi-Season Merge View" width="96%" />
+  <br>
+  <sub><b>TV Series Multi-Season Merge</b>: Cross-folder season merging with episode resume state</sub>
+</div>
+
+<br>
+
 <table>
-  <tr>
-    <td width="50%" align="center"><b>Movie Detail &amp; Probed Specs</b></td>
-    <td width="50%" align="center"><b>TV Series Multi-Season Merge</b></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="Documentation/Screenshots/showcase_detail_movie.jpg" alt="Movie Detail View with Probed Specs" width="100%" /></td>
-    <td align="center"><img src="Documentation/Screenshots/showcase_detail_series.jpg" alt="TV Series Multi-Season Merge View" width="100%" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Probed 4K / HDR / DV badges, cast, and related picks</sub></td>
-    <td align="center"><sub>Cross-folder season merging with episode resume state</sub></td>
-  </tr>
   <tr>
     <td width="50%" align="center"><b>Music Album Library</b></td>
     <td width="50%" align="center"><b>IPTV Channel Wall &amp; Check</b></td>
