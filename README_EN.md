@@ -26,7 +26,7 @@
   <a href="https://silkplayer.com/blog/">Guides</a>
 </p>
 
-<img src="Documentation/Screenshots/showcase_playback_dv.jpg" alt="SilkPlayer 4K Dolby Vision Playback" width="96%" />
+<img src="Documentation/Screenshots/showcase_library_wall.jpg" alt="SilkPlayer Dark Theme Poster Wall" width="96%" />
 
 </div>
 
@@ -47,6 +47,12 @@ SilkPlayer is built directly on macOS media and graphics frameworks with no cros
 Most macOS GUI players hit hardware constraints when playing UHD Blu-ray / REMUX Dolby Vision Profile 7 files. SilkPlayer converts Profile 7 streams to Profile 8.1 on the fly without pre-remuxing or re-encoding, keeping dynamic RPU metadata intact through Apple's native hardware display layer.
 
 ### macOS Player Dolby Vision Comparison
+
+<div align="center">
+  <img src="Documentation/Screenshots/showcase_playback_dv.jpg" alt="SilkPlayer 4K Dolby Vision Playback" width="96%" />
+</div>
+
+<br>
 
 | Player | Profile 5 (Streaming) | Profile 7 (UHD Blu-ray / REMUX) | Profile 8 (8.1 / 8.4) | GUI Library / IPTV | Licensing |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -76,10 +82,6 @@ Most macOS GUI players hit hardware constraints when playing UHD Blu-ray / REMUX
 
 No Docker stack or external server required. Switch between **Movies/TV**, **Audio**, and **Live** from the top bar with local indexing and scraping.
 
-<div align="center">
-  <img src="Documentation/Screenshots/showcase_library_wall.jpg" alt="SilkPlayer Dark Theme Poster Wall" width="96%" />
-</div>
-
 - **Multi-Protocol Sources & Disconnect Guard (Pro)**: Add local folders, external drives, auto-discovered **SMB / NFS** shares, direct **WebDAV**, and **Jellyfin / Emby** servers from a single sidebar. Protects existing library indexes if a drive disconnects or a NAS sleeps. Credentials are stored locally with AES-GCM encryption.
 - **TMDB Scraping, Local `.nfo` & Multi-Season Merging (Pro)**: Built-in TMDB metadata lookup alongside local and WebDAV `.nfo` sidecar metadata and artwork (`poster`, backdrop, ClearLogo). Merges nested season folders across directories via TMDB ID, supports `⌘F` title/initial search, and offers optional iCloud playback-progress sync across Macs.
 - **Standalone Music Manager & Player (Pro)**: Browse local and SMB music by folder, album, or track with automatic format badges (WAV / APE / FLAC / MP3). Switch between an expanded vinyl queue and a compact companion window, restore from the menu bar icon with a double-click, and persist queue/position state.
@@ -87,17 +89,26 @@ No Docker stack or external server required. Switch between **Movies/TV**, **Aud
 
 <table>
   <tr>
-    <td width="33%" align="center"><b>Movie &amp; Series Detail</b></td>
-    <td width="33%" align="center"><b>Music Album Library</b></td>
-    <td width="33%" align="center"><b>IPTV Channel Wall &amp; Check</b></td>
+    <td width="50%" align="center"><b>Movie Detail &amp; Probed Specs</b></td>
+    <td width="50%" align="center"><b>TV Series Multi-Season Merge</b></td>
   </tr>
   <tr>
     <td align="center"><img src="Documentation/Screenshots/showcase_detail_movie.jpg" alt="Movie Detail View with Probed Specs" width="100%" /></td>
+    <td align="center"><img src="Documentation/Screenshots/showcase_detail_series.jpg" alt="TV Series Multi-Season Merge View" width="100%" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Probed 4K / HDR / DV badges, cast, and related picks</sub></td>
+    <td align="center"><sub>Cross-folder season merging with episode resume state</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><b>Music Album Library</b></td>
+    <td width="50%" align="center"><b>IPTV Channel Wall &amp; Check</b></td>
+  </tr>
+  <tr>
     <td align="center"><img src="Documentation/Screenshots/showcase_music_albums.jpg" alt="Music Album Library View" width="100%" /></td>
     <td align="center"><img src="Documentation/Screenshots/showcase_iptv_wall.jpg" alt="IPTV Channel Wall" width="100%" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Probed 4K / HDR / DV badges, cast, and related picks</sub></td>
     <td align="center"><sub>Folder, album, and track browsing with format tags</sub></td>
     <td align="center"><sub>Channel groups, EPG listings, and multi-line status</sub></td>
   </tr>
