@@ -26,7 +26,7 @@
   <a href="https://silkplayer.com/blog/">技术指南</a>
 </p>
 
-<img src="Documentation/Screenshots/showcase_playback_dv.jpg" alt="SilkPlayer 4K 杜比视界播放界面" width="96%" />
+<img src="Documentation/Screenshots/showcase_library_wall.jpg" alt="SilkPlayer 暗色主题海报墙" width="96%" />
 
 </div>
 
@@ -47,6 +47,12 @@ SilkPlayer 面向 macOS 图形与解码管线原生开发，不依赖跨平台�
 主流第三方播放器在 macOS 上处理杜比视界（尤其 UHD 蓝光原盘 / REMUX 的 Profile 7）时普遍受限于系统硬件接口。SilkPlayer 通过实时位流转换管线，在不提前重编码或重新封装的前提下，保留动态元数据并交由系统硬解输出。
 
 ### 主流 macOS 播放器杜比视界支持对比
+
+<div align="center">
+  <img src="Documentation/Screenshots/showcase_playback_dv.jpg" alt="SilkPlayer 4K 杜比视界播放界面" width="96%" />
+</div>
+
+<br>
 
 | 播放器 | Profile 5（流媒体 / 易偏紫绿） | Profile 7（UHD 蓝光 / REMUX） | Profile 8（8.1 / 8.4） | 图形界面媒体库 / IPTV | 形态 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -76,10 +82,6 @@ SilkPlayer 面向 macOS 图形与解码管线原生开发，不依赖跨平台�
 
 无需部署 Docker 或独立服务端容器，在顶部栏直接切换 **影视 / 音频 / 直播**，索引与刮削均在本机完成。
 
-<div align="center">
-  <img src="Documentation/Screenshots/showcase_library_wall.jpg" alt="SilkPlayer 暗色主题海报墙" width="96%" />
-</div>
-
 - **多协议直连与断连保护（Pro）**：统一侧边栏接入本机目录、外置硬盘、局域网自动发现 **SMB / NFS**、**WebDAV** 直连及 **Jellyfin / Emby** 媒体服务器；外置硬盘拔出或 NAS 休眠时拦截记录骤降，避免误清已有索引。凭证经本地 AES-GCM 加密托管。
 - **TMDB 刮削、本地 `.nfo` 与多季合并（Pro）**：开箱即用中文刮削，兼容本地与 WebDAV 目录下的 `.nfo` 离线元数据及边车海报/背景图/ClearLogo；自动穿透多季嵌套目录并按 TMDB ID 跨目录合并同一剧集。按 `⌘F` 支持片名与中文拼音首字母检索，可选 iCloud 多台 Mac 观影进度同步。
 - **独立音频管理与播放模式（Pro）**：按目录、专辑与全部曲目管理本地及 SMB 音频源，自动标注 WAV / APE / FLAC / MP3 等规格；提供独立黑胶展开队列与极简桌面窗口，收起至状态栏后支持单击播控、双击唤回，并持久化队列与断点。
@@ -87,17 +89,26 @@ SilkPlayer 面向 macOS 图形与解码管线原生开发，不依赖跨平台�
 
 <table>
   <tr>
-    <td width="33%" align="center"><b>电影与剧集详情页</b></td>
-    <td width="33%" align="center"><b>音频专辑管理视图</b></td>
-    <td width="33%" align="center"><b>IPTV 直播频道墙与测活</b></td>
+    <td width="50%" align="center"><b>电影详情页与实测规格</b></td>
+    <td width="50%" align="center"><b>剧集详情页与多季合并</b></td>
   </tr>
   <tr>
     <td align="center"><img src="Documentation/Screenshots/showcase_detail_movie.jpg" alt="电影详情页与实测音画规格" width="100%" /></td>
+    <td align="center"><img src="Documentation/Screenshots/showcase_detail_series.jpg" alt="剧集详情页与多季合并" width="100%" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>实测 4K / HDR / DV 徽章、演职员与关联推荐</sub></td>
+    <td align="center"><sub>跨目录自动合并多季剧集，分季切换与逐集断点续播</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><b>音频专辑管理视图</b></td>
+    <td width="50%" align="center"><b>IPTV 直播频道墙与测活</b></td>
+  </tr>
+  <tr>
     <td align="center"><img src="Documentation/Screenshots/showcase_music_albums.jpg" alt="音频专辑管理视图" width="100%" /></td>
     <td align="center"><img src="Documentation/Screenshots/showcase_iptv_wall.jpg" alt="IPTV 直播频道墙" width="100%" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>实测 4K / HDR / DV 徽章、演职员与关联推荐</sub></td>
     <td align="center"><sub>按目录、专辑与曲目分类检索无损音轨</sub></td>
     <td align="center"><sub>分组归类、EPG 节目单与多线路状态标识</sub></td>
   </tr>
