@@ -87,19 +87,23 @@ SilkPlayer 面向 macOS 图形与解码管线原生开发，不依赖跨平台�
 - **独立音频管理与播放模式（Pro）**：按目录、专辑与全部曲目管理本地及 SMB 音频源，自动标注 WAV / APE / FLAC / MP3 等规格；提供独立黑胶展开队列与极简桌面窗口，收起至状态栏后支持单击播控、双击唤回，并持久化队列与断点。
 - **内置 IPTV 直播中心（Pro）**：支持添加 M3U 订阅链接、导入本地 M3U / TXT 列表与单条频道；接入当前/下一档电子节目单（EPG），标注 4K 与多线路状态，支持一键筛选测活、网格/列表切换及 `⌘F` 频道搜索。
 
+<div align="center">
+  <img src="Documentation/Screenshots/showcase_detail_movie.jpg" alt="电影详情页与实测音画规格" width="96%" />
+  <br>
+  <sub><b>电影详情页与实测规格</b>：4K / HDR / DV 徽章、演职员与关联推荐</sub>
+</div>
+
+<br>
+
+<div align="center">
+  <img src="Documentation/Screenshots/showcase_detail_series.jpg" alt="剧集详情页与多季合并" width="96%" />
+  <br>
+  <sub><b>剧集详情页与多季合并</b>：跨目录自动合并多季剧集，分季切换与逐集断点续播</sub>
+</div>
+
+<br>
+
 <table>
-  <tr>
-    <td width="50%" align="center"><b>电影详情页与实测规格</b></td>
-    <td width="50%" align="center"><b>剧集详情页与多季合并</b></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="Documentation/Screenshots/showcase_detail_movie.jpg" alt="电影详情页与实测音画规格" width="100%" /></td>
-    <td align="center"><img src="Documentation/Screenshots/showcase_detail_series.jpg" alt="剧集详情页与多季合并" width="100%" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>实测 4K / HDR / DV 徽章、演职员与关联推荐</sub></td>
-    <td align="center"><sub>跨目录自动合并多季剧集，分季切换与逐集断点续播</sub></td>
-  </tr>
   <tr>
     <td width="50%" align="center"><b>音频专辑管理视图</b></td>
     <td width="50%" align="center"><b>IPTV 直播频道墙与测活</b></td>
