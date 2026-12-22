@@ -187,3 +187,5 @@ xattr -rd com.apple.quarantine /Applications/SilkPlayer.app
 - **Open-Source Frontend**: Released under [LGPL-3.0](LICENSE). Third-party notices are listed in [Documentation/THIRD_PARTY.md](Documentation/THIRD_PARTY.md).
 - **Proprietary Core & Pro Features**: Governed by [SILKCOREKIT_LICENSE.md](SILKCOREKIT_LICENSE.md).
 - **Trademarks & Media Assets**: Apple, macOS, Apple Silicon, Retina, and Finder are trademarks of Apple Inc. Dolby and Dolby Vision are trademarks of Dolby Laboratories. SilkPlayer is an independent project with no affiliation or endorsement. SilkPlayer uses the TMDB API but is not endorsed or certified by TMDB. Posters, stills, and channel icons in screenshots are used strictly for UI demonstration and belong to their respective owners. SilkPlayer does not host, bundle, or distribute copyrighted media content.
+
+> **Note**: Some features described above (real-time Dolby Vision Profile 7 to 8.1 hardware passthrough, WebDAV and Jellyfin / Emby sources, IPTV EPG listings, external `.sup` Blu-ray PGS subtitles, and drag-and-drop playlist reordering) are in final testing and scheduled to ship in the upcoming `2.6.0` release.

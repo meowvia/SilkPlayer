@@ -187,3 +187,5 @@ xattr -rd com.apple.quarantine /Applications/SilkPlayer.app
 - **开源前端**：本仓库前端宿主代码遵循 [LGPL-3.0](LICENSE) 许可证；第三方依赖详见 [Documentation/THIRD_PARTY.md](Documentation/THIRD_PARTY.md)。
 - **专有核心与 Pro 功能**：受 [SILKCOREKIT_LICENSE.md](SILKCOREKIT_LICENSE.md) 约束。
 - **商标与素材声明**：Apple、macOS、Apple Silicon、Retina 与 Finder 为 Apple Inc. 注册商标；Dolby 与 Dolby Vision 为杜比实验室（Dolby Laboratories）注册商标。SilkPlayer 为独立项目，与上述实体无附属或代言关系。SilkPlayer 使用 TMDB API 获取元数据，但未经 TMDB 认可或认证。截图中出现的影视海报、剧照与频道图标仅用于软件界面演示，版权归各自权利人所有；本软件不内置、不托管亦不分发任何受版权保护的媒体内容。
+
+> **说明**：文中部分特性（杜比视界 Profile 7 实时转 8.1 硬解直通、WebDAV 与 Jellyfin / Emby 接入、IPTV EPG 电子节目单、外挂 `.sup` 蓝光字幕及播放列表拖动排序）当前处于测试收尾阶段，预计随 `2.6.0` 发行版正式上线。
