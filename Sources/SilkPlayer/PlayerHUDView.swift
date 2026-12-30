@@ -142,8 +142,8 @@ public enum HUDTopBarLayoutEngine {
 
         let trafficLightPadding: CGFloat = isFullscreen ? 0 : (tier == .minimal ? 54 : 70)
         let clockWidth: CGFloat = (isFullscreen && showClockInTrailing) ? 72 : 0
-        let inspectorWidth: CGFloat = tier != .minimal ? 38 : 0
-        let estimatedTrailingWidth: CGFloat = clockWidth + 30 + inspectorWidth + 82
+        let pinWidth: CGFloat = isFullscreen ? 0 : 30
+        let estimatedTrailingWidth: CGFloat = clockWidth + pinWidth + 48
 
         let trimmedHDR = hdrLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hdrWidth: CGFloat = trimmedHDR.isEmpty ? 0 : (ceil(CGFloat(trimmedHDR.count) * 7.2) + 40.0)
@@ -385,6 +385,18 @@ struct FullscreenClockView: View {
     }
 }
 
+// MARK: - Top-Left Leading Island Frame Preference Key
+struct HUDLeadingIslandFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero {
+            value = next
+        }
+    }
+}
+
 @MainActor
 public struct PlayerHUDView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -402,6 +414,7 @@ public struct PlayerHUDView: View {
     @State private var isCursorHidden: Bool = false
     @State private var showPosterProHint: Bool = false
     @State private var posterProHintTask: Task<Void, Never>? = nil
+    @State private var quickChannelDockDismissTask: Task<Void, Never>? = nil
 
     public init(
         player: PlayerCore,
@@ -469,6 +482,44 @@ public struct PlayerHUDView: View {
                     Spacer()
                         .allowsHitTesting(false)
 
+                    if LiveQuickChannelDockLayout.shouldDisplayDock(
+                        isLiveStream: player.isLiveStream,
+                        hasChannelContext: player.hasLiveChannelContext,
+                        isHUDActive: isHUDActive,
+                        isDrawerVisible: player.isPlaylistDrawerVisible,
+                        isDockVisible: player.isQuickChannelDockVisible,
+                        isHoveringDock: player.isHoveringQuickChannelDock
+                    ) {
+                        SilkLiveQuickChannelDockView(
+                            player: player,
+                            tier: tier,
+                            availableWidth: availableWidth,
+                            onHoverChange: { hovering in
+                                player.isHoveringQuickChannelDock = hovering
+                                if hovering {
+                                    quickChannelDockDismissTask?.cancel()
+                                    registerUserActivity()
+                                } else if player.isQuickChannelDockVisible {
+                                    scheduleQuickChannelDockAutoDismiss()
+                                }
+                            },
+                            onInteraction: {
+                                registerUserActivity()
+                                scheduleQuickChannelDockAutoDismiss()
+                            },
+                            onClose: {
+                                quickChannelDockDismissTask?.cancel()
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    player.setQuickChannelDockVisible(false)
+                                }
+                            }
+                        )
+                        .padding(.horizontal, tier == .minimal ? 10 : 20)
+                        .padding(.bottom, LiveQuickChannelDockLayout.minimumBottomBarClearance)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .zIndex(25)
+                    }
+
                     bottomControls(tier: tier, width: availableWidth)
                         .padding(player.isFullscreen ? 0 : 8)
                         .opacity(isHUDActive ? 1.0 : 0.0)
@@ -476,6 +527,7 @@ public struct PlayerHUDView: View {
                 }
                 .animation(.easeInOut(duration: 0.22), value: isHUDActive)
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: tier)
+                .animation(.spring(response: 0.26, dampingFraction: 0.85), value: player.isQuickChannelDockVisible)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -484,7 +536,20 @@ public struct PlayerHUDView: View {
             registerUserActivity()
         }
         .onDisappear {
+            quickChannelDockDismissTask?.cancel()
             teardownMouseMonitor()
+        }
+        .onChange(of: player.isQuickChannelDockVisible) { _, isVisible in
+            if isVisible {
+                scheduleQuickChannelDockAutoDismiss()
+            } else {
+                quickChannelDockDismissTask?.cancel()
+            }
+        }
+        .onChange(of: isControlsVisible) { _, visible in
+            if !visible && player.isQuickChannelDockVisible && !player.isHoveringQuickChannelDock {
+                player.setQuickChannelDockVisible(false)
+            }
         }
         .onChange(of: player.isPlaying) { _, isPlaying in
             if !isPlaying || player.isAudioOnly {
@@ -502,6 +567,29 @@ public struct PlayerHUDView: View {
             } else {
                 registerUserActivity()
             }
+        }
+        .onChange(of: player.isHUDVisible) { _, isVisible in
+            if isVisible && !isControlsVisible {
+                showCursor()
+                player.setTrafficLightsHidden(false)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isControlsVisible = true
+                }
+                registerUserActivity()
+            }
+        }
+        .onChange(of: player.isFullscreen) { _, _ in
+            showCursor()
+            player.setTrafficLightsHidden(false)
+            if !isControlsVisible {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isControlsVisible = true
+                }
+            }
+            if !player.isHUDVisible {
+                player.isHUDVisible = true
+            }
+            registerUserActivity()
         }
         .onChange(of: player.isAudioOnly) { _, isAudio in
             if isAudio {
@@ -552,7 +640,7 @@ public struct PlayerHUDView: View {
         let maxLeadingIslandWidth: CGFloat = {
             switch tier {
             case .expanded:
-                return min(420, max(200, topBarWidth * 0.44))
+                return min(480, max(220, topBarWidth * 0.46))
             case .standard:
                 return min(340, max(180, topBarWidth * 0.46))
             case .compact:
@@ -596,19 +684,14 @@ public struct PlayerHUDView: View {
                 }
 
                 HUDTopBarSegmentedActionCapsule(
+                    showPin: !player.isFullscreen,
                     isPinned: settings.keepWindowOnTop,
                     pinHelpText: settings.keepWindowOnTop ? L10n.localized("silk.app.ui.unpin_window", defaultValue: "Unpin Window") : L10n.localized("silk.app.ui.keep_window_on_top", defaultValue: "Keep Window on Top"),
-                    showInspector: tier != .minimal && !isVertical,
-                    isInspectorActive: player.isInspectorVisible,
-                    inspectorHelpText: L10n.localized("silk.app.ui.media_properties_i", defaultValue: "Media Properties (I)"),
                     returnHelpText: L10n.localized("silk.app.ui.return_esc_cmd_w", defaultValue: "Return (Esc / Cmd+W)"),
                     onTogglePin: {
                         PlayerWindowManager.shared.toggleAlwaysOnTop()
                         let next = PlayerWindowManager.shared.isAlwaysOnTop
                         player.showOSD(.pictureAdjustment(name: L10n.localized("silk.app.ui.always_on_top", defaultValue: "Always on Top"), value: next ? L10n.localized("silk.app.ui.on", defaultValue: "On") : L10n.localized("silk.app.ui.off_2", defaultValue: "Off")))
-                    },
-                    onToggleInspector: {
-                        player.toggleInspector()
                     },
                     onReturn: {
                         player.isPlaylistDrawerVisible = false
@@ -665,11 +748,23 @@ public struct PlayerHUDView: View {
         maxIslandWidth: CGFloat
     ) -> some View {
         let sanitizedTitle = hasTitle ? MediaFilenameSanitizer.sanitize(player.mediaTitle).headerTitle : ""
-        let hdrText = (showSpecTags && visibility.showHDR) ? compactHDRLabel(effectiveHDRLabel) : nil
-        let resText = (showSpecTags && visibility.showResolution) ? compactResolutionText : nil
-        let codecText = (showSpecTags && visibility.showCodec && tier != .compact) ? cleanCodecText : nil
-        let combinedTechText = [resText, codecText].compactMap { $0 }.joined(separator: " ")
-        let hasTechSegment = hdrText != nil || !combinedTechText.isEmpty
+        let hdrBadge = (showSpecTags && visibility.showHDR)
+            ? SilkCinemaBadgeParser.hudDRBadge(
+                effectiveHDRLabel: effectiveHDRLabel,
+                isDolbyVision: player.isDolbyVision,
+                isHardwareDynamicVisionActive: player.isHardwareDynamicVisionActive
+            )
+            : nil
+        let resBadge = (showSpecTags && visibility.showResolution)
+            ? SilkCinemaBadgeParser.resolutionBadge(width: player.videoWidth, height: player.videoHeight)
+            : nil
+        let codecBadge: SilkCinemaSpecBadge? = {
+            guard showSpecTags && visibility.showCodec && tier != .compact else { return nil }
+            let text = cleanCodecText.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (!text.isEmpty && text != "Unknown") ? .technicalTag(text) : nil
+        }()
+        let hudBadges = [hdrBadge, resBadge, codecBadge].compactMap { $0 }
+        let showCompactBadges = !hudBadges.isEmpty && !player.isLaunchCeremonyActive
 
         return HStack(spacing: 8) {
             if hasTitle {
@@ -681,41 +776,49 @@ public struct PlayerHUDView: View {
                     .layoutPriority(0)
             }
 
-            if hasTitle && hasTechSegment {
+            if hasTitle && showCompactBadges {
                 Rectangle()
                     .fill(Color.white.opacity(0.16))
                     .frame(width: 1, height: 10)
                     .fixedSize()
+                    .transition(.opacity)
             }
 
-            if hasTechSegment {
-                HStack(spacing: 5) {
-                    if let hdrText {
-                        Text(hdrText)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundColor(Color(red: 0.99, green: 0.78, blue: 0.36))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-
-                    if !combinedTechText.isEmpty {
-                        Text(combinedTechText)
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundColor(.white.opacity(0.64))
-                            .lineLimit(1)
-                            .fixedSize()
+            if showCompactBadges {
+                HStack(spacing: 6) {
+                    ForEach(Array(hudBadges.enumerated()), id: \.offset) { index, badge in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.18))
+                                .frame(width: 1, height: SilkCinemaEmblemScale.hud.dividerHeight)
+                                .fixedSize()
+                        }
+                        SilkCinemaEmblemView(badge: badge, scale: .hud, appearance: .opticalDark)
                     }
                 }
                 .layoutPriority(1)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 1.16, anchor: .leading)),
+                    removal: .opacity
+                ))
             }
         }
         .padding(.horizontal, 12)
         .frame(height: 28)
         .frame(maxWidth: maxIslandWidth, alignment: .leading)
+        .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.45), value: player.isLaunchCeremonyActive)
         .background(
             ZStack {
                 Capsule().fill(.ultraThinMaterial)
                 Capsule().fill(Color.black.opacity(0.32))
+            }
+        )
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: HUDLeadingIslandFrameKey.self,
+                    value: proxy.frame(in: .named("SilkPlayerCanvas"))
+                )
             }
         )
         .overlay(
@@ -777,6 +880,8 @@ public struct PlayerHUDView: View {
             // 1. Sleek Scrubber Progress Section (Directly embedded on video canvas)
             PlayerProgressSection(player: player, clock: player.clock, playlist: playlist, tier: tier)
                 .padding(.horizontal, tier == .minimal ? 6 : 16)
+                .opacity(player.isAdjustingSubtitlePosition ? 0.18 : 1.0)
+                .animation(.easeInOut(duration: 0.15), value: player.isAdjustingSubtitlePosition)
                 .overlay(alignment: .topLeading) {
                     if showPosterProHint {
                         HStack(spacing: 5) {
@@ -948,7 +1053,7 @@ public struct PlayerHUDView: View {
                     // 1. 倍速 (1.0x 常态弱化次级色，非 1.0x 高亮；直播流隐藏倍速)
                     HUDSpeedMenuButton(player: player)
                 } else {
-                    // 直播态快速重连按钮
+                    // 直播态快速重连按钮与快捷频道轨道开关
                     HUDTransportButton(
                         icon: "arrow.clockwise",
                         size: 13.5,
@@ -959,6 +1064,21 @@ public struct PlayerHUDView: View {
                         player.reconnectCurrentStream()
                     }
                     .accessibilityLabel(L10n.localized("silk.app.ui.reconnect_live_stream", defaultValue: "Reconnect Live Stream"))
+
+                    if player.hasLiveChannelContext {
+                        HUDTransportButton(
+                            icon: player.isQuickChannelDockVisible ? "rectangle.grid.1x2.fill" : "rectangle.grid.1x2",
+                            size: 13.5,
+                            weight: .medium,
+                            color: player.isQuickChannelDockVisible ? .cyan : .white.opacity(0.90),
+                            helpText: L10n.localized("silk.app.ui.quick_channel_dock_c", defaultValue: "Quick Channel Dock (C)")
+                        ) {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                                player.toggleQuickChannelDock()
+                            }
+                        }
+                        .accessibilityLabel(L10n.localized("silk.app.ui.channel_dock", defaultValue: "Channels"))
+                    }
                 }
 
                 // 2. 截屏（单帧截图 / 海报截图双选项菜单）
@@ -981,16 +1101,20 @@ public struct PlayerHUDView: View {
 
                 // 3. 画质增强 Pro
                 let enhanceLabel = L10n.localized("silk.app.ui.picture_enhance_pro", defaultValue: "Picture Enhance Pro")
+                let isEnhanceBypassed = player.isHardwareDynamicVisionActive
+                let bypassedLabel = L10n.localized("silk.app.ui.bypassed_dynamic_vision", defaultValue: "Bypassed (Dynamic Vision)")
                 HUDTransportButton(
-                    icon: player.isHDREnabled ? "sparkles.tv.fill" : "sparkles.tv",
+                    icon: (!isEnhanceBypassed && player.isHDREnabled) ? "sparkles.tv.fill" : "sparkles.tv",
                     size: 14,
                     weight: .medium,
-                    color: player.isHDREnabled ? .cyan : .white.opacity(0.90),
-                    helpText: "\(enhanceLabel) (H)"
+                    color: isEnhanceBypassed ? .white.opacity(0.36) : (player.isHDREnabled ? .cyan : .white.opacity(0.90)),
+                    helpText: isEnhanceBypassed ? "\(enhanceLabel) — \(bypassedLabel)" : "\(enhanceLabel) (H)"
                 ) {
                     player.toggleHDR()
                 }
+                .opacity(isEnhanceBypassed ? 0.55 : 1.0)
                 .accessibilityLabel(enhanceLabel)
+                .accessibilityHint(isEnhanceBypassed ? bypassedLabel : "")
             }
         }
     }
@@ -1146,6 +1270,16 @@ public struct PlayerHUDView: View {
             }
             .disabled(!canAdjustScale)
 
+            let posValStr = abs(player.subtitleVerticalOffset) < 0.01 ? "0%" : String(format: "%+.0f%%", player.subtitleVerticalOffset * 100.0)
+            Menu(L10n.localizedFormat("silk.app.fmt.subtitle_position_menu", defaultFormat: "%1$@ (%2$@)", L10n.subtitlePosition, posValStr)) {
+                Button(L10n.increaseSubtitlePosition) { player.adjustSubtitleVerticalOffset(by: 0.05) }
+                Button(L10n.decreaseSubtitlePosition) { player.adjustSubtitleVerticalOffset(by: -0.05) }
+                Divider()
+                Button(L10n.resetSubtitlePosition) { player.resetSubtitleVerticalOffset() }
+                    .disabled(abs(player.subtitleVerticalOffset) < 0.01)
+            }
+            .disabled(!canAdjustSync)
+
             Divider()
             Button(L10n.localized("silk.cmd.add_external_subtitle", defaultValue: "+ Load External Subtitle...")) {
                 player.openSubtitleDialog()
@@ -1271,11 +1405,14 @@ public struct PlayerHUDView: View {
             }
 
             // 7.5 画质增强 Pro（单一管线）
-            let enhanceMenuTitle = L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")
+            let isEnhanceBypassed = player.isHardwareDynamicVisionActive
+            let enhanceMenuTitle = isEnhanceBypassed
+                ? "\(L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")) — \(L10n.localized("silk.app.ui.bypassed_dynamic_vision", defaultValue: "Bypassed (Dynamic Vision)"))"
+                : L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")
             Button {
                 player.toggleHDR()
             } label: {
-                if player.isHDREnabled {
+                if player.isHDREnabled && !isEnhanceBypassed {
                     Label(enhanceMenuTitle, systemImage: "checkmark")
                 } else {
                     Text(enhanceMenuTitle)
@@ -1305,14 +1442,25 @@ public struct PlayerHUDView: View {
                 }
                 guard let p = player else { return event }
                 guard let hostWin = p.hostWindow else { return event }
-                if let evWin = event.window, evWin !== hostWin {
+                let mouseScreenLocation = NSEvent.mouseLocation
+                if let settingsWin = PlayerWindowManager.shared.settingsWindow,
+                   settingsWin.isVisible,
+                   settingsWin.frame.contains(mouseScreenLocation) {
                     return event
+                }
+                if let evWin = event.window, evWin !== hostWin {
+                    let isFullscreenAuxWindow = p.isFullscreen
+                        && evWin.parent === hostWin
+                        && (hostWin.screen?.frame.contains(mouseScreenLocation) ?? hostWin.frame.contains(mouseScreenLocation))
+                    if !isFullscreenAuxWindow {
+                        return event
+                    }
                 }
 
                 // ISSUE-021: Multi-screen / Fullscreen protection
-                // Ignore cursor movement on secondary screens or outside the player window
-                let mouseScreenLocation = NSEvent.mouseLocation
-                guard hostWin.frame.contains(mouseScreenLocation) else {
+                // Ignore cursor movement on secondary screens, outside the player window, or over Settings
+                let targetFrame = p.isFullscreen ? (hostWin.screen?.frame ?? hostWin.frame) : hostWin.frame
+                guard targetFrame.contains(mouseScreenLocation) else {
                     return event
                 }
 
@@ -1411,6 +1559,22 @@ public struct PlayerHUDView: View {
                     hideCursor()
                 }
                 break
+            }
+        }
+    }
+
+    private func scheduleQuickChannelDockAutoDismiss() {
+        quickChannelDockDismissTask?.cancel()
+        guard player.isQuickChannelDockVisible else { return }
+        quickChannelDockDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            guard !Task.isCancelled else { return }
+            if player.isHoveringQuickChannelDock {
+                scheduleQuickChannelDockAutoDismiss()
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.22)) {
+                player.setQuickChannelDockVisible(false)
             }
         }
     }

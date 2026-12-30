@@ -77,7 +77,6 @@ public struct ShortcutsCheatsheetView: View {
             ShortcutRowItem(title: L10n.localized("silk.app.ui.toggle_fullscreen_2", defaultValue: "Toggle Fullscreen"), keys: ["F", "/", "⌘", "F"], category: .video),
             ShortcutRowItem(title: L10n.localized("silk.app.ui.hdr_tone_mapping", defaultValue: "HDR Tone Mapping"), keys: ["H"], category: .video),
             ShortcutRowItem(title: L10n.localized("silk.app.ui.rotate_video_90", defaultValue: "Rotate Video (90°)"), keys: ["R"], category: .video),
-            ShortcutRowItem(title: L10n.toggleDeband, keys: ["D"], category: .video),
 
             // Window & App
             ShortcutRowItem(title: L10n.mediaInspectorTitle, keys: ["⌘", "I"], category: .window),

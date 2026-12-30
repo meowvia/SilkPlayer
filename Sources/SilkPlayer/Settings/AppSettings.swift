@@ -282,6 +282,12 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
             PlayerWindowManager.shared.applyAlwaysOnTop(keepWindowOnTop)
         }
     }
+    /// Proposal 061: When enabled, closing the last window hides/destroys playback resources while keeping the app in Dock for instant reopen; Command-Q still quits completely.
+    public var keepInDockOnClose: Bool {
+        didSet {
+            UserDefaults.standard.set(keepInDockOnClose, forKey: "keepInDockOnClose")
+        }
+    }
     public var autoResizeWindow: Bool {
         didSet {
             UserDefaults.standard.set(autoResizeWindow, forKey: "autoResizeWindow")
@@ -478,10 +484,14 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
             UserDefaults.standard.set(subAutoMode, forKey: "subAutoMode")
         }
     }
-    public var nightModeDialogueBoost: Bool {
+    public var subtitleVerticalOffset: Double {
         didSet {
-            UserDefaults.standard.set(nightModeDialogueBoost, forKey: "nightModeDialogueBoost")
-            PlayerWindowManager.shared.applyNightMode(nightModeDialogueBoost)
+            let clamped = max(-1.0, min(1.0, subtitleVerticalOffset))
+            if clamped != subtitleVerticalOffset {
+                subtitleVerticalOffset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: "subtitleVerticalOffset")
         }
     }
     public var spatialAudioEnabled: Bool {
@@ -593,6 +603,7 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         self.appLanguage = Self.resolveEffectiveLanguage(userDefaults: .standard)
         self.anonymousUsageAnalyticsEnabled = UserDefaults.standard.object(forKey: "anonymousUsageAnalyticsEnabled") as? Bool ?? true
         self.keepWindowOnTop = UserDefaults.standard.bool(forKey: "keepWindowOnTop")
+        self.keepInDockOnClose = UserDefaults.standard.bool(forKey: "keepInDockOnClose")
         self.autoResizeWindow = UserDefaults.standard.object(forKey: "autoResizeWindow") as? Bool ?? true
         self.showLocalTimeInFullscreen = UserDefaults.standard.object(forKey: "showLocalTimeInFullscreen") as? Bool ?? true
         let rawDoubleClick = UserDefaults.standard.string(forKey: "doubleClickAction") ?? DoubleClickAction.toggleFullscreen.rawValue
@@ -634,7 +645,8 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         self.rememberVolume = UserDefaults.standard.object(forKey: "rememberVolume") as? Bool ?? true
         self.savedVolume = UserDefaults.standard.object(forKey: "savedVolume") as? Double ?? 100.0
         self.subAutoMode = UserDefaults.standard.string(forKey: "subAutoMode") ?? "fuzzy"
-        self.nightModeDialogueBoost = UserDefaults.standard.bool(forKey: "nightModeDialogueBoost")
+        let rawSubOffset = UserDefaults.standard.object(forKey: "subtitleVerticalOffset") as? Double ?? 0.0
+        self.subtitleVerticalOffset = max(-1.0, min(1.0, rawSubOffset))
         self.spatialAudioEnabled = UserDefaults.standard.object(forKey: "spatialAudioEnabled") as? Bool ?? true
         self.bitstreamPassthroughEnabled = UserDefaults.standard.bool(forKey: "bitstreamPassthroughEnabled")
         let rawSubPreset = UserDefaults.standard.double(forKey: "subtitleSizePreset")

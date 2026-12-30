@@ -8,8 +8,8 @@ SilkPlayer 遵循严格的开源合规标准与开放核心（Open-Core）架构
 
 | 组件名称 (Component) | 确切版本 (Version) | 许可证 (License) | 链接方式 (Linkage) | 署名要求 (Attribution) | 源码提供责任 (Source Code Obligation) | 主要用途 (Purpose) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **FFmpeg** | **8.1.4** ("Hoare") | **GNU LGPL-3.0**<br>(配置参数 `--disable-gpl --disable-nonfree --enable-version3`) | **动态链接 (Dynamic Framework)**<br>`Libavformat.framework`<br>`Libavcodec.framework`<br>`Libavutil.framework`<br>`Libswresample.framework`<br>`Libswscale.framework`<br>位于 `Contents/Frameworks/` | **必须署名**<br>保留 FFmpeg 开发者版权声明与 LGPL 文本 | **必须提供**<br>提供构建所用源码版本、补丁及完整编译构建脚本，保证用户具备替换库与重链接权利 | 媒体解封装 (Demuxing)、音频解码、VideoToolbox 硬解调度、备用软件视频解码与时间戳处理 |
-| **dav1d** | **1.2.1** (API 6.8.0) | **BSD-2-Clause**<br>(VideoLAN / Two Orioles) | **静态编译嵌入**<br>(静态库 `libdav1d.a` 预编译后嵌入 `Libavcodec.framework`) | **必须署名**<br>分发物中必须包含原始版权声明与免责条款 | **无强制提供要求**<br>(宽松许可证，允许专有或二次分发；我们主动公开构建脚本与源码指引) | 极速汇编优化的 AV1 视频高效解码器 |
+| **FFmpeg** | **8.1.4** ("Hoare") | **GNU LGPL-3.0**<br>(配置参数 `--disable-gpl --disable-nonfree --enable-version3`) | **动态链接 (Dynamic Framework)**<br>`Libavformat.framework`<br>`Libavcodec.framework`<br>`Libavutil.framework`<br>`Libswresample.framework`<br>`Libswscale.framework`<br>位于 `Contents/Frameworks/` | **必须署名**<br>保留 FFmpeg 开发者版权声明与 LGPL 文本 | **必须提供**<br>提供构建所用源码版本、`Documentation/patches/ffmpeg-8.1.4-videotoolbox-metal.patch` 补丁及完整编译构建脚本，保证用户具备替换库与重链接权利 | 媒体解封装 (Demuxing)、音频解码、VideoToolbox 硬解调度、备用软件视频解码与时间戳处理 |
+| **dav1d** | **1.5.5** (API 7.0.0) | **BSD-2-Clause**<br>(VideoLAN / Two Orioles) | **静态编译嵌入**<br>(静态库 `libdav1d.a` 原生双架构编译后嵌入 `Libavcodec.framework`) | **必须署名**<br>分发物中必须包含原始版权声明与免责条款 | **无强制提供要求**<br>(宽松许可证，允许专有或二次分发；我们主动公开构建脚本与源码指引) | 极速汇编优化的 AV1 视频高效解码器 |
 | **libass** | **0.17.5** | **ISC License**<br>(含 CoreText 系统字体后端) | **动态链接 (Dynamic Framework)**<br>`Libass.framework`<br>位于 `Contents/Frameworks/` | **必须署名**<br>保留 ISC 版权声明与免责条款 | **无强制提供要求**<br>(宽松许可证；我们公开完整构建脚本 `build_libass_dual_arch.sh`) | ASS/SSA 特效字幕解析、排布与高质量矢量化位图渲染 |
 | **FreeType** | **2.15.0** | **FreeType License (FTL)**<br>(选用宽松 BSD 风格 FTL，未启用 GPLv2) | **静态编译嵌入**<br>(静态库 `libfreetype.a` 嵌入 `Libass.framework`) | **必须署名**<br>按 FTL 条款在文档中显式致谢 FreeType Project | **无强制提供要求**<br>(按 FTL 条款公开署名声明) | 矢量字体轮廓光栅化与字形度量读取 |
 | **HarfBuzz** | **15.2.0** | **MIT License** | **静态编译嵌入**<br>(静态库 `libharfbuzz.a` 嵌入 `Libass.framework`) | **必须署名**<br>保留 MIT 版权声明与许可条款 | **无强制提供要求**<br>(宽松许可证) | OpenType 复杂文本塑形与连字排版 |
@@ -32,8 +32,11 @@ SilkPlayer 严格通过以下架构实现 100% 满足：
 根据 LGPL-3.0 要求，本工程在公开代码库中完整公示构建 FFmpeg 动态库的全部细节：
 - **FFmpeg 官方源码归档**: [https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz)
   - SHA-256 校验和: `8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac`
+- **FFmpeg 本地源码补丁**: [Documentation/patches/ffmpeg-8.1.4-videotoolbox-metal.patch](Documentation/patches/ffmpeg-8.1.4-videotoolbox-metal.patch)（在 `libavcodec/videotoolbox.c` 将缓冲像素属性由 OpenGL/OpenGLES 兼容键改为 `kCVPixelBufferMetalCompatibilityKey`，共计 2 行改动）
+- **dav1d 官方源码归档**: [https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz](https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz)
+  - SHA-256 校验和: `ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e`
 - **构建环境与脚本源码**: 位于开源工程 `SilkPlayer_LGPL_Build/` 目录：
-  - `build_dual_arch_with_dav1d.sh`: 完整的 Universal 2 (arm64 + x86_64) FFmpeg 双架构编译脚本；
+  - `build_dual_arch_with_dav1d.sh`: 完整的 Universal 2 (arm64 + x86_64) `dav1d 1.5.5` + FFmpeg `8.1.4` 双架构编译脚本；
   - `build_libass_dual_arch.sh`: 完整的 Universal 2 (arm64 + x86_64) `Libfribidi.framework`（LGPL-2.1+ 动态库）与 `Libass.framework`（含 `libass 0.17.5` + `freetype 2.15.0` FTL + `harfbuzz 15.2.0` MIT + CoreText）双架构编译脚本；
   - `package_xcframeworks.sh`: 打包与重签名脚本。
 
@@ -241,7 +244,7 @@ FFmpeg 内部包含部分遵循 GNU GPL 许可证的组件（如 libx264, libx26
 为充分践行 LGPL-3.0 赋予用户的技术权利，任何用户均可按以下步骤自行替换 SilkPlayer 所使用的多媒体动态库：
 
 1. **获取并编译 FFmpeg**：
-   下载官方 FFmpeg 8.1.4 源码，执行上述 configure 参数并运行 `make -j8 && make install`；
+   下载官方 FFmpeg 8.1.4 源码并应用 `Documentation/patches/ffmpeg-8.1.4-videotoolbox-metal.patch`（以及预备 `dav1d 1.5.5` 静态库），执行上述 configure 参数并运行 `make -j8 && make install`；
 2. **封装为 XCFramework 或 Dynamic Framework**：
    将生成的 `libavcodec.dylib` 等通过 `install_name_tool` 调整其 `LC_ID_DYLIB` 为 `@rpath/Libavcodec.framework/Versions/A/Libavcodec`，放入 Framework 结构体中；
 3. **在已安装的 App 中就地替换**：
@@ -271,7 +274,7 @@ Full LGPLv3 license text: https://www.gnu.org/licenses/lgpl-3.0.html
 
 ### 5.2 dav1d
 ```text
-Copyright (c) 2018-2023, VideoLAN and dav1d authors. All rights reserved.
+Copyright (c) 2018-2025, VideoLAN and dav1d authors. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:

@@ -171,6 +171,7 @@ public struct MediaImportExpansion: Equatable, Sendable {
     private var keyUpEventMonitor: Any?
     private var rightArrowDownTime: TimeInterval = 0.0
     private var windowObservers: [NSObjectProtocol] = []
+    private var settingsWindowObserver: NSObjectProtocol?
 
     public init() {
         setupGlobalNotifications()
@@ -475,6 +476,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
         syncCommandState()
         if sessions.isEmpty {
             closeSettings()
+            pendingQueue.removeAll()
+            preparedWindowRequests.removeAll()
         }
     }
 
@@ -509,6 +512,9 @@ public struct MediaImportExpansion: Equatable, Sendable {
     }
 
     public func toggleAlwaysOnTop() {
+        if activeSession(preferKey: true)?.player?.isFullscreen == true {
+            return
+        }
         isAlwaysOnTop = !isAlwaysOnTop
     }
 
@@ -607,7 +613,12 @@ public struct MediaImportExpansion: Equatable, Sendable {
     public weak var settingsWindow: NSWindow?
 
     public func closeSettings() {
+        if let observer = settingsWindowObserver {
+            NotificationCenter.default.removeObserver(observer)
+            settingsWindowObserver = nil
+        }
         guard let window = settingsWindow else { return }
+        window.contentView = nil
         window.close()
         self.settingsWindow = nil
     }
@@ -655,13 +666,23 @@ public struct MediaImportExpansion: Equatable, Sendable {
         window.minSize = NSSize(width: Self.settingsWindowWidth, height: 340)
         window.maxSize = NSSize(width: Self.settingsWindowWidth, height: 760)
 
-        NotificationCenter.default.addObserver(
+        if let oldObserver = settingsWindowObserver {
+            NotificationCenter.default.removeObserver(oldObserver)
+            settingsWindowObserver = nil
+        }
+        settingsWindowObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self, weak window] _ in
             MainActor.assumeIsolated {
-                self?.settingsWindow = nil
+                guard let self else { return }
+                if let observer = self.settingsWindowObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    self.settingsWindowObserver = nil
+                }
+                window?.contentView = nil
+                self.settingsWindow = nil
             }
         }
 
@@ -1058,15 +1079,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
     }
 
     public func applyAutoEnhanceQuality(_ enhance: Bool) {
-        for s in sessions {
-            if let p = s.player {
-                if enhance && !p.isDebandEnabled {
-                    p.toggleDeband()
-                } else if !enhance && p.isDebandEnabled {
-                    p.toggleDeband()
-                }
-            }
-        }
+        // Standalone deband placeholder removed; MetalFX shader pass is managed inside SilkCoreKit.
+        _ = enhance
     }
 
     public func applyHDRToneMapping(_ enabled: Bool) {
@@ -1081,6 +1095,35 @@ public struct MediaImportExpansion: Equatable, Sendable {
         }
     }
 
+    /// Immediately revokes Pro capabilities across every active window when a Pro trial or license ends.
+    public func handleProAccessRevoked() {
+        SilkTrialOnboardingState.shared.stopSidebarGuideWithoutPersisting()
+        SilkProIconManager.syncApplicationIcon(isProActive: false)
+        AppSettings.shared.applyAppearance()
+        let fallbackAppearance = AppSettings.shared.effectiveNSAppearance
+
+        for s in sessions {
+            if let player = s.player as? PlayerCore {
+                player.revokeProPlaybackFeaturesOnExpiry()
+            } else {
+                s.player?.setAmbientLetterboxEnabled(false)
+                s.player?.setHDREnabled(false)
+            }
+            if let win = s.window, (s.player?.isPlaying != true || s.player?.isAudioOnly == true) {
+                win.appearance = fallbackAppearance
+            }
+            if !s.isSecondaryWindow,
+               s.player?.isLoaded != true,
+               let pl = s.playlist {
+                pl.isPersistenceEnabled = true
+                if pl.isEmpty {
+                    pl.restoreFromStorage()
+                }
+            }
+        }
+        syncCommandState()
+    }
+
     public func applyHardwareDynamicVision(_ enabled: Bool) {
         for s in sessions {
             s.player?.setHardwareDynamicVisionEnabled(enabled)
@@ -1090,12 +1133,6 @@ public struct MediaImportExpansion: Equatable, Sendable {
     public func applySubtitleScale(_ scale: Double) {
         for s in sessions {
             s.player?.setSubtitleScale(scale)
-        }
-    }
-
-    public func applyNightMode(_ enabled: Bool) {
-        for s in sessions {
-            s.player?.setNightModeEnabled(enabled)
         }
     }
 
@@ -1111,10 +1148,20 @@ public struct MediaImportExpansion: Equatable, Sendable {
         }
     }
 
+    private func isLiveSession(_ session: PlayerWindowSession) -> Bool {
+        guard let win = session.window else {
+            // Headless unit tests register sessions without an attached NSWindow;
+            // newly created SwiftUI windows also briefly await WindowAccessor on main async.
+            return true
+        }
+        return win.isVisible || win.isMiniaturized || win.styleMask.contains(.fullScreen)
+    }
+
     public func openNewWindow() {
         pruneStalePreparedLaunches()
+        let liveSessions = sessions.filter { isLiveSession($0) }
         if AppSettings.shared.singleWindowMode {
-            if let existing = activeSession(preferKey: true) ?? sessions.first {
+            if let existing = activeSession(preferKey: true) ?? liveSessions.first {
                 if !Self.isRunningTests {
                     if existing.window?.isMiniaturized == true {
                         existing.window?.deminiaturize(nil)
@@ -1131,8 +1178,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
             return
         }
 
-        if sessions.count + preparedWindowRequests.count >= Self.maxConcurrentWindows {
-            if let target = sessions.dropFirst().first ?? sessions.first {
+        if liveSessions.count + preparedWindowRequests.count >= Self.maxConcurrentWindows {
+            if let target = liveSessions.dropFirst().first ?? liveSessions.first {
                 if !Self.isRunningTests {
                     if target.window?.isMiniaturized == true {
                         target.window?.deminiaturize(nil)
@@ -1144,8 +1191,9 @@ public struct MediaImportExpansion: Equatable, Sendable {
             return
         }
 
-        let isSecondary = !sessions.isEmpty || !preparedWindowRequests.isEmpty
-        spawnPreparedWindow(isSecondary: isSecondary, initialFiles: [])
+        let hasLivePrimary = liveSessions.contains(where: { !$0.isSecondaryWindow })
+            || preparedWindowRequests.values.contains(where: { !$0.isSecondaryWindow })
+        spawnPreparedWindow(isSecondary: hasLivePrimary, initialFiles: [])
     }
 
     // MARK: - Test Maintenance Helper
@@ -1262,11 +1310,10 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         FullscreenDiag.log("end \(reason)", window: window, player: player)
         DispatchQueue.main.async { [weak self] in
             guard let p = self?.player else { return }
-            if !p.isPlaying {
-                p.renderCurrentFrameImmediately()
-            } else if let core = p as? PlayerCore {
+            if let core = p as? PlayerCore {
                 core.renderContainer?.applyRenderViewLayout()
             }
+            p.renderCurrentFrameImmediately()
         }
     }
 
@@ -1699,6 +1746,35 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         return resolved
     }
 
+    public static let libraryWindowFrameDefaultsKey = "proLibraryWindowFrame"
+
+    public static func loadSavedLibraryWindowFrame(for screenFrame: NSRect) -> NSRect? {
+        guard let raw = UserDefaults.standard.string(forKey: libraryWindowFrameDefaultsKey) else { return nil }
+        let rect = NSRectFromString(raw)
+        guard rect.width >= 720, rect.height >= 460 else { return nil }
+        let clampedW = min(rect.width, screenFrame.width)
+        let clampedH = min(rect.height, screenFrame.height)
+        let clampedX = max(screenFrame.minX, min(screenFrame.maxX - clampedW, rect.origin.x))
+        let clampedY = max(screenFrame.minY, min(screenFrame.maxY - clampedH, rect.origin.y))
+        return NSRect(x: round(clampedX), y: round(clampedY), width: round(clampedW), height: round(clampedH))
+    }
+
+    public func saveLibraryWindowFrameIfApplicable(window: NSWindow) {
+        guard isMediaLibraryActiveProvider?() == true,
+              !window.styleMask.contains(.fullScreen),
+              !isFullscreenTransitioning,
+              currentInteractiveMode == .normal,
+              savedPreZoomFrame == nil,
+              window.frame.width >= 720,
+              window.frame.height >= 460 else { return }
+        let screenFrame = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1920, height: 1080)
+        // Skip full-screen-sized frames so accidental zoom/tiling doesn't overwrite normal sizing.
+        if abs(window.frame.width - screenFrame.width) <= 2 && abs(window.frame.height - screenFrame.height) <= 2 {
+            return
+        }
+        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.libraryWindowFrameDefaultsKey)
+    }
+
     public func windowDidEndLiveResize(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               !window.styleMask.contains(.fullScreen),
@@ -1757,6 +1833,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
                 p.updateRememberedWindowSize(contentSize)
             }
         }
+        saveLibraryWindowFrameIfApplicable(window: window)
     }
 
     /// Reconciles non-animated or external system frame mutations in Music Mode so width stays locked
@@ -2076,6 +2153,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
             window.aspectRatio = .zero
             window.resizeIncrements = NSSize(width: 1, height: 1)
             window.contentResizeIncrements = NSSize(width: 1, height: 1)
+            window.contentView?.layer?.cornerRadius = 0.0
         }
     }
 
@@ -2092,6 +2170,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         player?.setFullscreenState(true)
         if let window = window {
             window.contentView?.layer?.cornerRadius = 0.0
+            window.acceptsMouseMovedEvents = true
         }
     }
 
@@ -2160,6 +2239,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
                         self.isAdjustingWindowFrame = true
                         win.setFrame(targetFrame, display: true, animate: false)
                         self.isAdjustingWindowFrame = false
+                        (self.player as? PlayerCore)?.renderCurrentFrameImmediately()
                     }
                 }
             }
@@ -2182,18 +2262,37 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
     }
 
     public func windowWillClose(_ notification: Notification) {
+        let closingWindow = notification.object as? NSWindow
+        if let closingWindow {
+            saveLibraryWindowFrameIfApplicable(window: closingWindow)
+        }
         resizeHUDView?.removeFromSuperview()
         resizeHUDView = nil
-        if let window = notification.object as? NSWindow, !window.frameAutosaveName.isEmpty {
+        if let window = closingWindow, !window.frameAutosaveName.isEmpty {
             let autosaveName = window.frameAutosaveName
             window.setFrameAutosaveName("")
             NSWindow.removeFrame(usingName: autosaveName)
         }
         SilkPlayerApp.purgeSavedWindowFrameAutosave()
         if let core = player as? PlayerCore {
-            core.stop(resetUI: false, preserveAudioMode: true)
+            if !core.isLiveStream, let path = core.currentFilePath, core.currentTime > 0, core.duration > 0 {
+                AppSettings.shared.savePosition(for: path, position: core.currentTime, duration: core.duration)
+            }
+            core.stop(resetUI: true, preserveAudioMode: false)
         } else {
             player?.stop()
+        }
+        let closingSession = self.session ?? PlayerWindowManager.shared.sessions.first(where: { $0.window === closingWindow })
+        closingSession?.playlist?.saveToStorage()
+        if AppSettings.shared.keepInDockOnClose {
+            URLCache.shared.removeAllCachedResponses()
+            DispatchQueue.global(qos: .utility).async {
+                PlayerCore.trimMemoryFootprint()
+            }
+        }
+        if let closingSession {
+            closingSession.window = nil
+            PlayerWindowManager.shared.unregisterSession(id: closingSession.id)
         }
     }
 }

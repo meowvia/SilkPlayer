@@ -326,7 +326,6 @@ final class PlaylistRegressionTests: XCTestCase {
         var isAudioOnly: Bool = false
         var isMuted: Bool = false
         var isFullscreen: Bool = false
-        var isDebandEnabled: Bool = false
         var isHDRContent: Bool = true
         var isHDREnabled: Bool = true
         var isDolbyVision: Bool = false
@@ -336,9 +335,15 @@ final class PlaylistRegressionTests: XCTestCase {
         var subtitleTracks: [TrackItem] = []
         var chapters: [ChapterItem] = []
         var cachedDuration: Double = 0.0
+        var isRemoteStream: Bool = false
+        var networkDownloadBytesPerSecond: Double = 0.0
+        var isBufferingOverlayVisible: Bool = false
+        var showZeroBufferingSpeed: Bool = false
         var audioDelay: Double = 0.0
         var subtitleDelay: Double = 0.0
         var subtitleScale: Double = 1.0
+        var subtitleVerticalOffset: Double = 0.0
+        var isAdjustingSubtitlePosition: Bool = false
         var videoAspectRatio: String = "auto"
         var videoWidth: Int = 1920
         var videoHeight: Int = 1080
@@ -388,7 +393,6 @@ final class PlaylistRegressionTests: XCTestCase {
         func setSubtitleTrack(id: Int, notifyOSD: Bool) {}
         func openSubtitleDialog() {}
         func toggleFullscreen() { isFullscreen.toggle() }
-        func toggleDeband() { isDebandEnabled.toggle() }
         func toggleHDR() { isHDREnabled.toggle() }
         func setHDREnabled(_ enabled: Bool) { isHDREnabled = enabled }
         func setSpeed(_ val: Double) { speed = val }
@@ -400,9 +404,10 @@ final class PlaylistRegressionTests: XCTestCase {
         func adjustSubtitleScale(by delta: Double) { subtitleScale += delta }
         func resetSubtitleScale() { subtitleScale = 1.0 }
         func setSubtitleScale(_ scale: Double) { subtitleScale = scale }
+        func adjustSubtitleVerticalOffset(by delta: Double) { subtitleVerticalOffset = max(-1.0, min(1.0, subtitleVerticalOffset + delta)) }
+        func resetSubtitleVerticalOffset() { subtitleVerticalOffset = 0.0 }
+        func setSubtitleVerticalOffset(_ offset: Double) { subtitleVerticalOffset = max(-1.0, min(1.0, offset)) }
         var isFastForwarding2x: Bool = false
-        var isNightModeEnabled: Bool = false
-        func setNightModeEnabled(_ enabled: Bool) { isNightModeEnabled = enabled }
         func startFastForward2x() { isFastForwarding2x = true }
         func stopFastForward2x() { isFastForwarding2x = false }
         func fitWindow(scale: Double) { lastFittedScale = scale }
@@ -438,8 +443,6 @@ final class PlaylistRegressionTests: XCTestCase {
     winManager.registerSession(mockSession)
 
     XCTAssert(winManager.activePlayer != nil, "activePlayer lookup succeeds")
-    winManager.activePlayer?.toggleDeband()
-    XCTAssert(mock.isDebandEnabled == true, "toggleDeband executed on active player")
     winManager.activePlayer?.setSpeed(1.5)
     XCTAssert(mock.speed == 1.5, "setSpeed executed on active player")
     winManager.activePlayer?.stepFrame(forward: true)
@@ -556,24 +559,18 @@ final class PlaylistRegressionTests: XCTestCase {
     testSettings.singleWindowMode = true
     XCTAssert(testSettings.windowMode == WindowMode.singleWindow, "windowMode restores to .singleWindow")
     XCTAssert(testSettings.autoPlayOnLoad == true, "autoPlayOnLoad defaults to true")
-    XCTAssert(testSettings.nightModeDialogueBoost == false, "nightModeDialogueBoost defaults to false")
     XCTAssert(testSettings.subtitleSizePreset == SubtitleSizePreset.standard, "subtitleSizePreset defaults to standard (100%)")
     XCTAssert(SubtitleSizePreset.small.rawValue == 0.8, "SubtitleSizePreset small rawValue is 0.8")
     XCTAssert(SubtitleSizePreset.standard.rawValue == 1.0, "SubtitleSizePreset standard rawValue is 1.0")
     XCTAssert(SubtitleSizePreset.large.rawValue == 1.25, "SubtitleSizePreset large rawValue is 1.25")
     XCTAssert(SubtitleSizePreset.extraLarge.rawValue == 1.5, "SubtitleSizePreset extraLarge rawValue is 1.5")
 
-    // Fast forward & Night mode mock test
+    // Fast forward mock test
     XCTAssert(mock.isFastForwarding2x == false, "Mock starts with isFastForwarding2x false")
     mock.startFastForward2x()
     XCTAssert(mock.isFastForwarding2x == true, "Mock isFastForwarding2x is true after start")
     mock.stopFastForward2x()
     XCTAssert(mock.isFastForwarding2x == false, "Mock isFastForwarding2x is false after stop")
-
-    windowMgr.registerSession(mockSession)
-    windowMgr.applyNightMode(true)
-    XCTAssert(mock.isNightModeEnabled == true, "applyNightMode propagates to registered session players")
-    windowMgr.resetForTesting()
 
     // 29. 0.5.1 Regression Suite: Speed 0.25x, Minimal Tier Navigation & Floating Settings
     print("\n--- Test 29: 0.5.1 Regression Suite: Speed 0.25x & Floating Settings ---")
@@ -2592,5 +2589,68 @@ final class PlaylistRegressionTests: XCTestCase {
         XCTAssertEqual(resolved.count, 2)
         XCTAssertFalse(resolved[0].frame.intersects(resolved[1].frame), "Clamped/co-located PGS bitmap parts must not overlap")
         XCTAssertLessThanOrEqual(resolved[0].frame.maxY, resolved[1].frame.minY)
+    }
+
+    @MainActor
+    func testPlaylistManualReorderDualAndUnifiedModes() {
+        let suiteName = "com.silkplayer.tests.reorder.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let v1 = PlaylistItem(from: MediaItem(path: "/media/v1.mp4", title: "V1", fileSize: 100))
+        let v2 = PlaylistItem(from: MediaItem(path: "/media/v2.mp4", title: "V2", fileSize: 100))
+        let v3 = PlaylistItem(from: MediaItem(path: "/media/v3.mp4", title: "V3", fileSize: 100))
+        let a1 = PlaylistItem(from: MediaItem(path: "/media/a1.flac", title: "A1", fileSize: 100))
+
+        // 1. Dual playlist mode: reorder video items and track currentIndex
+        let manager = PlaylistManager(
+            isPersistenceEnabled: false,
+            autoRestore: false,
+            itemsStorageKey: "reorder.items",
+            indexStorageKey: "reorder.index",
+            modeStorageKey: "reorder.mode",
+            userDefaults: defaults
+        )
+        manager.isDualPlaylistMode = true
+        manager.setPlaylist(playlistItems: [v1, v2, v3], startingIndex: 1) // current = V2
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+
+        // Move V3 (index 2) to top (destination 0) -> [V3, V1, V2]
+        let movedTop = manager.moveItem(id: v3.id, toOffset: 0)
+        XCTAssertTrue(movedTop)
+        XCTAssertEqual(manager.videoItems.map(\.id), [v3.id, v1.id, v2.id])
+        XCTAssertEqual(manager.currentIndex, 2)
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+
+        // Move V3 (index 0) to end (destination 3) -> [V1, V2, V3]
+        let movedBottom = manager.moveItem(id: v3.id, toOffset: 3)
+        XCTAssertTrue(movedBottom)
+        XCTAssertEqual(manager.videoItems.map(\.id), [v1.id, v2.id, v3.id])
+        XCTAssertEqual(manager.currentIndex, 1)
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+
+        // No-op drag onto self returns false
+        XCTAssertFalse(manager.moveItem(id: v2.id, toOffset: 1))
+        XCTAssertFalse(manager.moveItem(id: v2.id, toOffset: 2))
+
+        // 2. Unified mode: reorder across video & audio items while tracking currentIndex
+        manager.appendItem(a1)
+        manager.isDualPlaylistMode = false
+        let unifiedBefore = manager.items.map(\.id)
+        XCTAssertEqual(unifiedBefore.count, 4)
+
+        // Move audio item A1 above all videos (destination 0)
+        let movedCross = manager.moveItem(id: a1.id, toOffset: 0)
+        XCTAssertTrue(movedCross)
+        XCTAssertEqual(manager.items.first?.id, a1.id)
+        XCTAssertEqual(manager.items.map(\.id), [a1.id, v1.id, v2.id, v3.id])
+        XCTAssertEqual(manager.currentItem?.id, v2.id)
+        XCTAssertEqual(manager.currentIndex, 2)
+
+        // Reordered helper bounds safety
+        let empty = PlaylistManager.reorderedItems([], fromOffsets: IndexSet(integer: 0), toOffset: 0)
+        XCTAssertTrue(empty.isEmpty)
+        let unchanged = PlaylistManager.reorderedItems([v1, v2], fromOffsets: IndexSet(integer: 9), toOffset: 0)
+        XCTAssertEqual(unchanged.map(\.id), [v1.id, v2.id])
     }
 }

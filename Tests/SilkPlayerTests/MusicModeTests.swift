@@ -106,9 +106,9 @@ final class MusicModeTests: XCTestCase {
         let laptopFrame = NSRect(x: 0, y: 40, width: 1440, height: 820)
         let ultrawideFrame = NSRect(x: 0, y: 40, width: 3440, height: 1314)
 
-        XCTAssertEqual(MusicModeGeometry.collapsedHeight(forWindowWidth: 520), 224)
-        XCTAssertEqual(MusicModeGeometry.collapsedHeight(forWindowWidth: 672), 224)
-        XCTAssertEqual(MusicModeGeometry.collapsedHeight(forWindowWidth: 768), 232)
+        XCTAssertEqual(MusicModeGeometry.collapsedHeight(forWindowWidth: 520), 204)
+        XCTAssertEqual(MusicModeGeometry.collapsedHeight(forWindowWidth: 672), 204)
+        XCTAssertEqual(MusicModeGeometry.collapsedHeight(forWindowWidth: 768), 212)
 
         // Expanded -> drag gently above threshold holds expanded min height (500)
         let holdExpanded = MusicModeGeometry.magneticResizeProposal(
@@ -119,14 +119,14 @@ final class MusicModeTests: XCTestCase {
         XCTAssertFalse(holdExpanded.isCollapsed)
         XCTAssertEqual(holdExpanded.size, NSSize(width: 768, height: 500))
 
-        // Expanded -> drag past 370 snaps directly to collapsed height (232)
+        // Expanded -> drag past 370 snaps directly to collapsed height (212)
         let snapCollapse = MusicModeGeometry.magneticResizeProposal(
             NSSize(width: 768, height: 365),
             isCollapsed: false,
             screenVisibleFrame: ultrawideFrame
         )
         XCTAssertTrue(snapCollapse.isCollapsed)
-        XCTAssertEqual(snapCollapse.size, NSSize(width: 768, height: 232))
+        XCTAssertEqual(snapCollapse.size, NSSize(width: 768, height: 212))
 
         // Collapsed -> small downward pull (< 330) remains collapsed
         let holdCollapsed = MusicModeGeometry.magneticResizeProposal(
@@ -135,7 +135,7 @@ final class MusicModeTests: XCTestCase {
             screenVisibleFrame: laptopFrame
         )
         XCTAssertTrue(holdCollapsed.isCollapsed)
-        XCTAssertEqual(holdCollapsed.size, NSSize(width: 520, height: 224))
+        XCTAssertEqual(holdCollapsed.size, NSSize(width: 520, height: 204))
 
         // Collapsed -> pull past 330 snaps back open to minHeight (500)
         let snapExpand = MusicModeGeometry.magneticResizeProposal(
@@ -154,7 +154,7 @@ final class MusicModeTests: XCTestCase {
             rememberedExpandedHeight: 640,
             screenVisibleFrame: ultrawideFrame
         )
-        XCTAssertEqual(collapsedMid.height, 232)
+        XCTAssertEqual(collapsedMid.height, 212)
         XCTAssertEqual(collapsedMid.maxY, expandedMid.maxY)
 
         let reExpandedMid = MusicModeGeometry.toggledCollapseFrame(
@@ -167,7 +167,7 @@ final class MusicModeTests: XCTestCase {
         XCTAssertEqual(reExpandedMid.maxY, expandedMid.maxY)
 
         // Expanding near bottom screen edge pushes frame upward instead of clipping below Dock
-        let collapsedNearBottom = NSRect(x: 400, y: 50, width: 768, height: 232)
+        let collapsedNearBottom = NSRect(x: 400, y: 50, width: 768, height: 212)
         let expandedClampedBottom = MusicModeGeometry.toggledCollapseFrame(
             around: collapsedNearBottom,
             targetCollapsed: false,
@@ -1268,6 +1268,30 @@ final class MusicModeTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: key2))
     }
 
+    @MainActor
+    func testAudioOnlyAdjustVolumeEnforces100PercentCeiling() {
+        let settings = AppSettings.shared
+        let prevMax = settings.maxVolumeLimit
+        let prevRemember = settings.rememberVolume
+        defer {
+            settings.maxVolumeLimit = prevMax
+            settings.rememberVolume = prevRemember
+        }
+        settings.rememberVolume = false
+        settings.maxVolumeLimit = 200.0
+
+        let core = PlayerCore()
+        core.isAudioOnly = true
+        core.setVolume(90.0, maxLimit: 100.0, showOSD: false)
+        core.adjustVolume(by: 40.0)
+        XCTAssertEqual(core.volume, 100.0, accuracy: 0.001)
+
+        core.isAudioOnly = false
+        core.adjustVolume(by: 40.0)
+        XCTAssertEqual(core.volume, 140.0, accuracy: 0.001)
+        core.stop(resetUI: false)
+    }
+
     func testOggOpusHeaderAndVorbisCommentExtraction() async throws {
         guard !isCIMockEnvironment else { return }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SilkMetaTest_\(UUID().uuidString)", isDirectory: true)
@@ -1365,6 +1389,55 @@ final class MusicModeTests: XCTestCase {
                 now: now
             )
         )
+    }
+
+    @MainActor
+    func testMusicModeHostAdapterMovePlaylistItemInActiveAndInactiveCategories() {
+        guard !isCIMockEnvironment else { return }
+
+        let suiteName = "com.silkplayer.tests.musicreorder.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let playlist = PlaylistManager(
+            isPersistenceEnabled: false,
+            autoRestore: false,
+            itemsStorageKey: "mr.items",
+            indexStorageKey: "mr.index",
+            modeStorageKey: "mr.mode",
+            userDefaults: defaults
+        )
+        playlist.isDualPlaylistMode = true
+        let a1 = PlaylistItem(from: MediaItem(path: "/music/t1.flac", title: "Track 1", fileSize: 100))
+        let a2 = PlaylistItem(from: MediaItem(path: "/music/t2.flac", title: "Track 2", fileSize: 100))
+        let a3 = PlaylistItem(from: MediaItem(path: "/music/t3.flac", title: "Track 3", fileSize: 100))
+        let v1 = PlaylistItem(from: MediaItem(path: "/video/m1.mp4", title: "Video 1", fileSize: 100))
+        let v2 = PlaylistItem(from: MediaItem(path: "/video/m2.mp4", title: "Video 2", fileSize: 100))
+
+        playlist.setPlaylist(playlistItems: [a1, a2, a3], startingIndex: 1) // active audio = a2
+        playlist.appendItem(v1)
+        playlist.appendItem(v2)
+
+        let player = PlayerCore()
+        let adapter = SilkMusicPlayerHost(
+            player: player,
+            playlist: playlist,
+            onSelectPlaylistItem: { _ in },
+            onClosePlayback: {}
+        )
+
+        // Reorder inactive video category while audio tab remains active
+        adapter.movePlaylistItem(id: v2.id, toOffset: 0, in: .video)
+        XCTAssertEqual(playlist.videoItems.map(\.id), [v2.id, v1.id])
+        XCTAssertEqual(playlist.activeCategory, .audio)
+        XCTAssertEqual(playlist.currentItem?.id, a2.id)
+
+        // Reorder active audio category and preserve currently playing track + manual sort order
+        adapter.movePlaylistItem(id: a3.id, toOffset: 0, in: .audio)
+        XCTAssertEqual(playlist.audioItems.map(\.id), [a3.id, a1.id, a2.id])
+        XCTAssertEqual(playlist.audioCurrentIndex, 2)
+        XCTAssertEqual(playlist.currentItem?.id, a2.id)
+        XCTAssertEqual(playlist.audioSortOrder, .manual)
     }
 
     // MARK: - Binary Fixture Helpers

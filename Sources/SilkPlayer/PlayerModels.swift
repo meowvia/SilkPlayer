@@ -118,6 +118,17 @@ public struct MediaFileClassifier: Sendable {
             }
             let ext = fileURL.pathExtension.lowercased()
             if videoExtensions.contains(ext) || audioExtensions.contains(ext) {
+                if videoExtensions.contains(ext) {
+                    let vals = try? fileURL.resourceValues(forKeys: [.fileSizeKey])
+                    let fileSize = Int64(vals?.fileSize ?? 0)
+                    if SilkMediaLibraryEngine.isEmptyOrNavigationDVDVOB(
+                        fileName: fileURL.lastPathComponent,
+                        fileSizeBytes: fileSize,
+                        isKnownFileSize: vals?.fileSize != nil
+                    ) {
+                        continue
+                    }
+                }
                 results.append(fileURL)
                 if results.count >= maxCount {
                     break
@@ -260,7 +271,6 @@ public protocol PlayerControllable: AnyObject {
     var isProMusicModeActive: Bool { get }
     var isMuted: Bool { get }
     var isFullscreen: Bool { get }
-    var isDebandEnabled: Bool { get }
     var isHDRContent: Bool { get }
     var isHDREnabled: Bool { get }
     var isDolbyVision: Bool { get }
@@ -270,9 +280,15 @@ public protocol PlayerControllable: AnyObject {
     var subtitleTracks: [TrackItem] { get }
     var chapters: [ChapterItem] { get }
     var cachedDuration: Double { get }
+    var isRemoteStream: Bool { get }
+    var networkDownloadBytesPerSecond: Double { get }
+    var isBufferingOverlayVisible: Bool { get }
+    var showZeroBufferingSpeed: Bool { get }
     var audioDelay: Double { get }
     var subtitleDelay: Double { get }
     var subtitleScale: Double { get }
+    var subtitleVerticalOffset: Double { get }
+    var isAdjustingSubtitlePosition: Bool { get set }
     var videoAspectRatio: String { get }
     var videoWidth: Int { get }
     var videoHeight: Int { get }
@@ -320,7 +336,6 @@ public protocol PlayerControllable: AnyObject {
     func enableSubtitles(notifyOSD: Bool)
     func openSubtitleDialog()
     func toggleFullscreen()
-    func toggleDeband()
     func toggleHDR()
     func setHDREnabled(_ enabled: Bool)
     func setAmbientLetterboxEnabled(_ enabled: Bool)
@@ -336,7 +351,9 @@ public protocol PlayerControllable: AnyObject {
     func adjustSubtitleScale(by delta: Double)
     func resetSubtitleScale()
     func setSubtitleScale(_ scale: Double)
-    func setNightModeEnabled(_ enabled: Bool)
+    func adjustSubtitleVerticalOffset(by delta: Double)
+    func resetSubtitleVerticalOffset()
+    func setSubtitleVerticalOffset(_ offset: Double)
     var isFastForwarding2x: Bool { get }
     func startFastForward2x()
     func stopFastForward2x()
@@ -346,6 +363,7 @@ public protocol PlayerControllable: AnyObject {
     func toggleInspectorToStreams()
     func refreshMediaTelemetry()
     func togglePlaylistDrawer()
+    func toggleQuickChannelDock()
     func toggleMusicQueueCollapsed()
     func applyContentAspectRatioLock()
     func setFullscreenState(_ fullscreen: Bool)
@@ -362,6 +380,7 @@ public extension PlayerControllable {
     var hasLiveChannelContext: Bool { false }
     func switchLiveChannel(delta: Int) {}
     func reconnectCurrentStream() {}
+    func toggleQuickChannelDock() {}
     var presentationMode: PlaybackPresentationMode {
         guard isAudioOnly || isLoaded || isPlaying else { return .idle }
         if !isAudioOnly { return .video }

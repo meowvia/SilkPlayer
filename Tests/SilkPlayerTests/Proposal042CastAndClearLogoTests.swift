@@ -308,11 +308,13 @@ final class Proposal042CastAndClearLogoTests: XCTestCase {
             credits: seriesCredits
         )
 
-        // Ep2 should inherit series ClearLogo & credits
+        // Ep2 should inherit series ClearLogo & credits (heavy credits loaded on demand)
         let ep2Record = try XCTUnwrap(engine.items.first(where: { $0.path == ep2.path }))
         XCTAssertEqual(ep2Record.clearLogoUrl, remoteSeriesLogo)
         XCTAssertEqual(ep2Record.clearLogoPath, cachedSeriesLogo.path)
-        XCTAssertEqual(ep2Record.credits.map(\.name), ["张鲁一"])
+        XCTAssertTrue(ep2Record.hasStoredCredits)
+        let ep2Detail = await engine.loadDetailFields(for: ep2Record)
+        XCTAssertEqual(ep2Detail.credits.map(\.name), ["张鲁一"])
 
         // Sidecar movie should pick up local clearlogo.png automatically
         let sidecarRecord = try XCTUnwrap(engine.items.first(where: { $0.path == sidecarMovie.path }))
@@ -329,8 +331,15 @@ final class Proposal042CastAndClearLogoTests: XCTestCase {
         let healedMovie = try XCTUnwrap(reloaded.items.first(where: { $0.path == movieFile.path }))
         XCTAssertNil(healedMovie.clearLogoPath)
         XCTAssertEqual(healedMovie.effectiveClearLogoSource, remoteMovieLogo)
-        XCTAssertEqual(healedMovie.directorNames, ["Christopher Nolan"])
-        let healedActor = try XCTUnwrap(healedMovie.castMembers.first)
+        XCTAssertTrue(healedMovie.hasStoredCredits)
+        XCTAssertFalse(healedMovie.isDetailLoaded)
+        XCTAssertTrue(healedMovie.credits.isEmpty)
+        let healedDetail = await reloaded.loadDetailFields(for: healedMovie)
+        var hydratedMovie = healedMovie
+        hydratedMovie.overview = healedDetail.overview
+        hydratedMovie.credits = healedDetail.credits
+        XCTAssertEqual(hydratedMovie.directorNames, ["Christopher Nolan"])
+        let healedActor = try XCTUnwrap(hydratedMovie.castMembers.first)
         XCTAssertNil(healedActor.profilePath)
         XCTAssertEqual(healedActor.effectiveProfileSource, remoteActorUrl)
 

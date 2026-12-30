@@ -1,10 +1,20 @@
 import SwiftUI
 import AppKit
+import Combine
 import SilkCoreKit
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     public static var pendingFiles: [String] = []
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var lifecycleObservers: [any NSObjectProtocol] = []
+    private var backgroundReclaimTask: Task<Void, Never>?
+    private var foregroundIdleReclaimTask: Task<Void, Never>?
+    private var trialEventCancellable: AnyCancellable?
+    private var licenseStatusCancellable: AnyCancellable?
+    private var wasProActive: Bool = false
+    private static let backgroundReclaimDebounceNanoseconds: UInt64 = 2_000_000_000
+    private static let foregroundIdleReclaimNanoseconds: UInt64 = 45_000_000_000
 
     public override init() {
         super.init()
@@ -78,6 +88,157 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             UpdateService.shared.performColdStartCheckIfNeeded()
         }
+
+        if !PlayerWindowManager.isRunningTests {
+            setupProTrialObservers()
+            SilkProLicenseEngine.shared.syncTrialOnLaunchIfNeeded()
+        }
+
+        installMemoryPressureObserverIfNeeded()
+        installLibraryIdleReclaimObserversIfNeeded()
+    }
+
+    private func setupProTrialObservers() {
+        wasProActive = SilkProLicenseEngine.shared.isProActive
+        licenseStatusCancellable = SilkProLicenseEngine.shared.$status
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in
+                guard let self else { return }
+                let isNowPro = status.isProActive
+                let previouslyPro = self.wasProActive
+                self.wasProActive = isNowPro
+                SilkProIconManager.syncApplicationIcon(isProActive: isNowPro)
+                if previouslyPro && !isNowPro {
+                    PlayerWindowManager.shared.handleProAccessRevoked()
+                } else if !previouslyPro && isNowPro {
+                    PlayerWindowManager.shared.applyHardwareDynamicVision(AppSettings.shared.hardwareDynamicVisionEnabled)
+                }
+            }
+
+        trialEventCancellable = SilkProLicenseEngine.shared.$pendingTrialEvent
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in
+                guard event != .none else { return }
+                SilkProLicenseEngine.shared.consumePendingTrialEvent()
+                self?.presentTrialEventAlert(event)
+            }
+    }
+
+    private func presentTrialEventAlert(_ event: SilkProTrialEvent) {
+        switch event {
+        case .none:
+            return
+        case .welcomeStarted:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                SilkTrialNoticeWindowController.present(event: event)
+            }
+        case .expiringSoon:
+            SilkTrialNoticeWindowController.present(event: event)
+        case .expiredNotice:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                SilkTrialNoticeWindowController.present(event: event)
+            }
+        @unknown default:
+            return
+        }
+    }
+
+    private func installMemoryPressureObserverIfNeeded() {
+        guard memoryPressureSource == nil, !PlayerWindowManager.isRunningTests else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated {
+                SilkLiveLogoCacheService.shared.clearMemoryCache()
+                SilkThumbnailEngine.shared.trimMemory()
+                URLCache.shared.removeAllCachedResponses()
+                for session in PlayerWindowManager.shared.sessions {
+                    (session.player as? PlayerCore)?.trimMemoryForMemoryPressure()
+                }
+                Task { @MainActor in
+                    await SilkMediaLibraryEngine.shared.trimInMemoryCaches()
+                }
+                if PlayerWindowManager.shared.sessions.isEmpty {
+                    PlayerCore.trimMemoryFootprint()
+                }
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
+    }
+
+    private func hasAnyActivePlayback() -> Bool {
+        if SilkStatusBarManager.shared.isBackgroundPlaybackActive {
+            return true
+        }
+        for session in PlayerWindowManager.shared.sessions {
+            if let player = session.player as? PlayerCore,
+               player.isPlaying || player.playbackState == .playing || player.playbackState == .loading {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func installLibraryIdleReclaimObserversIfNeeded() {
+        guard lifecycleObservers.isEmpty, !PlayerWindowManager.isRunningTests else { return }
+        let nc = NotificationCenter.default
+
+        let resignObs = nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scheduleBackgroundStaticReclaim()
+            }
+        }
+        let hideObs = nc.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scheduleBackgroundStaticReclaim()
+            }
+        }
+        let minObs = nc.addObserver(forName: NSWindow.willMiniaturizeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scheduleBackgroundStaticReclaim()
+            }
+        }
+        let occObs = nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let visibleWindows = NSApp?.windows.filter { $0.isVisible } ?? []
+                let allOccluded = !visibleWindows.isEmpty && visibleWindows.allSatisfy { !$0.occlusionState.contains(.visible) }
+                if allOccluded {
+                    self?.scheduleBackgroundStaticReclaim()
+                }
+            }
+        }
+        let activeObs = nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.backgroundReclaimTask?.cancel()
+                self?.backgroundReclaimTask = nil
+                self?.scheduleForegroundIdleReclaim()
+            }
+        }
+        lifecycleObservers = [resignObs, hideObs, minObs, occObs, activeObs]
+        scheduleForegroundIdleReclaim()
+    }
+
+    private func scheduleBackgroundStaticReclaim() {
+        backgroundReclaimTask?.cancel()
+        foregroundIdleReclaimTask?.cancel()
+        foregroundIdleReclaimTask = nil
+        backgroundReclaimTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.backgroundReclaimDebounceNanoseconds)
+            guard !Task.isCancelled, let self, !self.hasAnyActivePlayback() else { return }
+            SilkThumbnailEngine.shared.trimMemory()
+            URLCache.shared.removeAllCachedResponses()
+            await SilkMediaLibraryEngine.shared.reclaimMemory(clearPosterCache: true)
+        }
+    }
+
+    private func scheduleForegroundIdleReclaim() {
+        foregroundIdleReclaimTask?.cancel()
+        foregroundIdleReclaimTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.foregroundIdleReclaimNanoseconds)
+            guard !Task.isCancelled, let self, !self.hasAnyActivePlayback() else { return }
+            SilkThumbnailEngine.shared.trimMemory()
+            await SilkMediaLibraryEngine.shared.trimInMemoryCaches()
+        }
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
@@ -101,6 +262,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if SilkStatusBarManager.shared.isBackgroundPlaybackActive {
             return false
         }
+        if AppSettings.shared.keepInDockOnClose {
+            return false
+        }
         return true
     }
 
@@ -109,7 +273,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             SilkStatusBarManager.shared.exitBackgroundMode()
             return true
         }
-        if !flag {
+        if !flag || PlayerWindowManager.shared.sessions.isEmpty {
             PlayerWindowManager.shared.openNewWindow()
             return true
         }
@@ -151,6 +315,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        backgroundReclaimTask?.cancel()
+        backgroundReclaimTask = nil
+        foregroundIdleReclaimTask?.cancel()
+        foregroundIdleReclaimTask = nil
+        for obs in lifecycleObservers {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        lifecycleObservers.removeAll()
+        memoryPressureSource?.cancel()
+        memoryPressureSource = nil
         persistActiveSessionsBeforeExit()
     }
 }

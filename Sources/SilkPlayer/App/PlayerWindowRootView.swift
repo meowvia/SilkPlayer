@@ -14,8 +14,10 @@ public struct PlayerWindowRootView: View {
 
     public init(requestedSessionId: UUID = UUID()) {
         let prepared = PlayerWindowManager.shared.peekPreparedWindowLaunch(for: requestedSessionId)
-        let hasExistingWindow = PlayerWindowManager.shared.sessions.contains(where: { $0.window != nil })
-        let resolvedSecondary = prepared?.isSecondaryWindow ?? hasExistingWindow
+        let hasExistingPrimary = PlayerWindowManager.shared.sessions.contains(where: {
+            !$0.isSecondaryWindow && ($0.window?.isVisible == true || $0.window?.isMiniaturized == true || $0.window?.styleMask.contains(.fullScreen) == true)
+        })
+        let resolvedSecondary = prepared?.isSecondaryWindow ?? hasExistingPrimary
         self._sessionId = State(initialValue: requestedSessionId)
         self._isSecondaryWindow = State(initialValue: resolvedSecondary)
     }

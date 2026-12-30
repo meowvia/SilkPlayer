@@ -392,7 +392,7 @@ public final class MetalPlayerContainerView: NSView {
                     let targetTime = max(0.0, min(duration, scrubInitialTime + scrubOffset))
                     player.updateScrubbing(to: targetTime)
                     player.showSeekOSD(targetTime: targetTime, offset: scrubOffset, duration: duration)
-                    SilkThumbnailEngine.shared.requestThumbnail(for: player.currentFilePath, at: targetTime)
+                    SilkThumbnailEngine.shared.requestThumbnail(for: player.currentFilePath, at: targetTime, streamOptions: player.currentStreamOptions)
                     player.reportUserActivity()
                 }
 
@@ -457,20 +457,71 @@ public final class MetalPlayerContainerView: NSView {
         self.trackingArea = area
     }
 
+    public static func shouldReportPointerActivity(
+        mouseScreenLocation: NSPoint,
+        windowFrame: NSRect,
+        locationInView: NSPoint,
+        viewBounds: NSRect,
+        excludedWindowFrames: [NSRect] = []
+    ) -> Bool {
+        guard windowFrame.contains(mouseScreenLocation) else { return false }
+        guard viewBounds.contains(locationInView) else { return false }
+        for excludedFrame in excludedWindowFrames where excludedFrame.contains(mouseScreenLocation) {
+            return false
+        }
+        return true
+    }
+
+    private func excludedPointerWindowFrames() -> [NSRect] {
+        guard let settingsWin = PlayerWindowManager.shared.settingsWindow, settingsWin.isVisible else {
+            return []
+        }
+        return [settingsWin.frame]
+    }
+
+    private func isPointerInsideContainer(for event: NSEvent) -> Bool {
+        guard let window = self.window else { return false }
+        if let evWin = event.window, evWin !== window {
+            return false
+        }
+        return Self.shouldReportPointerActivity(
+            mouseScreenLocation: NSEvent.mouseLocation,
+            windowFrame: window.frame,
+            locationInView: convert(event.locationInWindow, from: nil),
+            viewBounds: bounds,
+            excludedWindowFrames: excludedPointerWindowFrames()
+        )
+    }
+
+    private func isCurrentMouseInsideContainer() -> Bool {
+        guard let window = self.window else { return false }
+        return Self.shouldReportPointerActivity(
+            mouseScreenLocation: NSEvent.mouseLocation,
+            windowFrame: window.frame,
+            locationInView: convert(window.mouseLocationOutsideOfEventStream, from: nil),
+            viewBounds: bounds,
+            excludedWindowFrames: excludedPointerWindowFrames()
+        )
+    }
+
     override public func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard isPointerInsideContainer(for: event) else { return }
         let now = CACurrentMediaTime()
         guard now - lastMouseActivityTime >= 0.05 else { return }
         lastMouseActivityTime = now
         DispatchQueue.main.async { [weak self] in
-            self?.playerCore?.reportUserActivity()
+            guard let self = self, self.isCurrentMouseInsideContainer() else { return }
+            self.playerCore?.reportUserActivity()
         }
     }
 
     override public func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        guard isPointerInsideContainer(for: event) else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.playerCore?.reportUserActivity()
+            guard let self = self, self.isCurrentMouseInsideContainer() else { return }
+            self.playerCore?.reportUserActivity()
         }
     }
 
@@ -642,6 +693,16 @@ public final class MetalPlayerContainerView: NSView {
         playbackModeMenuItem.submenu = modeSubmenu
         menu.addItem(playbackModeMenuItem)
 
+        let mediaPropertiesItem = NSMenuItem(
+            title: L10n.mediaInspectorTitle,
+            action: #selector(handleToggleMediaProperties(_:)),
+            keyEquivalent: "i"
+        )
+        mediaPropertiesItem.keyEquivalentModifierMask = .command
+        mediaPropertiesItem.state = player.isInspectorVisible ? .on : .off
+        mediaPropertiesItem.target = self
+        menu.addItem(mediaPropertiesItem)
+
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
@@ -691,6 +752,10 @@ public final class MetalPlayerContainerView: NSView {
             PlayerWindowManager.shared.sessions.first(where: { $0.player === p })?.playlist
         } ?? PlaylistManager.shared
         activePlaylist.setPlaybackMode(mode)
+    }
+
+    @objc private func handleToggleMediaProperties(_ sender: Any?) {
+        playerCore?.toggleInspector()
     }
 
     @objc private func handleOpenSettings(_ sender: Any?) {

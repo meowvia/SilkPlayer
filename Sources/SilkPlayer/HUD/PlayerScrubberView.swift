@@ -53,6 +53,7 @@ public struct PlayerProgressSection: View {
     var tier: HUDLayoutTier = .expanded
     var showsHoverPreview: Bool = true
     var compactScrubberHeight: CGFloat? = nil
+    @ObservedObject private var epgService = SilkLiveEPGService.shared
     @State private var showRemainingTime: Bool = false
     @State private var isLiveRoutePopoverPresented: Bool = false
     @AppStorage(SilkLibraryTheme.userDefaultsKey) private var selectedThemeRaw: String = SilkLibraryTheme.shenghui.rawValue
@@ -114,6 +115,7 @@ public struct PlayerProgressSection: View {
                         )
                         .shadow(color: isLightMusicMode ? .clear : .black.opacity(0.60), radius: 2, x: 0, y: 1)
                         .frame(minWidth: tier == .minimal ? 38 : 46, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(showRemainingTime ? L10n.localized("silk.app.ui.click_to_show_total_duration", defaultValue: "Click to show total duration") : L10n.localized("silk.app.ui.click_to_show_remaining_countdown", defaultValue: "Click to show remaining countdown"))
@@ -156,6 +158,8 @@ public struct PlayerProgressSection: View {
             .fixedSize()
 
             if let channel = player.currentLiveChannel {
+                let _ = epgService.snapshotVersion
+                let epgSnapshot = epgService.snapshot(for: channel)
                 if tier != .minimal {
                     SilkLiveChannelLogoView(
                         channel: channel,
@@ -174,6 +178,17 @@ public struct PlayerProgressSection: View {
 
                 liveLineSwitcherCapsule(channel: channel)
                     .fixedSize()
+
+                if (tier == .expanded || tier == .standard),
+                   let currentProgram = epgSnapshot?.current {
+                    Text(currentProgram.title)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundColor(.white.opacity(0.76))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: tier == .expanded ? 220 : 130, alignment: .leading)
+                        .help(liveEPGHelpText(current: currentProgram, next: epgSnapshot?.next))
+                }
             } else if !player.mediaTitle.isEmpty {
                 Text(player.mediaTitle)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -214,6 +229,13 @@ public struct PlayerProgressSection: View {
         }
     }
 
+    private func liveEPGHelpText(current: SilkLiveEPGProgram, next: SilkLiveEPGProgram?) -> String {
+        let curLine = "\(current.formattedTimeRange()) \(current.title)"
+        guard let next else { return curLine }
+        let nextPrefix = L10n.localized("silk.app.ui.epg_next", defaultValue: "Next")
+        return "\(curLine)\n\(nextPrefix): \(next.formattedTimeRange()) \(next.title)"
+    }
+
     @ViewBuilder
     private func liveLineSwitcherCapsule(channel: SilkLiveChannel) -> some View {
         let streams = channel.orderedStreamsForPlayback(preferredStreamId: player.currentLiveStream?.id)
@@ -249,6 +271,9 @@ public struct PlayerProgressSection: View {
         .buttonStyle(.plain)
         .popover(isPresented: $isLiveRoutePopoverPresented, arrowEdge: .top) {
             liveRoutePopoverContent(channel: channel, streams: streams, activeStream: activeStream)
+                .background(HUDPopoverDarkAppearanceAnchor())
+                .preferredColorScheme(.dark)
+                .environment(\.colorScheme, .dark)
         }
     }
 
@@ -367,8 +392,12 @@ public struct PlayerScrubberView: View {
     @State private var hoverDebounceTask: Task<Void, Never>? = nil
 
     private static let bufferGradient = Gradient(colors: [
-        Color.white.opacity(0.22),
-        Color.cyan.opacity(0.16)
+        Color.white.opacity(0.40),
+        Color.white.opacity(0.36)
+    ])
+    private static let bufferExpandedGradient = Gradient(colors: [
+        Color.white.opacity(0.54),
+        Color.white.opacity(0.48)
     ])
     private static let hoverGradient = Gradient(colors: [
         Color.white.opacity(0.26),
@@ -416,7 +445,7 @@ public struct PlayerScrubberView: View {
             let currentKnobX = knobCenterX(progress: progress, totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
 
             let bufferWidth: CGFloat = {
-                guard clock.duration > 0, player.cachedDuration > 2.0 else { return 0 }
+                guard player.isRemoteStream, !player.isLiveStream, clock.duration > 0, player.cachedDuration > 0.1 else { return 0 }
                 let current = player.isScrubbing ? player.scrubTime : clock.currentTime
                 let bufferedEnd = min(clock.duration, current + player.cachedDuration)
                 let bufferFraction = CGFloat(max(0.0, min(1.0, bufferedEnd / clock.duration)))
@@ -454,13 +483,16 @@ public struct PlayerScrubberView: View {
 
                     if bufferWidth > 0 {
                         let rect = CGRect(x: 0, y: trackY, width: bufferWidth, height: trackHeight)
-                        graphics.fill(
-                            Path(roundedRect: rect, cornerRadius: min(trackHeight, bufferWidth) * 0.5),
-                            with: .linearGradient(
-                                Self.bufferGradient,
+                        let activeBufferFill: GraphicsContext.Shading = isLightMusicMode
+                            ? .color(Color.black.opacity(0.18))
+                            : .linearGradient(
+                                isExpanded ? Self.bufferExpandedGradient : Self.bufferGradient,
                                 startPoint: CGPoint(x: rect.minX, y: rect.midY),
                                 endPoint: CGPoint(x: rect.maxX, y: rect.midY)
                             )
+                        graphics.fill(
+                            Path(roundedRect: rect, cornerRadius: min(trackHeight, bufferWidth) * 0.5),
+                            with: activeBufferFill
                         )
                     }
 
@@ -609,12 +641,12 @@ public struct PlayerScrubberView: View {
                             lastHoverRequestedTime = snappedTargetTime
                             hoverDebounceTask?.cancel()
                             if isInitialLanding {
-                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime)
+                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime, streamOptions: player.currentStreamOptions)
                             } else {
                                 hoverDebounceTask = Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 35_000_000)
                                     guard !Task.isCancelled else { return }
-                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime)
+                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: snappedTargetTime, streamOptions: player.currentStreamOptions)
                                 }
                             }
                         }
@@ -653,12 +685,12 @@ public struct PlayerScrubberView: View {
                             lastHoverRequestedTime = targetTime
                             hoverDebounceTask?.cancel()
                             if isInitialScrub {
-                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime)
+                                thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime, streamOptions: player.currentStreamOptions)
                             } else {
                                 hoverDebounceTask = Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 35_000_000)
                                     guard !Task.isCancelled else { return }
-                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime)
+                                    thumbnailEngine.requestThumbnail(for: player.currentFilePath, at: targetTime, streamOptions: player.currentStreamOptions)
                                 }
                             }
                         }
@@ -835,7 +867,7 @@ public struct ScrubberHoverCardView: View {
                         .lineLimit(1)
                         .frame(maxWidth: 150)
                 }
-                Text(formatMillisecondsTime(time))
+                Text(formatPlaybackTime(time))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundColor(.white)

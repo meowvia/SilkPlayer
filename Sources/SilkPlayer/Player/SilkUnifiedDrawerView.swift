@@ -11,6 +11,7 @@ public struct SilkPlaylistDrawerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var settings = AppSettings.shared
     @ObservedObject var player: PlayerCore
+    @ObservedObject private var epgService = SilkLiveEPGService.shared
     var playlist: PlaylistManager
     public var drawerWidth: CGFloat
     public var onSelectPlaylistItem: (PlaylistItem) -> Void
@@ -27,6 +28,9 @@ public struct SilkPlaylistDrawerView: View {
     }
 
     @State private var hoveredIndex: Int? = nil
+    @State private var draggedItemID: UUID? = nil
+    @State private var dropTarget: PlaylistDropTarget? = nil
+    @State private var rowHeights: [UUID: CGFloat] = [:]
     @State private var isFooterClearHovered: Bool = false
     @State private var isDrawerDropTargeted: Bool = false
     @State private var isAwaitingClearConfirm: Bool = false
@@ -302,11 +306,18 @@ public struct SilkPlaylistDrawerView: View {
         return false
     }
 
+    private var isPlaylistReorderingEnabled: Bool {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isFiltered = isSearchExpanded && !query.isEmpty
+        return !isLiveChannelDrawerActive && !isFiltered && playlist.count > 1
+    }
+
     // MARK: - Playlist Scroll View
     private var playlistScrollView: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
                 let itemsToDisplay = filteredItems
+                let canReorder = isPlaylistReorderingEnabled
                 if itemsToDisplay.isEmpty && !searchText.isEmpty {
                     VStack(spacing: 8) {
                         Spacer(minLength: 24)
@@ -323,13 +334,15 @@ public struct SilkPlaylistDrawerView: View {
                             let lastPlayedPath = UserDefaults.standard.string(forKey: "lastPlayedFilePath")
                             let isCurrentRow = (item.path == player.currentFilePath) || (player.currentFilePath == nil && index == playlist.currentIndex)
                             let isLastPlayedRow = !isCurrentRow && (lastPlayedPath == item.path)
-                            PlaylistItemRowView(
+                            let targetEdge: PlaylistDropEdge? = (dropTarget?.itemID == item.id) ? dropTarget?.edge : nil
+                            let rowView = PlaylistItemRowView(
                                 index: index,
                                 item: item,
                                 isCurrent: isCurrentRow,
                                 isLastPlayed: isLastPlayedRow,
                                 isPlaying: player.isPlaying && (item.path == player.currentFilePath),
                                 isHovered: hoveredIndex == index,
+                                dropIndicatorEdge: targetEdge,
                                 theme: theme,
                                 onSelect: {
                                     onSelectPlaylistItem(item)
@@ -347,7 +360,39 @@ public struct SilkPlaylistDrawerView: View {
                                     hoveredIndex = isInside ? index : nil
                                 }
                             )
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear
+                                        .onAppear { rowHeights[item.id] = geo.size.height }
+                                        .onChange(of: geo.size.height) { _, newHeight in
+                                            rowHeights[item.id] = newHeight
+                                        }
+                                }
+                            )
                             .id(item.id)
+
+                            if canReorder {
+                                rowView
+                                    .onDrag {
+                                        draggedItemID = item.id
+                                        dropTarget = nil
+                                        return NSItemProvider(object: item.id.uuidString as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [.plainText],
+                                        delegate: PlaylistRowDropDelegate(
+                                            targetItemID: item.id,
+                                            targetIndex: index,
+                                            rowHeight: rowHeights[item.id] ?? 42,
+                                            playlist: playlist,
+                                            draggedItemID: $draggedItemID,
+                                            dropTarget: $dropTarget,
+                                            reduceMotion: reduceMotion
+                                        )
+                                    )
+                            } else {
+                                rowView
+                            }
                         }
                     }
                     .padding(.horizontal, 8)
@@ -396,6 +441,8 @@ public struct SilkPlaylistDrawerView: View {
                             searchText = ""
                         }) {
                             SilkGlassSystemIcon("xmark.circle.fill", size: 13, tint: isLight ? theme.secondaryText : .white.opacity(0.55))
+                                .frame(width: 20, height: 20)
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -407,6 +454,8 @@ public struct SilkPlaylistDrawerView: View {
                         }
                     }) {
                         SilkGlassSystemIcon("chevron.right.circle.fill", size: 14.5, tint: isLight ? theme.secondaryText : .white.opacity(0.65))
+                            .frame(width: 20, height: 20)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help(L10n.localized("silk.app.ui.close_search_esc", defaultValue: "Close search (Esc)"))
@@ -588,6 +637,7 @@ public struct SilkPlaylistDrawerView: View {
                     .frame(maxWidth: .infinity)
                 } else {
                     LazyVStack(spacing: 3) {
+                        let _ = epgService.snapshotVersion
                         ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
                             let isCurrent = channel.id == player.currentLiveChannel?.id
                             LiveChannelDrawerRowView(
@@ -595,6 +645,7 @@ public struct SilkPlaylistDrawerView: View {
                                 isCurrent: isCurrent,
                                 isHovered: hoveredIndex == index,
                                 theme: theme,
+                                epgSnapshot: epgService.snapshot(for: channel),
                                 onSelect: {
                                     player.switchLiveChannel(to: channel)
                                 },
@@ -648,6 +699,8 @@ public struct SilkPlaylistDrawerView: View {
                     if !searchText.isEmpty {
                         Button(action: { searchText = "" }) {
                             SilkGlassSystemIcon("xmark.circle.fill", size: 13, tint: isLight ? theme.secondaryText : .white.opacity(0.55))
+                                .frame(width: 20, height: 20)
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -659,6 +712,8 @@ public struct SilkPlaylistDrawerView: View {
                         }
                     }) {
                         SilkGlassSystemIcon("chevron.right.circle.fill", size: 14.5, tint: isLight ? theme.secondaryText : .white.opacity(0.65))
+                            .frame(width: 20, height: 20)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -866,29 +921,29 @@ public struct SilkMediaInspectorView: View {
         VStack(spacing: 0) {
             // Header Bar
             HStack(spacing: 8) {
-                SilkGlassIcon(.infoInspector, size: 15, tint: .cyan)
+                SilkGlassIcon(.infoInspector, size: 15, tint: .cyan.opacity(0.92))
 
                 Text(L10n.mediaInspectorTitle)
-                    .font(.system(size: isCompactViewport ? 12.5 : 13.5, weight: .bold))
-                    .foregroundColor(.white)
+                    .font(.system(size: isCompactViewport ? 12.5 : 13.5, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.96))
 
                 Spacer()
 
                 // One-click Copy Button
                 Button(action: copyMediaInfo) {
                     HStack(spacing: 4.5) {
-                        SilkGlassSystemIcon(isCopied ? "checkmark" : "doc.on.doc", size: 12, tint: isCopied ? .green : .white.opacity(0.90))
+                        SilkGlassSystemIcon(isCopied ? "checkmark" : "doc.on.doc", size: 11.5, tint: isCopied ? .green : .white.opacity(0.86))
                         Text(isCopied ? L10n.copied : L10n.copyInfo)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(isCopied ? .green : .white.opacity(0.85))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(isCopied ? .green : .white.opacity(0.84))
                     }
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 8.5)
                     .padding(.vertical, 3.5)
                     .background(
                         Capsule().fill(isCopied ? Color.green.opacity(0.18) : (isCopyHovered ? Color.white.opacity(0.16) : Color.white.opacity(0.08)))
                     )
                     .overlay(
-                        Capsule().strokeBorder(isCopied ? Color.green.opacity(0.35) : Color.white.opacity(0.15), lineWidth: 0.6)
+                        Capsule().strokeBorder(isCopied ? Color.green.opacity(0.35) : Color.white.opacity(0.14), lineWidth: 0.6)
                     )
                 }
                 .buttonStyle(.plain)
@@ -896,10 +951,10 @@ public struct SilkMediaInspectorView: View {
                 .help(L10n.localized("silk.app.ui.copy_media_specifications_to_clipboard", defaultValue: "Copy media specifications to clipboard"))
 
                 Button(action: onClose) {
-                    SilkGlassIcon(.closeMark, size: 12.5, tint: isCloseHovered ? .white : .white.opacity(0.75))
+                    SilkGlassIcon(.closeMark, size: 12, tint: isCloseHovered ? .white : .white.opacity(0.72))
                         .frame(width: 22, height: 22)
                         .background(
-                            Circle().fill(isCloseHovered ? Color.white.opacity(0.18) : Color.white.opacity(0.06))
+                            Circle().fill(isCloseHovered ? Color.white.opacity(0.18) : Color.white.opacity(0.07))
                         )
                 }
                 .buttonStyle(.plain)
@@ -908,9 +963,9 @@ public struct SilkMediaInspectorView: View {
             }
             .padding(.horizontal, isCompactViewport ? 12 : 16)
             .padding(.top, isCompactViewport ? 10 : 14)
-            .padding(.bottom, isCompactViewport ? 8 : 12)
+            .padding(.bottom, isCompactViewport ? 8 : 11)
 
-            Divider().opacity(0.18)
+            Divider().opacity(0.14)
 
             if displayTier == .minimal {
                 minimalSummaryBody
@@ -950,29 +1005,36 @@ public struct SilkMediaInspectorView: View {
         .frame(width: inspectorWidth)
         .background(
             ZStack {
-                Color.black.opacity(0.76)
                 VisualEffectView(material: .hudWindow, blendingMode: .withinWindow)
                 Rectangle().fill(.ultraThinMaterial)
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.44),
+                        Color.black.opacity(0.56)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.32),
-                            Color.white.opacity(0.12),
-                            Color.white.opacity(0.06),
-                            Color.white.opacity(0.18)
+                            Color.white.opacity(0.26),
+                            Color.white.opacity(0.10),
+                            Color.white.opacity(0.04),
+                            Color.white.opacity(0.14)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.8
+                    lineWidth: 0.75
                 )
         )
-        .shadow(color: Color.black.opacity(0.45), radius: 24, x: -6, y: 4)
+        .shadow(color: Color.black.opacity(0.38), radius: 28, x: -4, y: 8)
     }
 
     @ViewBuilder
@@ -991,7 +1053,7 @@ public struct SilkMediaInspectorView: View {
                 .truncationMode(.tail)
 
             if let path = player.currentFilePath {
-                Text(URL(fileURLWithPath: path).lastPathComponent)
+                Text(inspectorSourceDisplayName(for: path))
                     .font(.system(size: 10.5))
                     .foregroundColor(.white.opacity(0.58))
                     .lineLimit(1)
@@ -1032,11 +1094,13 @@ public struct SilkMediaInspectorView: View {
                         : tel.videoCodecDescription
                     inspectorRow(label: L10n.localized("silk.app.ui.codec", defaultValue: "Codec"), value: codecDesc)
 
-                    let decoderText = tel.videoDecoderMode.isEmpty ? player.hwdecCurrent : tel.videoDecoderMode
+                    let decoderText = (tel.videoDecoderMode.isEmpty ? player.hwdecCurrent : tel.videoDecoderMode)
+                        .replacingOccurrences(of: " -> ", with: " → ")
                     inspectorRow(
                         label: L10n.localized("silk.app.ui.decoder", defaultValue: "Decoder"),
                         value: decoderText,
-                        highlight: tel.isHardwareDecoding ? .green : .orange
+                        highlight: tel.isHardwareDecoding ? .green : .orange,
+                        singleLine: true
                     )
 
                     if !tel.videoPixelFormat.isEmpty {
@@ -1065,16 +1129,32 @@ public struct SilkMediaInspectorView: View {
                         highlight: (player.isDolbyVision || player.isHDRContent) ? .orange : nil
                     )
 
-                    if !tel.colorPrimaries.isEmpty {
-                        inspectorRow(label: L10n.localized("silk.app.ui.color_primaries", defaultValue: "Color Primaries"), value: tel.colorPrimaries)
-                    }
+                    let isDVP5Passthrough = tel.videoDecoderMode.contains("DV P5")
+                    if isDVP5Passthrough {
+                        inspectorRow(
+                            label: L10n.localized("silk.app.ui.color_primaries", defaultValue: "Color Primaries"),
+                            value: "Dolby Vision (IPT-PQ-C2)"
+                        )
+                        inspectorRow(
+                            label: L10n.localized("silk.app.ui.transfer_curve", defaultValue: "Transfer Curve"),
+                            value: L10n.localized("silk.app.ui.dynamic_metadata_passthrough", defaultValue: "Dynamic Metadata Passthrough")
+                        )
+                    } else {
+                        if !tel.colorPrimaries.isEmpty {
+                            inspectorRow(label: L10n.localized("silk.app.ui.color_primaries", defaultValue: "Color Primaries"), value: tel.colorPrimaries)
+                        }
 
-                    if !tel.colorTransfer.isEmpty {
-                        inspectorRow(label: L10n.localized("silk.app.ui.transfer_curve", defaultValue: "Transfer Curve"), value: tel.colorTransfer)
+                        if !tel.colorTransfer.isEmpty {
+                            inspectorRow(label: L10n.localized("silk.app.ui.transfer_curve", defaultValue: "Transfer Curve"), value: tel.colorTransfer)
+                        }
                     }
 
                     if isFullDetail && !tel.colorSpaceName.isEmpty {
-                        inspectorRow(label: L10n.localized("silk.app.ui.color_matrix", defaultValue: "Color Matrix"), value: tel.colorSpaceName)
+                        let isDVP5 = isDVP5Passthrough || tel.colorPrimaries.contains("IPT-PQ-C2")
+                        let colorMatrixText: String = (isDVP5 && tel.colorSpaceName.hasPrefix("Auto"))
+                            ? tel.colorSpaceName.replacingOccurrences(of: "Auto", with: "IPT-PQ-C2")
+                            : tel.colorSpaceName
+                        inspectorRow(label: L10n.localized("silk.app.ui.color_matrix", defaultValue: "Color Matrix"), value: colorMatrixText)
                     }
                 }
             }
@@ -1181,7 +1261,47 @@ public struct SilkMediaInspectorView: View {
     @ViewBuilder
     private var inspectorCardsStack: some View {
         let isFullDetail = (displayTier == .full)
+        let activeAudioCodec = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })?.codec ?? ""
+        let emblemBadges = SilkCinemaBadgeParser.buildMacInspectorBadges(
+            videoWidth: player.videoWidth,
+            videoHeight: player.videoHeight,
+            isDolbyVision: player.isDolbyVision,
+            isHDRContent: player.isHDRContent,
+            hdrFormatString: player.hdrFormatString,
+            isHardwareDynamicVisionActive: player.isHardwareDynamicVisionActive,
+            isSpatialAudioEnabled: AppSettings.shared.spatialAudioEnabled,
+            isLiveStream: player.isLiveStream,
+            isAudioOnly: player.isAudioOnly,
+            videoCodec: player.videoCodec,
+            activeAudioCodec: activeAudioCodec,
+            telemetry: player.mediaTelemetry
+        )
         VStack(alignment: .leading, spacing: isFullDetail ? 10 : 8) {
+            if !emblemBadges.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .center, spacing: 10) {
+                        ForEach(Array(emblemBadges.enumerated()), id: \.offset) { index, badge in
+                            if index > 0 {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.18))
+                                    .frame(width: 1, height: SilkCinemaEmblemScale.compact.dividerHeight)
+                            }
+                            SilkCinemaEmblemView(badge: badge, scale: .compact, appearance: .opticalDark)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7)
+                )
+            }
+
             // Section 1: Video Specs (Strictly aligned with top-left HUD capsule)
             inspectorCard(
                 title: L10n.videoInformation,
@@ -1202,6 +1322,9 @@ public struct SilkMediaInspectorView: View {
 
                 let dynamicRangeValue: String = {
                     if player.isDolbyVision {
+                        if player.mediaTelemetry.videoDecoderMode.contains("DV P7 -> P8.1") {
+                            return "Dolby Vision P7 → P8.1"
+                        }
                         return player.hdrFormatString.isEmpty ? "Dolby Vision" : player.hdrFormatString
                     } else if player.isHDRContent {
                         return player.hdrFormatString.isEmpty ? "HDR10" : player.hdrFormatString
@@ -1216,9 +1339,12 @@ public struct SilkMediaInspectorView: View {
                 )
 
                 if isFullDetail {
+                    let activeDecoderMode = player.mediaTelemetry.videoDecoderMode.isEmpty
+                        ? player.hwdecCurrent
+                        : player.mediaTelemetry.videoDecoderMode
                     inspectorRow(
                         label: L10n.localized("silk.app.ui.rendering_pipeline", defaultValue: "Rendering Pipeline"),
-                        value: "Metal Hardware Direct (Zero-Copy)",
+                        value: SilkMediaFormatHelper.renderingPipelineText(videoDecoderMode: activeDecoderMode),
                         highlight: .green
                     )
                 }
@@ -1351,11 +1477,12 @@ public struct SilkMediaInspectorView: View {
                 }
             }
 
-            // Section 3: File Source (full detail shows path + Finder; focused shows filename only)
+            // Section 3: File Source (full detail shows path + Finder for local files; focused shows title/filename only)
             if let path = player.currentFilePath {
+                let isRemoteSource = MediaFileClassifier.isNetworkStreamPath(path)
                 inspectorCard(title: L10n.localized("silk.app.ui.media_source", defaultValue: "Media Source"), icon: "externaldrive.fill") {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(URL(fileURLWithPath: path).lastPathComponent)
+                        Text(inspectorSourceDisplayName(for: path))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.white.opacity(0.92))
                             .lineLimit(1)
@@ -1369,31 +1496,43 @@ public struct SilkMediaInspectorView: View {
                                 .truncationMode(.middle)
                                 .textSelection(.enabled)
 
-                            HStack {
-                                Spacer()
-                                Button(action: {
-                                    let url = URL(fileURLWithPath: path)
-                                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                                }) {
-                                    HStack(spacing: 4) {
-                                        SilkGlassSystemIcon("folder", size: 14, tint: .white.opacity(0.85))
-                                        Text(L10n.localized("silk.app.ui.finder", defaultValue: "Finder"))
+                            if !isRemoteSource {
+                                HStack {
+                                    Spacer()
+                                    Button(action: {
+                                        let url = URL(fileURLWithPath: path)
+                                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                                    }) {
+                                        HStack(spacing: 4) {
+                                            SilkGlassSystemIcon("folder", size: 14, tint: .white.opacity(0.85))
+                                            Text(L10n.localized("silk.app.ui.finder", defaultValue: "Finder"))
+                                        }
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(.white.opacity(0.75))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(Color.white.opacity(0.08)))
                                     }
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundColor(.white.opacity(0.75))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                                .padding(.top, 2)
                             }
-                            .padding(.top, 2)
                         }
                     }
                 }
             }
         }
         .padding(isFullDetail ? 12 : 10)
+    }
+
+    private func inspectorSourceDisplayName(for path: String) -> String {
+        if MediaFileClassifier.isNetworkStreamPath(path) {
+            let trimmed = player.mediaTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return URL(fileURLWithPath: path).lastPathComponent
     }
 
     private func inspectorCard<Content: View>(
@@ -1403,13 +1542,13 @@ public struct SilkMediaInspectorView: View {
         tagColor: Color = .cyan,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
-                SilkGlassSystemIcon(icon, size: 13.5, tint: .cyan)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                SilkGlassSystemIcon(icon, size: 13, tint: .cyan.opacity(0.90))
 
                 Text(title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.88))
 
                 Spacer()
 
@@ -1417,36 +1556,39 @@ public struct SilkMediaInspectorView: View {
                     Text(tag)
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundColor(tagColor)
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(tagColor.opacity(0.15)))
+                        .background(Capsule().fill(tagColor.opacity(0.14)))
                 }
             }
+            .padding(.horizontal, 2)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 7) {
                 content()
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.04)))
+            .padding(11)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.055)))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
             )
         }
     }
 
-    private func inspectorRow(label: String, value: String, highlight: Color? = nil) -> some View {
-        HStack(alignment: .top) {
+    private func inspectorRow(label: String, value: String, highlight: Color? = nil, singleLine: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(label)
-                .font(.system(size: 10.5))
-                .foregroundColor(.white.opacity(0.45))
-            Spacer()
+                .font(.system(size: 10.5, weight: .regular))
+                .foregroundColor(.white.opacity(0.56))
+                .layoutPriority(1)
+            Spacer(minLength: 8)
             Text(value)
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .monospacedDigit()
-                .foregroundColor(highlight ?? .white.opacity(0.88))
+                .foregroundColor(highlight ?? .white.opacity(0.92))
                 .multilineTextAlignment(.trailing)
-                .lineLimit(2)
+                .lineLimit(singleLine ? 1 : 2)
+                .minimumScaleFactor(singleLine ? 0.78 : 1.0)
         }
         .padding(.vertical, 1)
     }
@@ -1498,6 +1640,82 @@ private struct DrawerPlayingEqualizer: View {
     }
 }
 
+private enum PlaylistDropEdge: Equatable {
+    case top
+    case bottom
+}
+
+private struct PlaylistDropTarget: Equatable {
+    let itemID: UUID
+    let edge: PlaylistDropEdge
+}
+
+private struct PlaylistRowDropDelegate: DropDelegate {
+    let targetItemID: UUID
+    let targetIndex: Int
+    let rowHeight: CGFloat
+    let playlist: PlaylistManager
+    @Binding var draggedItemID: UUID?
+    @Binding var dropTarget: PlaylistDropTarget?
+    let reduceMotion: Bool
+
+    private func resolvedEdge(for info: DropInfo) -> PlaylistDropEdge {
+        let midpoint = max(16, rowHeight) * 0.5
+        return info.location.y < midpoint ? .top : .bottom
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        draggedItemID != nil
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedID = draggedItemID, draggedID != targetItemID else {
+            dropTarget = nil
+            return
+        }
+        let next = PlaylistDropTarget(itemID: targetItemID, edge: resolvedEdge(for: info))
+        if dropTarget != next {
+            dropTarget = next
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard let draggedID = draggedItemID else { return DropProposal(operation: .forbidden) }
+        guard draggedID != targetItemID else {
+            if dropTarget != nil { dropTarget = nil }
+            return DropProposal(operation: .move)
+        }
+        let next = PlaylistDropTarget(itemID: targetItemID, edge: resolvedEdge(for: info))
+        if dropTarget != next {
+            dropTarget = next
+        }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTarget?.itemID == targetItemID {
+            dropTarget = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let draggedID = draggedItemID else {
+            dropTarget = nil
+            return false
+        }
+        let edge = resolvedEdge(for: info)
+        let destination = (edge == .top) ? targetIndex : (targetIndex + 1)
+        dropTarget = nil
+        draggedItemID = nil
+
+        guard draggedID != targetItemID else { return false }
+        withAnimation(SilkAnimation.adaptive(reduceMotion: reduceMotion, preferred: .silkSnappy)) {
+            _ = playlist.moveItem(id: draggedID, toOffset: destination)
+        }
+        return true
+    }
+}
+
 /// Standalone row view for each item in the playlist drawer to optimize SwiftUI type-checking.
 private struct PlaylistItemRowView: View {
     let index: Int
@@ -1506,6 +1724,7 @@ private struct PlaylistItemRowView: View {
     var isLastPlayed: Bool = false
     let isPlaying: Bool
     let isHovered: Bool
+    var dropIndicatorEdge: PlaylistDropEdge? = nil
     var theme: SilkLibraryTheme = .shenghui
     let onSelect: () -> Void
     let onReveal: () -> Void
@@ -1584,6 +1803,26 @@ private struct PlaylistItemRowView: View {
         }
         .background(rowBackground)
         .overlay(rowOverlay)
+        .overlay(alignment: .top) {
+            if dropIndicatorEdge == .top {
+                Capsule()
+                    .fill(isLight ? theme.accentColor : Color.cyan)
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
+                    .offset(y: -2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if dropIndicatorEdge == .bottom {
+                Capsule()
+                    .fill(isLight ? theme.accentColor : Color.cyan)
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
+                    .offset(y: 2)
+                    .allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
         .onHover { onHoverChange($0) }
     }
@@ -1658,16 +1897,18 @@ private struct PlaylistItemRowView: View {
         HStack(spacing: 3) {
             Button(action: onReveal) {
                 SilkGlassSystemIcon("folder", size: 12.5, tint: isLight ? theme.secondaryText : .white.opacity(0.70))
-                    .frame(width: 20, height: 20)
+                    .frame(width: 22, height: 22)
                     .background(Circle().fill(isLight ? theme.pillSurface : Color.white.opacity(0.12)))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help(L10n.showInFinder)
 
             Button(action: onDelete) {
                 SilkGlassSystemIcon("xmark", size: 11.5, tint: isLight ? theme.secondaryText : .white.opacity(0.70))
-                    .frame(width: 20, height: 20)
+                    .frame(width: 22, height: 22)
                     .background(Circle().fill(isLight ? theme.pillSurface : Color.white.opacity(0.12)))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help(L10n.localized("silk.app.ui.remove_from_playlist", defaultValue: "Remove from Playlist"))
@@ -1705,6 +1946,7 @@ private struct LiveChannelDrawerRowView: View {
     let isCurrent: Bool
     let isHovered: Bool
     var theme: SilkLibraryTheme = .shenghui
+    var epgSnapshot: SilkLiveChannelEPGSnapshot? = nil
     let onSelect: () -> Void
     let onHoverChange: (Bool) -> Void
 
@@ -1713,6 +1955,9 @@ private struct LiveChannelDrawerRowView: View {
     }
 
     private var subtitleText: String {
+        if let currentProgram = epgSnapshot?.current {
+            return currentProgram.title
+        }
         let routeCount = channel.streams.count
         let routesLabel = L10n.localizedFormat("silk.app.plural.live_routes", defaultFormat: "%lld routes", routeCount)
         let trimmedGroup = channel.localizedGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1725,6 +1970,14 @@ private struct LiveChannelDrawerRowView: View {
             trimmedGroup,
             routesLabel
         )
+    }
+
+    private var epgHelpText: String? {
+        guard let cur = epgSnapshot?.current else { return nil }
+        let line = "\(cur.formattedTimeRange()) \(cur.title)"
+        guard let next = epgSnapshot?.next else { return line }
+        let nextPrefix = L10n.localized("silk.app.ui.epg_next", defaultValue: "Next")
+        return "\(line)\n\(nextPrefix): \(next.formattedTimeRange()) \(next.title)"
     }
 
     private var titleColor: Color {
@@ -1781,6 +2034,7 @@ private struct LiveChannelDrawerRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
+            .help(epgHelpText ?? "")
 
             Spacer(minLength: 6)
 

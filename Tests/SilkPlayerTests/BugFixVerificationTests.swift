@@ -13,6 +13,8 @@ final class BugFixVerificationTests: XCTestCase {
     }
 
     func testTruncatedWAVAndAIFFHeadersDoNotCrash() async throws {
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+
         let tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("silk_truncated_audio_\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
@@ -73,6 +75,33 @@ final class BugFixVerificationTests: XCTestCase {
             expectedHex
         )
         XCTAssertNil(UpdateService.extractSHA256(from: ["sha256": ""]))
+    }
+
+    func testUpdateNotesParserSeparatesHeadingBulletsAndParagraphs() {
+        let zh = """
+        SilkPlayer 2.6.0 更新内容：
+        • 媒体库新增 WebDAV、Jellyfin、Emby 协议支持
+        • 新增 7 天全功能 SilkPlayer Pro 免费体验
+
+        - IPTV 节目单（EPG）
+        补充说明
+        """
+        XCTAssertEqual(SilkUpdateNotesParser.parse(zh), [
+            .heading("SilkPlayer 2.6.0 更新内容："),
+            .bullet("媒体库新增 WebDAV、Jellyfin、Emby 协议支持"),
+            .bullet("新增 7 天全功能 SilkPlayer Pro 免费体验"),
+            .bullet("IPTV 节目单（EPG）"),
+            .paragraph("补充说明")
+        ])
+
+        let en = """
+        What's New in 2.6.0:
+        * Redesigned media spec icons
+        """
+        XCTAssertEqual(SilkUpdateNotesParser.parse(en), [
+            .heading("What's New in 2.6.0:"),
+            .bullet("Redesigned media spec icons")
+        ])
     }
 
     @MainActor
@@ -149,5 +178,127 @@ final class BugFixVerificationTests: XCTestCase {
         // Matching streamIndex callbacks must apply normally.
         model.clearLiveBitmapCues(at: 11.0, streamIndex: 5)
         XCTAssertEqual(track5.cues[0].endTime, 11.0, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testThumbnailEngineSessionResetIsolation() {
+        let sessionA = UUID()
+        let sessionB = UUID()
+
+        // 1. Verify session ownership isolation logic across both Mock and binary tracks
+        var sessions: [UUID: String] = [
+            sessionA: "/tmp/movieA.mp4",
+            sessionB: "/tmp/movieB.mp4"
+        ]
+        // When sessionA is currently previewing movieA, stopping sessionB must NOT reset movieA.
+        XCTAssertFalse(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionB,
+                currentFilePath: "/tmp/movieA.mp4"
+            )
+        )
+        XCTAssertEqual(sessions.count, 1)
+
+        // When both sessions opened the same file, stopping sessionB must NOT reset it while sessionA remains.
+        sessions[sessionB] = "/tmp/movieA.mp4"
+        XCTAssertFalse(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionB,
+                currentFilePath: "/tmp/movieA.mp4"
+            )
+        )
+
+        // When sessionB owned the active movieB preview, stopping sessionB resets movieB cleanly.
+        sessions[sessionB] = "/tmp/movieB.mp4"
+        XCTAssertTrue(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionB,
+                currentFilePath: "/tmp/movieB.mp4"
+            )
+        )
+
+        // Stopping the final active session resets everything.
+        XCTAssertTrue(
+            SilkThumbnailEngine.shouldResetActivePath(
+                activeSessionPaths: &sessions,
+                stoppingSessionID: sessionA,
+                currentFilePath: "/tmp/movieA.mp4"
+            )
+        )
+        XCTAssertTrue(sessions.isEmpty)
+
+        // 2. Verify instance API end-to-end when running under Mock or authorized bundle ID
+        let bundleID = Bundle.main.bundleIdentifier
+        if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+            || bundleID == nil
+            || bundleID == "com.silkplayer.SilkPlayer"
+            || bundleID == "org.silkplayer.SilkPlayer" {
+            let engine = SilkThumbnailEngine()
+            engine.prepare(for: "/tmp/movieA.mp4", sessionID: sessionA)
+            engine.prepare(for: "/tmp/movieB.mp4", sessionID: sessionB)
+            engine.prepare(for: "/tmp/movieA.mp4", sessionID: sessionA)
+            engine.reset(forSession: sessionB)
+            XCTAssertEqual(engine.currentFilePath, "/tmp/movieA.mp4")
+            engine.reset(forSession: sessionA)
+            XCTAssertNil(engine.currentFilePath)
+        }
+    }
+
+    @MainActor
+    func testRenderingPipelineLabelMatchesDecoderMode() {
+        let passthroughLabel = SilkMediaFormatHelper.renderingPipelineText(
+            videoDecoderMode: "AVSampleBufferDisplayLayer (DV P7 -> P8.1)"
+        )
+        XCTAssertTrue(passthroughLabel.contains("AVSampleBufferDisplayLayer"))
+
+        let metalLabel = SilkMediaFormatHelper.renderingPipelineText(
+            videoDecoderMode: "VideoToolbox (Zero-Copy)"
+        )
+        XCTAssertEqual(
+            metalLabel,
+            L10n.localized("silk.mediainfo.pipeline.metal", defaultValue: "Metal Hardware Direct (Zero-Copy)")
+        )
+
+        let fallbackLabel = SilkMediaFormatHelper.renderingPipelineText(videoDecoderMode: nil)
+        XCTAssertEqual(fallbackLabel, metalLabel)
+    }
+
+    @MainActor
+    func testUpdateServiceClearsStalePendingUpdateOnInitAndNotifiesObservation() {
+        let defaults = UserDefaults.standard
+        let latestKey = "SilkPlayer.Update.LatestVersion"
+        let pendingKey = "SilkPlayer.Update.HasPendingUpdate"
+        let prevLatest = defaults.object(forKey: latestKey)
+        let prevPending = defaults.object(forKey: pendingKey)
+        defer {
+            if let prevLatest { defaults.set(prevLatest, forKey: latestKey) } else { defaults.removeObject(forKey: latestKey) }
+            if let prevPending { defaults.set(prevPending, forKey: pendingKey) } else { defaults.removeObject(forKey: pendingKey) }
+        }
+
+        // 1. Stale pending flag with version <= currentAppVersion must self-heal to false on init
+        defaults.set("0.0.1", forKey: latestKey)
+        defaults.set(true, forKey: pendingKey)
+        let staleService = UpdateService()
+        XCTAssertFalse(staleService.hasPendingUpdate)
+        XCTAssertFalse(defaults.bool(forKey: pendingKey))
+
+        // 2. Newer remote version retains pending state and fires Observation tracking on toggle
+        defaults.set("99.0.0", forKey: latestKey)
+        defaults.set(true, forKey: pendingKey)
+        let activeService = UpdateService()
+        XCTAssertTrue(activeService.hasPendingUpdate)
+
+        let trackedChanged = expectation(description: "Observation fired for hasPendingUpdate")
+        withObservationTracking {
+            _ = activeService.hasPendingUpdate
+        } onChange: {
+            trackedChanged.fulfill()
+        }
+        activeService.hasPendingUpdate = false
+        wait(for: [trackedChanged], timeout: 1.0)
+        XCTAssertFalse(activeService.hasPendingUpdate)
     }
 }

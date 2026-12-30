@@ -17,6 +17,18 @@ public struct PlayerContainerView: View {
     @State private var isHoveringHandle: Bool = false
     @State private var drawerDismissTask: Task<Void, Never>? = nil
     @State private var drawerExpandTask: Task<Void, Never>? = nil
+    @State private var ceremonyEmblems: [SilkCinemaSpecBadge] = []
+    @State private var ceremonyTriggerID: UUID = UUID()
+    @State private var isCeremonyVisible: Bool = false
+    @State private var isCeremonyDocking: Bool = false
+    @State private var dockIntoCapsule: Bool = false
+    @State private var ceremonyDismissTask: Task<Void, Never>? = nil
+    @State private var ceremonyShowTask: Task<Void, Never>? = nil
+    @State private var ceremonyCleanupTask: Task<Void, Never>? = nil
+    @State private var ceremonyFallbackTask: Task<Void, Never>? = nil
+    @State private var lastCeremonyKey: String? = nil
+    @State private var leadingIslandFrame: CGRect = .zero
+    @State private var currentViewportWidth: CGFloat = 0
     var onPlayNext: () -> Void
     var onPlayPrevious: () -> Void
     var onSelectPlaylistItem: (PlaylistItem) -> Void
@@ -102,6 +114,49 @@ public struct PlayerContainerView: View {
                     .zIndex(20)
                 }
 
+                // Transient Remote Buffering Status Pill (single label + live ingress speed with exit hysteresis)
+                if !player.isAudioOnly
+                    && player.isBufferingOverlayVisible
+                    && (player.playbackState == .loading || player.playbackState == .playing) {
+                    let speedText = PlayerCore.formatNetworkSpeed(
+                        player.networkDownloadBytesPerSecond,
+                        showZero: player.showZeroBufferingSpeed
+                    )
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(.white)
+                        Text(L10n.localized("silk.app.ui.buffering", defaultValue: "Buffering..."))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.white.opacity(0.94))
+                        if let speedText {
+                            Text("·")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(.white.opacity(0.45))
+                            Text(speedText)
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .foregroundColor(Color(red: 0.52, green: 0.86, blue: 0.96))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.black.opacity(0.72))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color.white.opacity(0.16), lineWidth: 0.8)
+                    )
+                    .shadow(color: Color.black.opacity(0.38), radius: 14, x: 0, y: 6)
+                    .environment(\.colorScheme, .dark)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.22), value: player.isBufferingOverlayVisible)
+                    .zIndex(37)
+                }
+
                 // Playback Failure Recovery Overlay (prevents silent black screen on dead paths / decode failure)
                 if !player.isAudioOnly && player.playbackState == .error {
                     VStack(spacing: 14) {
@@ -167,6 +222,50 @@ public struct PlayerContainerView: View {
                     .environment(\.colorScheme, .dark)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .zIndex(38)
+                }
+
+                // Transient Upper-Left Playback Launch Ceremony Emblems (3.0s reveal, docks smoothly into top-left capsule)
+                if isCeremonyVisible
+                    && !ceremonyEmblems.isEmpty
+                    && !player.isInspectorVisible
+                    && !player.isPlaylistDrawerVisible
+                    && !player.isProMusicModeActive
+                    && !player.isAudioOnly
+                    && !player.isEffectiveVertical
+                    && !player.shouldHideFormatBadgesForEnhanceTrial
+                    && geometry.size.width >= 560 {
+                    let heroTop: CGFloat = player.isFullscreen ? 58 : 50
+                    let heroLeading: CGFloat = player.isFullscreen ? 20 : 22
+                    let targetOffsetX: CGFloat = {
+                        guard isCeremonyDocking && dockIntoCapsule else { return 0 }
+                        return max(0, min(leadingIslandFrame.maxX - 4, heroLeading + 260) - heroLeading)
+                    }()
+                    let targetOffsetY: CGFloat = {
+                        guard isCeremonyDocking else { return 0 }
+                        return dockIntoCapsule ? ((leadingIslandFrame.midY - 8) - heroTop) : -10
+                    }()
+                    let targetScale: CGFloat = isCeremonyDocking ? (dockIntoCapsule ? 0.42 : 0.94) : 1.0
+                    let targetOpacity: Double = isCeremonyDocking ? 0.0 : 1.0
+
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            SilkPlaybackCeremonyOverlay(
+                                emblems: ceremonyEmblems,
+                                triggerID: ceremonyTriggerID,
+                                scale: geometry.size.width < 760 ? .ceremonyCompact : .ceremony
+                            )
+                            .scaleEffect(targetScale, anchor: .topLeading)
+                            .offset(x: targetOffsetX, y: targetOffsetY)
+                            .opacity(targetOpacity)
+                            .padding(.top, heroTop)
+                            .padding(.leading, heroLeading)
+                            Spacer(minLength: 0)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+                    .zIndex(39)
                 }
 
                 // Transient On-Screen Display (OSD) HUD (Seek, Play/Pause, Track, Adjustments, Screenshot)
@@ -377,6 +476,12 @@ public struct PlayerContainerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .coordinateSpace(name: "SilkPlayerCanvas")
+        .onPreferenceChange(HUDLeadingIslandFrameKey.self) { frame in
+            if frame != .zero && frame != leadingIslandFrame {
+                leadingIslandFrame = frame
+            }
+        }
         .animation(SilkAnimation.adaptive(reduceMotion: reduceMotion, preferred: .silkSnappy), value: player.isPlaylistDrawerVisible || player.isInspectorVisible)
         .onChange(of: player.isInspectorVisible) { _, isVisible in
             if isVisible {
@@ -394,6 +499,204 @@ public struct PlayerContainerView: View {
                 navigationModel.activeInspectorTab = .none
             }
         }
+        .onChange(of: player.currentFilePath) { _, newPath in
+            currentViewportWidth = geometry.size.width
+            if newPath == nil || newPath != lastCeremonyKey {
+                cancelAndResetCeremony()
+                if let newPath, !newPath.isEmpty, shouldReserveCeremonySlot(viewportWidth: geometry.size.width) {
+                    player.isLaunchCeremonyActive = true
+                    scheduleCeremonyFallback()
+                }
+            }
+            maybeScheduleCeremony(viewportWidth: geometry.size.width)
+        }
+        .onChange(of: player.playbackState) { _, state in
+            currentViewportWidth = geometry.size.width
+            if state == .playing {
+                maybeScheduleCeremony(viewportWidth: geometry.size.width)
+            }
+        }
+        .onChange(of: player.videoWidth) { _, width in
+            currentViewportWidth = geometry.size.width
+            if width > 0 {
+                maybeScheduleCeremony(viewportWidth: geometry.size.width)
+            }
+        }
+        .onChange(of: player.activeOSD != nil) { _, hasOSD in
+            if hasOSD && (isCeremonyVisible || player.isLaunchCeremonyActive) {
+                ceremonyShowTask?.cancel()
+                ceremonyDismissTask?.cancel()
+                ceremonyFallbackTask?.cancel()
+                if isCeremonyVisible && !isCeremonyDocking {
+                    dockCeremony(immediate: true)
+                } else {
+                    player.isLaunchCeremonyActive = false
+                    isCeremonyVisible = false
+                    isCeremonyDocking = false
+                    dockIntoCapsule = false
+                }
+            }
+        }
+        .onChange(of: player.shouldHideFormatBadgesForEnhanceTrial) { _, hidden in
+            if hidden {
+                cancelAndResetCeremony()
+            }
+        }
+        .onChange(of: geometry.size.width) { _, newWidth in
+            currentViewportWidth = newWidth
+            if newWidth < 560 && (isCeremonyVisible || player.isLaunchCeremonyActive) {
+                cancelAndResetCeremony()
+            }
+        }
+        .onAppear {
+            currentViewportWidth = geometry.size.width
+            maybeScheduleCeremony(viewportWidth: geometry.size.width)
+        }
+        .onDisappear {
+            cancelAndResetCeremony()
+        }
+        }
+    }
+
+    private func shouldReserveCeremonySlot(viewportWidth: CGFloat) -> Bool {
+        viewportWidth >= 560
+            && !player.isAudioOnly
+            && !player.isEffectiveVertical
+            && !player.isProMusicModeActive
+            && !player.shouldHideFormatBadgesForEnhanceTrial
+    }
+
+    private func cancelAndResetCeremony() {
+        ceremonyShowTask?.cancel()
+        ceremonyDismissTask?.cancel()
+        ceremonyCleanupTask?.cancel()
+        ceremonyFallbackTask?.cancel()
+        isCeremonyVisible = false
+        isCeremonyDocking = false
+        dockIntoCapsule = false
+        ceremonyEmblems = []
+        lastCeremonyKey = nil
+        player.isLaunchCeremonyActive = false
+    }
+
+    private func scheduleCeremonyFallback() {
+        ceremonyFallbackTask?.cancel()
+        ceremonyFallbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            if !isCeremonyVisible {
+                player.isLaunchCeremonyActive = false
+            }
+        }
+    }
+
+    private func maybeScheduleCeremony(viewportWidth: CGFloat) {
+        let effectiveWidth = viewportWidth > 0 ? viewportWidth : currentViewportWidth
+        guard let path = player.currentFilePath,
+              !path.isEmpty,
+              path != lastCeremonyKey,
+              player.playbackState == .playing,
+              shouldReserveCeremonySlot(viewportWidth: effectiveWidth) else {
+            if !shouldReserveCeremonySlot(viewportWidth: effectiveWidth) && !isCeremonyVisible {
+                player.isLaunchCeremonyActive = false
+            }
+            return
+        }
+        let mediaReady = player.isLiveStream || player.videoWidth > 0
+        guard mediaReady else { return }
+
+        ceremonyShowTask?.cancel()
+        let capturedKey = path
+        if !isCeremonyVisible {
+            player.isLaunchCeremonyActive = true
+            scheduleCeremonyFallback()
+        }
+        ceremonyShowTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled,
+                  player.currentFilePath == capturedKey,
+                  player.playbackState == .playing,
+                  shouldReserveCeremonySlot(viewportWidth: currentViewportWidth) else {
+                if !isCeremonyVisible {
+                    player.isLaunchCeremonyActive = false
+                }
+                return
+            }
+            player.refreshMediaTelemetry()
+            let activeAudioCodec = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })?.codec ?? ""
+            let badges = SilkCinemaBadgeParser.buildMacPlaybackCeremonyEmblems(
+                videoWidth: player.videoWidth,
+                videoHeight: player.videoHeight,
+                isDolbyVision: player.isDolbyVision,
+                isHDRContent: player.isHDRContent,
+                hdrFormatString: player.hdrFormatString,
+                isHardwareDynamicVisionActive: player.isHardwareDynamicVisionActive,
+                isSpatialAudioEnabled: AppSettings.shared.spatialAudioEnabled,
+                isLiveStream: player.isLiveStream,
+                isAudioOnly: player.isAudioOnly,
+                videoCodec: player.videoCodec,
+                activeAudioCodec: activeAudioCodec,
+                telemetry: player.mediaTelemetry
+            )
+            guard !badges.isEmpty else {
+                ceremonyFallbackTask?.cancel()
+                player.isLaunchCeremonyActive = false
+                return
+            }
+            ceremonyFallbackTask?.cancel()
+            lastCeremonyKey = capturedKey
+            ceremonyEmblems = badges
+            ceremonyTriggerID = UUID()
+            isCeremonyDocking = false
+            dockIntoCapsule = false
+            player.isLaunchCeremonyActive = true
+            withAnimation(.easeOut(duration: 0.24)) {
+                isCeremonyVisible = true
+            }
+            ceremonyDismissTask?.cancel()
+            ceremonyDismissTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled else { return }
+                dockCeremony(immediate: false)
+            }
+        }
+    }
+
+    private func dockCeremony(immediate: Bool) {
+        guard isCeremonyVisible, !isCeremonyDocking else {
+            player.isLaunchCeremonyActive = false
+            return
+        }
+        let canDockIntoHUD = player.isHUDVisible && leadingIslandFrame.width > 0
+        dockIntoCapsule = canDockIntoHUD
+
+        let duration: Double = immediate ? (canDockIntoHUD ? 0.20 : 0.18) : (canDockIntoHUD ? 0.48 : 0.38)
+        let revealCompactDelayNs: UInt64 = canDockIntoHUD ? (immediate ? 60_000_000 : 140_000_000) : 0
+        let cleanupDelayNs: UInt64 = UInt64((duration + 0.03) * 1_000_000_000)
+
+        if !canDockIntoHUD {
+            player.isLaunchCeremonyActive = false
+        }
+
+        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: duration)) {
+            isCeremonyDocking = true
+        }
+
+        ceremonyCleanupTask?.cancel()
+        ceremonyCleanupTask = Task { @MainActor in
+            if revealCompactDelayNs > 0 {
+                try? await Task.sleep(nanoseconds: revealCompactDelayNs)
+                guard !Task.isCancelled else { return }
+                player.isLaunchCeremonyActive = false
+            }
+            let remainingNs = cleanupDelayNs > revealCompactDelayNs ? (cleanupDelayNs - revealCompactDelayNs) : 0
+            if remainingNs > 0 {
+                try? await Task.sleep(nanoseconds: remainingNs)
+                guard !Task.isCancelled else { return }
+            }
+            isCeremonyVisible = false
+            isCeremonyDocking = false
+            dockIntoCapsule = false
         }
     }
 

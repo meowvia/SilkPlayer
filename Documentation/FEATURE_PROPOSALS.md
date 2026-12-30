@@ -252,7 +252,7 @@
 
 ---
 
-## 提案 059: 媒体库影片与剧集「地区」单标签下拉筛选 [待排期 / 2.6.0 规划]
+## ~~提案 059: 媒体库影片与剧集「地区」单标签下拉筛选~~ [已在 2.6.0 落地销项]
 
 > 建档日期：2026-12-13 | 排期状态：小功能优化，已定稿交互与归类方案，顺延至 `2.6.0` 实施（`2.5.0` 已本地定稿） | 关联模块：`SilkCoreKit/Pro`（`SilkProModels.swift`、`SilkMediaLibraryEngine.swift`、`SilkMetadataScraperService.swift`、`SilkProLibraryView.swift`）
 
@@ -274,9 +274,9 @@
 
 ---
 
-## 提案 060: 详情页与海报卡片支持「更换海报」 [待排期 / 回头再做]
+## ~~提案 060: 详情页与海报卡片支持「更换海报」~~ [已并入提案 069 销项]
 
-> 建档日期：2026-12-13 | 排期状态：待排期，先记录 | 关联模块：`SilkCoreKit/Pro`（`SilkMetadataScraperService.swift`、`SilkMediaLibraryEngine.swift`、`SilkMediaDetailView.swift`、`SilkProLibraryView.swift`）
+> 建档日期：2026-12-13 | 销项日期：2026-12-27 | 结论：已由提案 069「识别 / 重新匹配」（含 TMDB 候选匹配与本地图片覆盖）覆盖，无需单独保留独立入口。 | 关联模块：`SilkCoreKit/Pro`（`SilkMetadataScraperService.swift`、`SilkMediaLibraryEngine.swift`、`SilkMediaDetailView.swift`、`SilkProLibraryView.swift`）
 
 ### 1. 需求背景
 - TMDB 默认返回的 `poster_path` 受社区投票与语言优先级影响，部分影片/剧集（尤其是新片与多地区发行片）抓取到的主海报可能与用户偏好的官方主视觉不一致。
@@ -290,7 +290,7 @@
 
 ---
 
-## 提案 061: 点击关闭按钮留存 Dock 与分层缓存快速唤醒开关 [2.6.0 候选 / 方案已拟定]
+## ~~提案 061: 点击关闭按钮留存 Dock 与分层缓存快速唤醒开关~~ [已在 2.6.0 落地销项]
 
 > 建档日期：2026-12-14 | 排期状态：方案已拟定，待后续版本执行修改（不阻塞 `2.5.0` 发版）| 关联模块：`SilkPlayer`（`AppDelegate.swift`、`PlayerWindowManager.swift`、`AppShellView.swift`、`AppSettings.swift`、`SilkSettingsView.swift`、`PlayerCore.swift`、`PlaylistManager.swift`、`L10n.swift`）、`SilkCoreKit`（播放内核释放与媒体库/封面缓存上限管理）
 
@@ -318,9 +318,9 @@
 
 ---
 
-## 提案 062: 左侧媒体源边栏统一多协议扩展与播放窗口净化 [2.5.0 底座落地 + 2.6.0 协议扩展规划]
+## ~~提案 062: 左侧媒体源边栏统一多协议扩展与播放窗口净化~~ [已在 2.6.0 落地销项]
 
-> 建档日期：2026-12-14 | 排期状态：`2.5.0` 完成播放窗口净化与左侧边栏底座重构；`WebDAV` / `Jellyfin` 等新协议按本架构在 `2.6.0+` 平滑接入 | 关联模块：`SilkPlayer`（`EmptyPlaybackView.swift`、`AppShellView.swift`、`SilkCoreKitMock.swift`）、`SilkCoreKit`（`SilkProLibraryView.swift`、`SilkProLiveView.swift`、`SilkSMBMountService.swift`、`SilkMediaLibraryEngine.swift`）
+> 建档日期：2026-12-14 | 定稿日期：2026-12-20 | 排期状态：`2.5.0` 完成播放窗口净化与左侧边栏底座重构；`2.6.0` 已落地 `WebDAV` 与 `Jellyfin / Emby` 媒体服务器多协议接入 | 关联模块：`SilkPlayer`（`EmptyPlaybackView.swift`、`AppShellView.swift`、`SilkCoreKitMock.swift`）、`SilkCoreKit`（`SilkProLibraryView.swift`、`SilkProLiveView.swift`、`SilkSMBMountService.swift`、`SilkWebDAVClient.swift`、`SilkMediaServerClient.swift`、`SilkMediaLibraryEngine.swift`）
 
 ### 1. 架构原则与界面分工
 1. **播放窗口极简边界**：
@@ -338,9 +338,9 @@
 
 ---
 
-## 提案 063: 杜比视界 Profile 7（UHD 蓝光）实时转 Profile 8.1 硬解直通 [2.6.0 排期]
+## ~~提案 063: 杜比视界 Profile 7（UHD 蓝光）实时转 Profile 8.1 硬解直通~~ [已在 2.6.0 落地销项]
 
-> 建档日期：2026-12-15 | 排期状态：已纳入 `2.6.0` 实施排期（不阻塞当前 `2.5.0` 发版）| 关联模块：`SilkCoreKit/Engine`（`SilkDemuxer.swift`、`SilkDynamicVisionPackager.swift`、`SilkPlayerEngine.swift`、`SilkMediaFormatHelper.swift`）、`SilkPlayer`（媒体检查器与 Mock 桩同步）
+> 建档日期：2026-12-15 | 定稿日期：2026-12-20 | 排期状态：已在 `2.6.0` 完成闭源自研 RPU 转换、`AVSampleBufferDisplayLayer` 硬解直通与检查器透出并验证通过 | 关联模块：`SilkCoreKit/Engine`（`SilkDemuxer.swift`、`SilkDolbyVisionRPUConverter.swift`、`SilkDynamicVisionPackager.swift`、`SilkPlayerEngine.swift`、`SilkMediaFormatHelper.swift`）、`SilkPlayer`（媒体检查器与 Mock 桩同步）
 
 ### 1. 需求背景与问题边界
 - **蓝光原盘与 REMUX 痛点**：UHD 蓝光原盘（M2TS / MKV REMUX）中的杜比视界多为 Profile 7（双层 BL + EL + RPU）。macOS `AVSampleBufferDisplayLayer` 仅原生支持单层 Profile 5 / 8.1 / 8.4 硬件直通，无法直接消费 Profile 7 增强层，导致目前只能降级播放 HDR10 基础层或走高功耗软解路线。
@@ -364,6 +364,184 @@
 ### 4. 验收标准
 - 使用 Profile 7 MEL 与 FEL 测试样片（MKV / M2TS）在 XDR 屏幕实机验证：成功激活系统级杜比视界直通且色彩/亮度曲线正常，CPU 占用接近常规 Profile 8.1 硬解水平；
 - 确认零新增第三方开源依赖、`@rpath` 依赖审计、双架构编译及异常帧 Metal 回退全通过。
+
+---
+
+## ~~提案 064: 全屏模式下隐藏窗口置顶图钉与顶栏自适应减法~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-20 | 定稿日期：2026-12-20 | 排期状态：已在 `2.6.0` 落地 | 关联模块：`SilkPlayer`（`PlayerHUDView.swift`、`HUDControlButtons.swift`、`PlayerWindowManager.swift`、`PlayerCommands.swift`）
+
+### 1. 需求背景与目标
+- macOS 原生全屏窗口独占独立 Space，不存在与桌面其他普通窗口叠层竞争的「窗口置顶」语义；当前全屏态顶栏仍常驻显示图钉按钮，属于当前态无视觉反馈、仅在退回窗口后才生效的冗余控件。
+- 在全屏模式下隐藏置顶图钉按钮，使顶栏视觉更克制专业，退回普通窗口模式后恢复显示与原有的置顶偏好状态。
+
+### 2. 交互与布局要求
+1. **全屏态隐藏，窗口态恢复**：
+   - 处于全屏模式（`isFullscreen == true`）时隐藏顶栏右侧窗口置顶图钉按钮；退出全屏回到普通窗口模式后恢复显示图钉按钮，不清除、不改写用户已保存的 `keepWindowOnTop` 偏好状态。
+   - 建议同步在全屏期间静默忽略/禁用窗口置顶快捷键触发，避免 UI 隐藏期间误改后台偏好。
+2. **顶栏自适应防碰撞同步**：
+   - 同步更新 `HUDTopBarLayoutEngine` 的右侧预留宽度测算，在全屏态扣除图钉按钮占位，使「返回」按钮与居中媒体信息/标题胶囊自然贴边自适应，不残留隐形空白占位。
+
+### 3. 验收标准
+- 进入全屏后顶栏仅保留返回与媒体信息等有效控件，居中胶囊与右侧控件间距紧凑自然；
+- 窗口模式下先开启置顶再进入全屏、随后退出全屏：全屏内不显示图钉，退回普通窗口后图钉按钮与置顶悬浮状态完整恢复。
+
+---
+
+## ~~提案 065: 移除顶栏媒体信息按钮并收口至右键「媒体属性」菜单及弹窗视觉优化~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-20 | 定稿日期：2026-12-20 | 排期状态：已在 `2.6.0` 落地 | 关联模块：`SilkPlayer`（`PlayerHUDView.swift`、`HUDControlButtons.swift`、`VideoView.swift`、`SilkUnifiedDrawerView.swift`）
+
+### 1. 需求背景与目标
+- 移除顶栏独立媒体信息按钮，进一步精简播放态顶栏元素；不采用“点击左上角片名触发”的隐藏交互方案，避免与窗口拖拽、双击缩放职责冲突且降低发现成本。
+- 改为在播放器右键菜单直接新增单层「媒体属性」菜单项（不设二级菜单），并顺带优化媒体属性弹出界面的透明度与信息呈现，提升整体视觉精致度与可读性。
+
+### 2. 交互与界面要求
+1. **顶栏移除与布局同步**：
+   - 移除播放态顶栏媒体信息按钮；
+   - 同步更新 `HUDTopBarLayoutEngine` 预留宽度测算，避免移除按钮后残留隐形空白占位。
+2. **右键菜单单层入口**：
+   - 在 `VideoView` 右键 `NSMenu` 中直接新增一级菜单项「媒体属性」，不增加二级子菜单；
+   - 若既有系统菜单栏或快捷键已绑定媒体信息开关，保持文案与快捷键映射一致，不破坏原有快捷键语义。
+3. **媒体属性弹窗视觉优化**：
+   - 适当优化 `SilkMediaInspectorView` 的背景透明度、材质层次、间距与信息分组排版，确保在明暗不同视频画面背景下仍具备清晰对比度与克制观感。
+
+### 3. 验收标准
+- 播放态顶栏不再显示媒体信息按钮，左上角片名维持纯展示与窗口拖拽/双击缩放行为；
+- 右键菜单可直接点击一级项「媒体属性」呼出或切换弹窗（无二级子菜单），已有快捷键与系统菜单项工作正常；
+- 媒体属性弹窗在亮色、暗色及高动态画面背景下均保持舒适的透明度与清晰的层级信息呈现。
+
+---
+
+## 提案 066: 基础版播放列表原生边界调整（片名智能清洗与剧集自动展开/语义排序归入 Pro） [2.7.0 规划]
+
+> 建档日期：2026-12-22 | 排期状态：已排入 2.7.0 规划（2026-12-27 确认） | 关联模块：`SilkPlayer`（`MediaFilenameSanitizer.swift`、`PlaylistManager.swift`、`AppShellView.swift`、`SilkUnifiedDrawerView.swift`）
+
+### 1. 需求背景与产品边界
+- 免费基础版聚焦核心播放体验，保持与其他 macOS 原生播放器一致的默认行为；
+- 不在设置页新增额外开关，由 Pro 授权态（含体验期）自动切换，到期切回基础版时同步回退。
+
+### 2. 基础版与 Pro 能力划分
+1. **智能清洗片名**：
+   - 基础版直接展示原始文件名（不做发布组/分辨率/编码杂讯清理与双语折叠）；
+   - Pro 态默认自动启用 `MediaFilenameSanitizer` 完整清洗与折叠规则。
+2. **播放列表排序与剧集展开**：
+   - 基础版关闭「打开单文件自动扫描同目录展开整季」及跨命名规范的剧集语义重排；多选文件或导入目录时仅按 macOS Finder 原生文件名序（`localizedStandardCompare`）保持文件在文件夹中的自然先后顺序不被系统传参打乱；
+   - Pro 态默认自动启用同目录剧集自动发现展开连播与全局剧集语义排序（支持 `S01E02` / `EP02` / `第2集` / `SP` / `OVA` 及多目录归序）。
+
+### 3. 后续扩展预留
+- 本提案作为「基础版功能边界精简计划」首批记录，后续如补充其他基础版/Pro 差异化项可继续在本提案下追加并在敲定完整清单后统一排期实施与同步回归测试。
+
+---
+
+## ~~提案 067: 清理未实装的夜间模式与独立去色带死代码占位~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-22 | 销项日期：2026-12-27 | 排期状态：已在 `2.6.0` 清理完成并移除对应测试与未用词条（保留 `SilkCoreKit` 内画质增强 Pro MetalFX 着色器算法） | 关联模块：`SilkPlayer`（`PlayerCore.swift`、`PlayerModels.swift`、`PlayerWindowManager.swift`、`AppSettings.swift`、`ShortcutsCheatsheetView.swift`、`L10n.swift`、`Localizable.xcstrings`）
+
+### 清理范围
+1. **夜间模式空占位代码**：移除 `AppSettings.nightModeDialogueBoost`、`PlayerWindowManager.applyNightMode(_:)`、`PlayerControllable.setNightModeEnabled(_:)` 及 `PlayerCore.setNightModeEnabled(_:)` 空实现与相关测试引用。
+2. **独立去色带空开关代码**：移除 `PlayerCore.isDebandEnabled` / `toggleDeband()`、`PlayerControllable` 对应协议成员、`PlayerWindowManager` 中的联动调用、`ShortcutsCheatsheetView` 中的 `D` 键提示以及 `L10n.toggleDeband` / `Localizable.xcstrings` 中不再使用的 `silk.l10n.toggle_deband`、`silk.osd.deband` 词条。
+3. **保留边界**：严禁改动 `SilkCoreKit` 内画质增强 Pro（MetalFX Pass 1 着色器）已实装生效的去色带算法。
+
+---
+
+## ~~提案 068: 修复快速快进卡住与全屏光标偶发无法唤醒 HUD 两个待修 Bug~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-23 | 销项日期：2026-12-27 | 排期状态：已在 `2.6.0` 修复完成（待正式发版前回归测试） | 关联模块：`SilkCoreKit`（`SilkPlayerEngine.swift`、`SilkPlayerLayer.swift`）、`SilkPlayer`（`PlayerHUDView.swift`、`VideoView.swift`、`PlayerWindowManager.swift`、`PlayerCore.swift`）
+
+### 1. Bug A：快速快进时播放/暂停无法即时唤醒，拖动进度条可恢复
+- **现象**：连续快速快进后可能出现画面/播放卡住，点击播放/暂停或按空格无法即时恢复，而拖动进度条松手后可恢复正常播放。
+- **已核实根因**：
+  1. **`isSeeking` / `SeekMailbox.workerRunning` 缺少退出兜底**：`requestSeek(to:exact:true)`（`SilkPlayerEngine.swift:2157-2176`）在 `isEnginePlaying == true` 时不派发 `seekWorker()`，完全依赖 `demuxLoop`（`SilkPlayerEngine.swift:2809-2815`）消费。若 `pause()` 与 `demuxLoop` 退出竞态或 `performExactSeek` 因 `isSuperseded(gen)` 提前返回（第 2465–2703 行），`demuxLoop` 缺少 `seekWorker()` 同款的 `isSeeking = false` 兜底（第 2188–2192 行），`workerRunning` 也可能滞留为 `true`，致使 `startVideoRenderLoop`（第 3036–3043 行）持续空转等待。`pause()` / `play()`（第 1475–1500 / 1401–1473 行）均未清理滞留的 `isSeeking`、`preRollTargetPts`、`pendingAudioPlayAfterPreRoll` 与 `seekMailbox`。
+  2. **播放态 `pendingAudioPlayAfterPreRoll` 空队列死等**：`performExactSeek`（第 2597–2618 行）在追帧未到位时置 `preRollTargetPts` 与 `pendingAudioPlayAfterPreRoll = true`；队列排空但 `!isEOF` 且 `pendingPreRoll == true` 时，`startVideoRenderLoop`（第 3161–3175 行）既不进入 rebuffer 也不释放音频，仅 `usleep(4_000)` 等待。
+  3. **暂停态 `performExactSeek` 追帧循环无上限**：`SilkPlayerEngine.swift:2643-2687` 的 `while !reachedTarget` 仅每 16 包检查一次 `isSuperseded`，慢解码或长 GOP/异常流时会阻塞 `demuxQueue`，后续 `play()` 排在其后。
+  - 拖动进度条可恢复的原因：`updateScrubbing` 走 `performScrubSeek`（第 2217–2349 行），会清空上述 5 个标志位并覆盖旧请求；`finishScrubbing` 先 `playerLayer?.play()` 再发 `requestSeek(exact: true)`。
+- **建议最小修复**：补齐 `demuxLoop` 退出时的 `isSeeking` 兜底清理与 `workerRunning` 竞态处理；在 `play()`/`pause()` 妥善处置滞留 seek 状态；给 `emptyQueue` 的 `pendingPreRoll` 增加超时兜底释放；为暂停态 exact seek 追帧循环增加安全包数上限。
+
+### 2. Bug B：全屏下极低概率移动光标无法唤醒进度条和 HUD，双击后恢复
+- **现象**：全屏播放时极低概率出现移动鼠标无法唤醒进度条和 HUD，双击屏幕退出全屏后恢复。
+- **已核实根因**：
+  1. **双布尔状态源撕裂**：`PlayerHUDView.swift:427` 使用 `isHUDActive = isControlsVisible && player.isHUDVisible`，`idleTask`（第 1474–1479 行）同时将二者置 `false` 并隐藏光标；但 `VideoView.swift:507-526` 的 `mouseMoved` / `mouseEntered` 仅调用 `playerCore?.reportUserActivity()`，只将 `player.isHUDVisible` 置 `true`，未同步 `isControlsVisible` 和 `showCursor()`；`PlayerHUDView.swift:530-571` 亦无 `onChange(of: player.isHUDVisible)` 或 `onChange(of: player.isFullscreen)` 反向同步。
+  2. **全屏事件监控与窗口刷新缺口**：`PlayerHUDView.swift:1364-1380` 的 local event monitor 若 `event.window !== hostWin`（如全屏顶部覆盖窗口）或 `hostWin.frame.contains(NSEvent.mouseLocation)` 短暂失配会丢弃事件；`PlayerWindowManager.swift:2143-2157` 的 `windowDidEnterFullScreen` 未重新确认 `window.acceptsMouseMovedEvents = true`（仅 `AppShellView.swift:1529` 初始化时设置过一次）。
+  3. **系统侧因素**：macOS 全屏 Space 切换或失焦切回时可能偶发 `mouseMoved` 派发暂停或 `NSCursor.setHiddenUntilMouseMoves(true)` 同步异常，但上述播放器缺口会将其放大为持续无法唤醒。
+- **建议最小修复**：在 `PlayerHUDView` 增加 `onChange(of: player.isHUDVisible)`（置 `true` 时同步 `isControlsVisible = true` 与 `showCursor()`）与 `onChange(of: player.isFullscreen)`；在 `windowDidEnterFullScreen` 重新确认 `window.acceptsMouseMovedEvents = true`；放宽/修正 `setupMouseMonitor` 对全屏覆盖窗口的过滤条件。
+
+---
+
+## ~~提案 069: 同名影片海报串图与部分视频无法匹配海报优化（Pro 用户反馈）~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-23 | 销项日期：2026-12-27 | 来源：Pro 付费用户反馈（Wayne hong） | 排期状态：已在 `2.6.0` 实施完成（含并入的提案 060 本地图片替换能力） | 关联模块：`SilkCoreKit`（`SilkMetadataScraperService.swift`、`SilkMediaLibraryEngine.swift`、`SilkProLibraryView.swift`、`SilkMediaDetailView.swift`）、`Website/functions/api/tmdb.js`
+
+### 1. 用户反馈原文
+> 我买了 pro。同名影片的照片海报会引用错误，有些视频匹配不了海报。
+
+### 2. 已核实代码根因
+1. **TMDB 搜索仅盲取首条结果**：`SilkMetadataScraperService.swift:454-459` 直接使用 `decoded.results.first`，未按标题精确度、原名、年份差、是否有 `poster_path` 及热度做候选打分；遇到同名翻拍、重名影片或首条结果缺海报时极易错配或空图。
+2. **重新刮削无法纠正已绑定的错 `tmdbId`，且缺手动重匹配入口**：`SilkMetadataScraperService.swift:426-429` 只要 `record.tmdbId > 0` 就跳过 search 直接复用旧 ID，即使 `forceAll: true` 也无法纠正；UI 侧暂无“手动搜索并从候选列表中指定正确影片（含年份与海报缩略图）”入口。
+3. **同名剧集跨目录无条件合并传播**：`SilkMediaLibraryEngine.swift:2218-2238` 用 `WHERE kind = 'seriesEpisode' AND source_id = ? AND (series_name = ? OR custom_series_name = ? OR tmdb_id = ?)` 整源回写元数据与海报，`SilkMetadataScraperService.swift:596-614` 批刮削去重键也仅按 `sourceId::seriesName`（不含目录路径与年份），同一媒体源内不同目录下的同名剧集会互相串图。
+4. **本地海报解析未优先匹配文件名前缀**：`SilkMediaLibraryEngine.swift:4527-4542` 的 `resolveArtworkInMemory` 仅按通用名（`poster.jpg`、`cover.jpg`、`folder.jpg` 等）查找当前目录及父目录，未优先匹配 `<stem>-poster.<ext>` / `<stem>.<ext>`；多部影片同目录放置时易共享同一张错误海报。
+5. **部分视频匹配失败缺少多级回退策略**：
+   - `sanitizeSearchQuery`（`SilkMetadataScraperService.swift:374-414`）正则提取首个 `19xx`/`20xx` 作为严格 `year` 参数传给 TMDB（易误抓片名数字如 `2001`/`2049` 或与 TMDB 首映年差 1 年），返回空结果后未“去掉 `year` 参数重试”；
+   - 缺少中英文双语混合标题拆词重试、无结果时的 `movie ↔ tv` 跨类型回退；
+   - 顺带记录：`SilkMetadataScraperService.swift:448` 请求头 `User-Agent` 仍硬编码 `SilkPlayer-Client/2.4.0`。
+
+### 3. 建议优化方案（分两步落地）
+1. **自动匹配与本地海报隔离加固（高优先级）**：
+   - **候选打分器**：在 `SilkMetadataScraperService` 增加综合打分（标题/原名精确匹配 > 年份一致/±1 年 > 有 `poster_path` > 投票数与热度），避免盲取 `results.first`；
+   - **逐级放宽条件重试**：首轮「标题 + 年份」无结果时，依次尝试：① 去掉 `year` 参数（尤其防片名含四位数字误截断）；② 拆开中英文混合标题检索；③ `movie ↔ tv` 类型回退（必要时补齐 `NFO` 显式 `tmdbid` / `imdbid` 识别）；
+   - **本地海报与同名剧集隔离**：`resolveArtworkInMemory` 优先匹配 `<stem>-poster.<ext>` 与 `<stem>.<ext>`，单电影同目录禁止盲继承父目录 `folder.jpg`/`poster.jpg`；剧集批刮削去重键与回写条件纳入父目录/剧集根目录与年份（除非用户显式合并或共享同一 `tmdb_id`）；
+   - **强制重刮削逻辑修正**：单条或 `forceAll` 触发「重新匹配」时允许清空旧 `tmdbId` 重新搜索。
+2. **手动“识别/修正匹配”弹窗（彻底兜底同名影片）**：
+   - 在影片右键菜单与详情页提供「重新匹配 / 识别影片」入口，展示 TMDB 多候选卡片（海报缩略图、中/原名、年份、类型、简介），支持修改搜索词与年份即时重搜，并支持手动粘贴本地图片覆盖海报。
+
+---
+
+## ~~提案 070: 下次修改前移除误内置的个人 IPTV 订阅（合规阻塞项）~~ [已核查销项]
+
+> 建档日期：2026-12-23 | 销项日期：2026-12-27 | 排期状态：已全仓排查 `SilkPlayer` 与 `SilkCoreKit` 源码、资源及构建脚本，确认无任何内置个人 IPTV 订阅地址或预置 `.m3u` / `.sqlite` / `.db` 文件，符合提案 053 合规要求。
+
+- 用户提示当前版本误内置了个人 IPTV 订阅。下次修改前需全仓排查并彻底移除预置订阅配置/数据，重新确认应用内、默认数据库及安装包零预置直播源，符合提案 053 合规红线。
+
+---
+
+## ~~提案 071: HUD 自动隐藏期间方向键快进/快退不唤醒完整进度条与 HUD~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-23 | 销项日期：2026-12-27 | 排期状态：已在 `2.6.0` 实施完成（控制栏隐藏态按方向键仅显示左上角跳转提示与总时长并累计连续按键秒数） | 关联模块：`SilkPlayer`（`PlayerCore.swift`、`PlayerHUDView.swift`、`PlayerOSDView.swift` / 键盘事件入口）
+
+### 方案要点
+1. **按当前 HUD 可见态分流**：
+   - **HUD 已自动隐藏时**：使用键盘 `←`/`→` 快进/快退时，仅执行跳转并刷新左上角进退 OSD，**不**唤醒进度条与完整 HUD、**不**显示光标和窗口交通灯；用户需要查看精确位置或拖拽时，移动鼠标/点击窗口即可唤醒 HUD。
+   - **HUD 当前已展开时**（含暂停态）：进度条随跳转正常更新，并延续现有自动隐藏倒计时。
+2. **左上角进退 OSD 增强**：展示步进增量与当前/目标时间（如 `+5s · 01:23 / 02:10`），连续按键时叠加跳转秒数（`+10s`、`+15s`）并刷新消失计时。
+3. **音量快捷键确认定稿（2026-12-27）**：经实机核对，音量 `↑`/`↓` 与静音 `M` 当前在控制栏隐藏时已是不弹出控制栏、仅显示音量提示，维持现行行为定稿。
+
+---
+
+## ~~提案 072: 字幕弹窗浅色模式白块修复与字幕垂直位置调节（用户反馈）~~ [已在 2.6.0 落地销项]
+
+> 建档日期：2026-12-26 | 销项日期：2026-12-27 | 来源：用户反馈（看到月亮的金鱼） | 排期状态：已在 `2.6.0` 完成（修复字幕与直播线路弹窗浅色模式白底白字，并支持文本、PGS 位图及 ASS 底部对白垂直位置调节与黑边下移，控制栏显示时自动上移避让） | 关联模块：`SilkPlayer`（`HUDControlButtons.swift`、`PlayerScrubberView.swift`、`SubtitleOverlayView.swift`、`PlayerHUDView.swift`、`PlayerCore.swift`、`PlayerModels.swift`、`AppSettings.swift`、`L10n.swift`、`Localizable.xcstrings`）
+
+### 1. 用户反馈摘要
+1. 希望支持调节字幕垂直位置，能将字幕下移到宽银幕视频下方的黑边区域，不遮挡画面内容。
+2. 字幕设置弹窗出现白色色块、部分按钮与文字看不清。
+3. **已评估不处理**：字幕弹出框位于画面区域内属于正常权衡（放在其他位置同样会遮挡画面），不调整弹出位置。
+
+### 2. 子项一：字幕设置弹窗白色色块与浅底白字 Bug
+- **已核实根因**：免费用户选择浅色（或跟随系统浅色）模式、或 Pro 使用浅色主题时，`AppSettings.swift` 与 `PlayerWindowManager.swift` 会将 `NSApp` 与播放窗口的 `appearance` 设为浅色（Aqua），而 `PlayerContainerView.swift` 对 `PlayerHUDView` 单独覆写了 `.environment(\.colorScheme, .dark)`。`HUDControlButtons.swift` 中的 `.popover` 内 SwiftUI 文字继承深色模式呈白色，但 `NSPopover` 背景和 AppKit 托管的 `.buttonStyle(.bordered)` 按钮底色继承浅色窗口外观，形成白底白块压白字。
+- **同源隐患**：`PlayerScrubberView.swift` 内的直播线路切换 `.popover` 同处 `PlayerHUDView` 下，修复时一并处理。
+- **修复方向**：为 HUD 内的 `.popover` 显式统一深色 `NSAppearance`（`.darkAqua`）与 `.preferredColorScheme(.dark)`，或改用自定义深色按钮样式，保证在浅色模式和亮色画面下都清晰可读。
+
+### 3. 子项二：字幕垂直位置调节（支持进入底部黑边且不与嵌入式进度条冲突）
+- **现状**：`SubtitleOverlayView.swift` 已铺满含黑边的整个窗口，但当前用 `max(bottomClearance, videoBottomMargin + 18.0)` 将字幕锁在视频画面内，未利用下方黑边空间。
+- **与嵌入式进度条共存策略**：拆分「用户设定位置」与「HUD 临时避让底线」——
+  - 正常观影（`isHUDVisible == false`）时按用户设定位置显示，下限放开至窗口底边安全距（约 `12~16pt`），有黑边时自然落入底部黑边，无黑边时贴近窗口底边不裁切；
+  - 鼠标移入显示进度条（`isHUDVisible == true`）时沿用 `max(userTargetBottom, 92pt)` 动画上移让位，进度条隐藏后回到设定位置；
+  - 拖动位置滑块预览期间可临时放开 HUD 避让并适当降低底栏不透明度，便于实时看清落点。
+- **交互设计**：在字幕弹窗「字幕字号」下方新增「字幕位置」调节项（`-` / 滑块 / `+` + 重置）并持久化保存，采用相对偏移语义以兼顾窗口与全屏切换及默认向后兼容。
+- **三类字幕范围**：
+  - **文本字幕（SRT / VTT / tx3g）**与 **PGS / SUP / VobSub 位图字幕**：可直接在前端 `SubtitleOverlayView.swift` 完成；
+  - **ASS / SSA 特效字幕**：若要让普通底部对白进入黑边且不拖偏画面内 `\pos` 特效，需在内核 `SilkLibassEngine.swift` 启用 `ass_set_use_margins` + `ass_set_margins` 并同步更新画布映射。
+
 
 
 

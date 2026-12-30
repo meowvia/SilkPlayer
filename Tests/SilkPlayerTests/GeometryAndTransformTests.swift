@@ -435,6 +435,109 @@ final class GeometryAndTransformTests: XCTestCase {
         let playbackModeItem = fullscreenMenu.items.first { $0.title == L10n.localized("silk.app.ui.playback_mode", defaultValue: "Playback Mode") }
         XCTAssertNotNil(playbackModeItem?.submenu)
         XCTAssertEqual(playbackModeItem?.submenu?.items.count, PlaybackMode.allCases.count)
+        // Proposal 065: Single-level Media Properties item before Settings...
+        let mediaPropsItem = fullscreenMenu.items.first { $0.title == L10n.mediaInspectorTitle }
+        XCTAssertNotNil(mediaPropsItem)
+        XCTAssertNil(mediaPropsItem?.submenu)
+        XCTAssertEqual(mediaPropsItem?.keyEquivalent, "i")
+        XCTAssertEqual(mediaPropsItem?.keyEquivalentModifierMask, .command)
+        XCTAssertEqual(mediaPropsItem?.state, player.isInspectorVisible ? .on : .off)
         XCTAssertEqual(fullscreenMenu.items.last?.title, L10n.settings + "...")
+    }
+
+    @MainActor
+    func testPointerActivityRequiresCursorInsideWindowAndViewBounds() {
+        let winFrame = NSRect(x: 100, y: 100, width: 640, height: 360)
+        let viewBounds = NSRect(x: 0, y: 0, width: 640, height: 360)
+        let settingsFrame = NSRect(x: 200, y: 150, width: 300, height: 220)
+
+        // Inside window and view bounds, no overlapping auxiliary window -> allowed
+        XCTAssertTrue(
+            MetalPlayerContainerView.shouldReportPointerActivity(
+                mouseScreenLocation: NSPoint(x: 150, y: 150),
+                windowFrame: winFrame,
+                locationInView: NSPoint(x: 50, y: 50),
+                viewBounds: viewBounds,
+                excludedWindowFrames: [settingsFrame]
+            )
+        )
+
+        // Outside window frame (e.g., cursor moving outside a pinned floating window) -> rejected
+        XCTAssertFalse(
+            MetalPlayerContainerView.shouldReportPointerActivity(
+                mouseScreenLocation: NSPoint(x: 80, y: 150),
+                windowFrame: winFrame,
+                locationInView: NSPoint(x: 50, y: 50),
+                viewBounds: viewBounds
+            )
+        )
+
+        // Inside window frame but outside view bounds -> rejected
+        XCTAssertFalse(
+            MetalPlayerContainerView.shouldReportPointerActivity(
+                mouseScreenLocation: NSPoint(x: 150, y: 150),
+                windowFrame: winFrame,
+                locationInView: NSPoint(x: -10, y: 50),
+                viewBounds: viewBounds
+            )
+        )
+
+        // Overlapping Settings window -> rejected
+        XCTAssertFalse(
+            MetalPlayerContainerView.shouldReportPointerActivity(
+                mouseScreenLocation: NSPoint(x: 260, y: 200),
+                windowFrame: winFrame,
+                locationInView: NSPoint(x: 160, y: 100),
+                viewBounds: viewBounds,
+                excludedWindowFrames: [settingsFrame]
+            )
+        )
+    }
+
+    @MainActor
+    func testMouseMovedOutsideWindowDoesNotWakeHUD() async {
+        let player = PlayerCore()
+        player.isHUDVisible = false
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 640, height: 360),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        let containerView = MetalPlayerContainerView(playerCore: player)
+        containerView.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+        window.contentView = containerView
+        player.hostWindow = window
+
+        if let outsideMoved = NSEvent.mouseEvent(
+            with: .mouseMoved,
+            location: NSPoint(x: -40, y: -40),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 0,
+            pressure: 0
+        ) {
+            containerView.mouseMoved(with: outsideMoved)
+        }
+        if let outsideEntered = NSEvent.enterExitEvent(
+            with: .mouseEntered,
+            location: NSPoint(x: -40, y: -40),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            trackingNumber: 0,
+            userData: nil
+        ) {
+            containerView.mouseEntered(with: outsideEntered)
+        }
+
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(player.isHUDVisible)
     }
 }

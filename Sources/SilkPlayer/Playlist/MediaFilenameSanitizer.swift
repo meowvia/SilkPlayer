@@ -63,7 +63,29 @@ public enum MediaFilenameSanitizer: Sendable {
     }()
 
     private static let mediaTokensRegex: NSRegularExpression = {
-        let pattern = #"(?i)(?:\b(2160p|1080p|1080i|720p|480p|4k|8k|uhd|fhd|hd|remux|bluray|blu-ray|web-dl|webrip|hdtv|bdrip|dvdrip|x265|x264|h265|h264|hevc|avc|10bit|8bit|hdr10\+?|hdr|dovi|dv|dolby\s*vision|aac(?:\s*5\.1)?|ac3|dts(?:-hd)?|truehd|atmos|mp3|flac|flv|mp4|mkv|avi|wmv|chs|cht|eng|aac5\.1|hybrid|dsnp|ddp?5[\s.-]?1|7[\s.-]?1|framestor)\b|(?:hd)?(?:国粤双语|国粤语|国语|粤语|中英双字|双语字幕|中文字幕|简繁中字|国语中字|中字|双字|超清|高清|无水印)+)"#
+        let pattern = #"(?i)(?:[\s._-]*\(www\.demolandia\.net\)|-thedigitaltheater\b|\b(4320p|2160p|1440p|1080p|1080i|720p|576p|480p|4k|8k|uhd|fhd|hd|remux|bluray|blu-ray|web[\s._-]?dl|webdl|webrip|hdtv|hdrip|bdrip|brrip|dvdrip|x265|x264|h\.?265|h\.?264|hevc|avc|av1|vp9|10bit|8bit|hdr10\+?|hdr|dovi|dv|dolby\s*vision|aac(?:\s*5\.1)?|ac3(?:\s*5\.1)?|e-?ac-?3|dd\+(?:\s*atmos|\s*5[\s.-]?1)?|ddp(?:\.?5[\s.-]?1)?|dts-hdma(?:\.?5[\s.-]?1)?|dts(?:-hd)?|truehd|atmos|mp3|flac|flv|mp4|mkv|avi|wmv|chs|cht|eng|aac5\.1|2audio|3audio|hybrid|nf|netflix|amzn|dsnp|mytvs|ddp?5[\s.-]?1|7[\s.-]?1|framestor)\b|(?:bd|hd)?(?:修正)?(?:国粤英三语|国英双语|国粤双语|国粤语|国语|粤语|中英双字|双语字幕|中文字幕|简繁中字|国语中字|粤语中字|韩语中字|日语中字|中字|双字|超清|高清|无水印)+)"#
+        return try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+
+    /// Matches the start of a release/encoding tail so everything from the anchor to the end
+    /// (including streaming source, audio channels, codecs, and `-ReleaseGroup` suffix) is truncated cleanly.
+    private static let releaseTailRegex: NSRegularExpression = {
+        let delimiter = #"[\s._\-\(\[]+"#
+        let optionalYear = #"(?:(?:19[2-9]\d|20\d{2})[\s._-]+)?"#
+        let optionalLang = #"(?:(?:korean|japanese|chinese|cantonese|mandarin|french|spanish|german|italian)[\s._-]+)?"#
+        let techAnchor = #"(?:4320p|2160p|1440p|1080p|1080i|720p|576p|480p|4k|8k|uhd|fhd|1920x1080|3840x2160|(?:nf|netflix|amzn|amazon|dsnp|disney\+?|atvp|appletv\+?|hmax|max|hulu|pmtp|paramount\+?|pcok|peacock|mytvs|hq)[\s._-]+(?:web[\s._-]?dl|webdl|webrip|web|remux|bluray|blu-?ray|hdtv)|web[\s._-]?dl|webdl|webrip|remux|blu-?ray|bluray|bdrip|brrip|dvdrip|hdtv|hdrip|hdr10\+?|hdr|dovi|dolby[\s._-]?vision|h[\s._-]?265|h[\s._-]?264|x265|x264|hevc|avc|av1|vp9|10bit|8bit|dts[\s._-]?hd(?:ma)?|truehd|ddp[\s._-]?5[\s._-]?1|dd\+[\s._-]?atmos|dd\+[\s._-]?5[\s._-]?1|eac3|e-ac-3|ac3[\s._-]?5[\s._-]?1|aac5[\s._-]?1|2audio|3audio|(?:bd|hd)(?:修正)?(?:国粤英三语|国英双语|国粤双语|国粤语|中英双字|双语字幕|中文字幕|简繁中字|国语中字|粤语中字|韩语中字|日语中字|中字|双字))"#.replacingOccurrences(of: "\n", with: "")
+        let chineseDirectTail = #"(?:(?:bd|hd)(?:修正)?(?:国粤英三语|国英双语|国粤双语|国粤语|中英双字|双语字幕|中文字幕|简繁中字|国语中字|粤语中字|韩语中字|日语中字|中字|双字)|国粤英三语|国英双语|国粤双语|国粤语|韩语中字|日语中字|粤语中字|国语中字|中英双字|简繁中字|双语字幕|中文字幕|无水印)+\s*$"#
+        let pattern = #"(?i)(?:"# + delimiter + optionalYear + optionalLang + techAnchor + #"(?=$|[\s._\-\)\]]).*$|" + chineseDirectTail + #")"#
+        return try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }()
+
+    private static let trailingBareYearRegex: NSRegularExpression = {
+        let pattern = #"[\s._-]+(?:19[2-9]\d|20\d{2})\s*$"#
+        return try! NSRegularExpression(pattern: pattern)
+    }()
+
+    private static let bareYearOnlyRegex: NSRegularExpression = {
+        let pattern = #"^(?:19[2-9]\d|20\d{2})$"#
         return try! NSRegularExpression(pattern: pattern)
     }()
 
@@ -119,8 +141,21 @@ public enum MediaFilenameSanitizer: Sendable {
         let episodeBadge = badges.badge
         let fullBadge = badges.fullBadge
 
-        // L2: Clean noise (ads, websites, codec/resolution tokens)
-        var cleaned = stripNoise(from: baseName)
+        // L2: Clean noise (ads, websites, release tail, codec/resolution tokens)
+        var cleaned: String
+        if episodeBadge != nil,
+           let epMatch = seasonEpisodeRegex.firstMatch(in: baseName, range: NSRange(location: 0, length: (baseName as NSString).length))
+                ?? episodeOnlyRegex.firstMatch(in: baseName, range: NSRange(location: 0, length: (baseName as NSString).length))
+                ?? chineseEpisodeRegex.firstMatch(in: baseName, range: NSRange(location: 0, length: (baseName as NSString).length)) {
+            let nsBase = baseName as NSString
+            let preRaw = nsBase.substring(to: epMatch.range.location)
+            let postRaw = nsBase.substring(from: epMatch.range.location + epMatch.range.length)
+            let cleanPre = stripTrailingBareYear(stripNoise(from: preRaw))
+            let cleanPost = stripNoise(from: truncateReleaseTail(in: postRaw))
+            cleaned = "\(cleanPre) \(cleanPost)"
+        } else {
+            cleaned = stripNoise(from: truncateReleaseTail(in: baseName))
+        }
 
         // Strip episode token from clean title if badge was extracted and other text exists
         if episodeBadge != nil {
@@ -145,7 +180,7 @@ public enum MediaFilenameSanitizer: Sendable {
 
         // Fallback: If clean title is empty or single punctuation, use baseName
         let finalTitle = cleaned.isEmpty ? baseName : cleaned
-        let displayTitle = computeDisplayTitle(cleanTitle: finalTitle, episodeBadge: episodeBadge, rawTitle: rawTitle)
+        let displayTitle = computeDisplayTitle(cleanTitle: finalTitle, episodeBadge: episodeBadge, baseName: baseName)
 
         return SanitizedMediaTitle(
             episodeBadge: episodeBadge,
@@ -158,13 +193,13 @@ public enum MediaFilenameSanitizer: Sendable {
 
     /// Intelligently computes an optimized compact display title for series with episode subtitles,
     /// collapsing redundant bilingual translations so the episode name is never crowded out in narrow sidebars.
-    private static func computeDisplayTitle(cleanTitle: String, episodeBadge: String?, rawTitle: String) -> String {
+    private static func computeDisplayTitle(cleanTitle: String, episodeBadge: String?, baseName: String) -> String {
         guard let badge = episodeBadge, !badge.isEmpty else { return cleanTitle }
 
-        let ns = rawTitle as NSString
-        guard let match = seasonEpisodeRegex.firstMatch(in: rawTitle, range: NSRange(location: 0, length: ns.length)) ??
-                          episodeOnlyRegex.firstMatch(in: rawTitle, range: NSRange(location: 0, length: ns.length)) ??
-                          chineseEpisodeRegex.firstMatch(in: rawTitle, range: NSRange(location: 0, length: ns.length)) else {
+        let ns = baseName as NSString
+        guard let match = seasonEpisodeRegex.firstMatch(in: baseName, range: NSRange(location: 0, length: ns.length)) ??
+                          episodeOnlyRegex.firstMatch(in: baseName, range: NSRange(location: 0, length: ns.length)) ??
+                          chineseEpisodeRegex.firstMatch(in: baseName, range: NSRange(location: 0, length: ns.length)) else {
             return cleanTitle
         }
 
@@ -173,28 +208,42 @@ public enum MediaFilenameSanitizer: Sendable {
 
         let noisePunctuation = CharacterSet(charactersIn: " -_:;,./|·•—~～[]【】()")
 
-        // Clean noise from postRaw (remove codec tags, ads, etc.)
+        // Clean noise from postRaw (truncate release tail first, then strip remaining codec/ad tokens)
         var cleanPost = adBracketsRegex.stringByReplacingMatches(in: postRaw, range: NSRange(location: 0, length: (postRaw as NSString).length), withTemplate: " ")
+        cleanPost = standaloneDomainRegex.stringByReplacingMatches(in: cleanPost, range: NSRange(location: 0, length: (cleanPost as NSString).length), withTemplate: " ")
+        cleanPost = truncateReleaseTail(in: cleanPost)
         cleanPost = mediaTokensRegex.stringByReplacingMatches(in: cleanPost, range: NSRange(location: 0, length: (cleanPost as NSString).length), withTemplate: " ")
         cleanPost = cleanPost.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")
         let postWords = cleanPost.components(separatedBy: .whitespacesAndNewlines).filter {
             !$0.trimmingCharacters(in: noisePunctuation).isEmpty
         }
-        let epSubtitle = postWords.joined(separator: " ").trimmingCharacters(in: noisePunctuation)
-
-        guard !epSubtitle.isEmpty else {
-            return cleanTitle
+        var epSubtitle = postWords.joined(separator: " ").trimmingCharacters(in: noisePunctuation)
+        // Bare release year after SxxExx (e.g. Wednesday.S02E01.2022.2160p...) is not an episode title
+        if bareYearOnlyRegex.firstMatch(in: epSubtitle, range: NSRange(location: 0, length: (epSubtitle as NSString).length)) != nil {
+            epSubtitle = ""
         }
 
-        // Clean preRaw
+        // Clean preRaw (and strip trailing bare release year right before SxxExx)
         var cleanPre = adBracketsRegex.stringByReplacingMatches(in: preRaw, range: NSRange(location: 0, length: (preRaw as NSString).length), withTemplate: " ")
+        cleanPre = stripTrailingBareYear(cleanPre)
         cleanPre = cleanPre.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")
         let preWords = cleanPre.components(separatedBy: .whitespacesAndNewlines).filter {
             !$0.trimmingCharacters(in: noisePunctuation).isEmpty
         }
         let preTitle = preWords.joined(separator: " ").trimmingCharacters(in: noisePunctuation)
 
-        // Language-adaptive title extraction
+        guard !epSubtitle.isEmpty else {
+            return preTitle.isEmpty ? cleanTitle : (extractCompactShowTitle(from: preTitle, preWords: preWords) ?? cleanTitle)
+        }
+
+        if let compact = extractCompactShowTitle(from: preTitle, preWords: preWords), !compact.isEmpty {
+            return "\(compact) · \(epSubtitle)"
+        }
+        return epSubtitle
+    }
+
+    private static func extractCompactShowTitle(from preTitle: String, preWords: [String]) -> String? {
+        guard !preTitle.isEmpty else { return nil }
         let langCode = UserDefaults.standard.string(forKey: "appLanguage") ?? Locale.current.language.languageCode?.identifier
         let isEnglishPreferred = (langCode == "en")
 
@@ -204,11 +253,10 @@ public enum MediaFilenameSanitizer: Sendable {
             }
             let enTitle = enTokens.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " -_:;,./|"))
             if !enTitle.isEmpty {
-                return "\(enTitle) · \(epSubtitle)"
+                return enTitle
             }
         }
 
-        // Check if preTitle has Chinese characters: if so, extract Chinese portion to keep it concise alongside the episode subtitle
         let hasChinese = preTitle.unicodeScalars.contains { $0.value >= 0x4E00 && $0.value <= 0x9FFF }
         if hasChinese {
             var cnChars = ""
@@ -220,14 +268,44 @@ public enum MediaFilenameSanitizer: Sendable {
                 }
             }
             if !cnChars.isEmpty {
-                return "\(cnChars) · \(epSubtitle)"
+                return cnChars
             }
         }
 
-        if !preTitle.isEmpty {
-            return "\(preTitle) · \(epSubtitle)"
+        return preTitle
+    }
+
+    /// Truncates from the first strong release/encoding tail anchor to the end,
+    /// only when a meaningful non-punctuation title prefix exists before the match.
+    private static func truncateReleaseTail(in text: String) -> String {
+        let ns = text as NSString
+        guard ns.length > 0 else { return text }
+        let fullRange = NSRange(location: 0, length: ns.length)
+        guard let match = releaseTailRegex.firstMatch(in: text, range: fullRange) else {
+            return text
         }
-        return epSubtitle
+        let prefix = ns.substring(to: match.range.location)
+        let meaningful = prefix.trimmingCharacters(in: CharacterSet(charactersIn: " ._-:;,./|·•—~～[]【】()"))
+        guard !meaningful.isEmpty else {
+            return text
+        }
+        return prefix
+    }
+
+    private static func stripTrailingBareYear(_ text: String) -> String {
+        let ns = text as NSString
+        let trimmedRight = text.replacingOccurrences(of: #"[\s._-]+$"#, with: "", options: .regularExpression)
+        let nsTrimmed = trimmedRight as NSString
+        guard let match = trailingBareYearRegex.firstMatch(in: trimmedRight, range: NSRange(location: 0, length: nsTrimmed.length)) else {
+            return text
+        }
+        let prefix = nsTrimmed.substring(to: match.range.location)
+        let meaningful = prefix.trimmingCharacters(in: CharacterSet(charactersIn: " ._-:;,./|·•—~～[]【】()"))
+        guard !meaningful.isEmpty else {
+            return text
+        }
+        _ = ns
+        return prefix
     }
 
     // MARK: - Level 1: Episode Badge Extraction
