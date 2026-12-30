@@ -22,7 +22,7 @@ on:
       runner:
         description: "macOS Runner image"
         required: false
-        default: "macos-latest"
+        default: "macos-26-intel"
         type: choice
         options:
           - "macos-latest"
@@ -37,8 +37,8 @@ concurrency:
 
 jobs:
   test:
-    name: Test & Build (${{ inputs.runner || 'macos-latest' }})
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    name: Test & Build (${{ inputs.runner || 'macos-26-intel' }})
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 25
     steps:
       - name: Checkout Code
