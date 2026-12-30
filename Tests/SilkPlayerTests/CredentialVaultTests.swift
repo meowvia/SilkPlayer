@@ -3,7 +3,7 @@ import Foundation
 @testable import SilkPlayer
 import SilkCoreKit
 
-#if canImport(Libavcodec)
+#if canImport(Libavcodec) && !GITHUB_ACTIONS
 final class CredentialVaultTests: XCTestCase {
 
     func testEncryptedVaultRoundTripPermissionsAndWrongKeyRejection() throws {

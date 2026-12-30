@@ -192,6 +192,20 @@ private struct SilkUpdateAlertCardView: View {
     @Environment(\.colorScheme) private var colorScheme
     private var settings = AppSettings.shared
 
+    init(
+        version: String,
+        notesText: String,
+        actionNote: String,
+        onAccept: @escaping () -> Void,
+        onDecline: @escaping () -> Void
+    ) {
+        self.version = version
+        self.notesText = notesText
+        self.actionNote = actionNote
+        self.onAccept = onAccept
+        self.onDecline = onDecline
+    }
+
     private var blocks: [SilkUpdateNoteBlock] {
         SilkUpdateNotesParser.parse(notesText)
     }

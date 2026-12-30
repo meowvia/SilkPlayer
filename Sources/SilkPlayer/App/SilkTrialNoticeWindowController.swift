@@ -152,6 +152,16 @@ private struct SilkTrialNoticeCardView: View {
     @Environment(\.colorScheme) private var colorScheme
     private var settings = AppSettings.shared
 
+    init(
+        event: SilkProTrialEvent,
+        onPrimaryAction: @escaping () -> Void,
+        onSecondaryAction: @escaping () -> Void
+    ) {
+        self.event = event
+        self.onPrimaryAction = onPrimaryAction
+        self.onSecondaryAction = onSecondaryAction
+    }
+
     private var isWelcome: Bool {
         if case .welcomeStarted = event { return true }
         return false

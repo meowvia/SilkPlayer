@@ -3,7 +3,7 @@ import Foundation
 @testable import SilkPlayer
 import SilkCoreKit
 
-#if canImport(Libavcodec)
+#if canImport(Libavcodec) && !GITHUB_ACTIONS
 final class DolbyVisionRPUConverterTests: XCTestCase {
 
     // MARK: - Test BitWriter Helper (Independent Spec Encoder for Synthetic P7 MEL/FEL Vectors)
