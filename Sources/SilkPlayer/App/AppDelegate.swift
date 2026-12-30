@@ -212,6 +212,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.backgroundReclaimTask?.cancel()
                 self?.backgroundReclaimTask = nil
                 self?.scheduleForegroundIdleReclaim()
+                Task { @MainActor in
+                    await SilkUsageAnalytics.shared.recordDailyActiveIfNeeded()
+                }
             }
         }
         lifecycleObservers = [resignObs, hideObs, minObs, occObs, activeObs]

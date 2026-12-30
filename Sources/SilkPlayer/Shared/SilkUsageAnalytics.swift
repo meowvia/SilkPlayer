@@ -6,6 +6,7 @@ import MetricKit
 
 public enum SilkTelemetryEventKind: String, Codable, Sendable {
     case launch
+    case dailyActive = "daily_active"
     case fault
     case metrickitSummary = "metrickit_summary"
 }
@@ -121,6 +122,7 @@ final class SilkUsageAnalytics {
     // Companion Cloudflare Worker deployed on first-party hostname `analytics.silkplayer.com`.
     private let endpoint = URL(string: "https://analytics.silkplayer.com/v1/events")!
     private let installationIDKey = "silk.analytics.installationID"
+    private let lastActiveDayKey = "silk.analytics.lastActiveDay"
     private let defaults = UserDefaults.standard
     private var reportedFaultsThisSession = Set<SilkTelemetryFaultKind>()
     private var isMetricSubscriberRegistered = false
@@ -144,6 +146,7 @@ final class SilkUsageAnalytics {
         }
 
         registerMetricKitIfNeeded()
+        markTodayActive()
 
         let installationID = getOrCreateInstallationID()
         let appVer = currentAppVersion()
@@ -156,6 +159,35 @@ final class SilkUsageAnalytics {
             event: .launch
         )
         await postPayload(payload)
+    }
+
+    /// Reports at most one anonymous daily-active ping per local calendar day so apps kept alive in the Dock
+    /// or running across midnight are accurately counted in DAU without requiring a cold restart.
+    func recordDailyActiveIfNeeded() async {
+        guard isAnalyticsEnabled else { return }
+        let todayKey = Self.localDayKey()
+        guard defaults.string(forKey: lastActiveDayKey) != todayKey else { return }
+        markTodayActive(todayKey)
+
+        let installationID = getOrCreateInstallationID()
+        let payload = Self.makePayload(
+            installID: installationID,
+            appVersion: currentAppVersion(),
+            osMajor: SilkTelemetrySanitizer.currentOSMajor(),
+            arch: SilkTelemetrySanitizer.currentArch(),
+            edr: SilkTelemetrySanitizer.currentEDRCapable(),
+            event: .dailyActive
+        )
+        await postPayload(payload)
+    }
+
+    private func markTodayActive(_ dayKey: String = SilkUsageAnalytics.localDayKey()) {
+        defaults.set(dayKey, forKey: lastActiveDayKey)
+    }
+
+    private static func localDayKey(for date: Date = Date()) -> String {
+        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", components.year ?? 1970, components.month ?? 1, components.day ?? 1)
     }
 
     func reportFault(_ fault: SilkTelemetryFaultKind) {
