@@ -9,7 +9,7 @@ import SilkCoreKit
 final class WebDAVTests: XCTestCase {
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     override func tearDown() {

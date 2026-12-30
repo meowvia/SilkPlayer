@@ -6,7 +6,7 @@ import SilkCoreKit
 final class MediaServerTests: XCTestCase {
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     override func tearDown() {

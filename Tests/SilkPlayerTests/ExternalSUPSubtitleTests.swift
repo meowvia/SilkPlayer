@@ -5,7 +5,7 @@ import SilkCoreKit
 
 final class ExternalSUPSubtitleTests: XCTestCase {
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     func testBinarySubtitleFormatsRejectedSafelyByParser() {

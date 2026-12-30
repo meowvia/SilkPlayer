@@ -29,7 +29,7 @@ final class VideoPosterFallbackTests: XCTestCase {
     }
 
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     private func makeSolidImage(width: Int, height: Int, gray: UInt8) -> CGImage {

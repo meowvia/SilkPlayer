@@ -13,7 +13,7 @@ final class BugFixVerificationTests: XCTestCase {
     }
 
     func testTruncatedWAVAndAIFFHeadersDoNotCrash() async throws {
-        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+        guard !isSilkCIMockEnvironment else { return }
 
         let tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("silk_truncated_audio_\(UUID().uuidString)")
@@ -232,7 +232,7 @@ final class BugFixVerificationTests: XCTestCase {
 
         // 2. Verify instance API end-to-end when running under Mock or authorized bundle ID
         let bundleID = Bundle.main.bundleIdentifier
-        if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        if isSilkCIMockEnvironment
             || bundleID == nil
             || bundleID == "com.silkplayer.SilkPlayer"
             || bundleID == "org.silkplayer.SilkPlayer" {

@@ -5,7 +5,7 @@ import SilkCoreKit
 @MainActor
 final class AutoScrapeDeduplicationTests: XCTestCase {
     private var isCIMockEnvironment: Bool {
-        ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"
+        isSilkCIMockEnvironment
     }
 
     private func makeTempDir() throws -> URL {

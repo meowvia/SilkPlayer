@@ -145,7 +145,7 @@ final class M2TSStartOffsetAndSyncTests: XCTestCase {
     // MARK: - 3. Real .m2ts StartTimeOffset Demux & Decode Normalization
 
     func testSyntheticM2TSStartTimeOffsetNormalizesTimelineAndSeek() throws {
-        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+        guard !isSilkCIMockEnvironment else { return }
         let ffmpegPath = "/opt/homebrew/bin/ffmpeg"
         guard FileManager.default.isExecutableFile(atPath: ffmpegPath) else { return }
 
@@ -211,7 +211,7 @@ final class M2TSStartOffsetAndSyncTests: XCTestCase {
     }
 
     func testSampleBluRayM2TSNormalizesWhenPresentOnDisk() {
-        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+        guard !isSilkCIMockEnvironment else { return }
         let sampleURL = URL(fileURLWithPath: "/Volumes/HDD2T/影音娱乐/TEST/00002.m2ts")
         guard FileManager.default.isReadableFile(atPath: sampleURL.path) else { return }
 

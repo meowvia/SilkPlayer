@@ -1586,7 +1586,7 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         XCTAssertTrue(SilkMediaRegionFilter.other.matches(countryCodes: ["IN"]))
         XCTAssertFalse(SilkMediaRegionFilter.other.matches(countryCodes: ["JP"]))
 
-        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != "true" else { return }
+        guard !isSilkCIMockEnvironment else { return }
 
         // 2. Verify NFO <country> parsing and SQLite persistence on real SilkCoreKit
         let nfoContent = """
