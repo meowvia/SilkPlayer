@@ -77,6 +77,33 @@ final class BugFixVerificationTests: XCTestCase {
         XCTAssertNil(UpdateService.extractSHA256(from: ["sha256": ""]))
     }
 
+    func testUpdateNotesParserSeparatesHeadingBulletsAndParagraphs() {
+        let zh = """
+        SilkPlayer 2.6.0 更新内容：
+        • 媒体库新增 WebDAV、Jellyfin、Emby 协议支持
+        • 新增 7 天全功能 SilkPlayer Pro 免费体验
+
+        - IPTV 节目单（EPG）
+        补充说明
+        """
+        XCTAssertEqual(SilkUpdateNotesParser.parse(zh), [
+            .heading("SilkPlayer 2.6.0 更新内容："),
+            .bullet("媒体库新增 WebDAV、Jellyfin、Emby 协议支持"),
+            .bullet("新增 7 天全功能 SilkPlayer Pro 免费体验"),
+            .bullet("IPTV 节目单（EPG）"),
+            .paragraph("补充说明")
+        ])
+
+        let en = """
+        What's New in 2.6.0:
+        * Redesigned media spec icons
+        """
+        XCTAssertEqual(SilkUpdateNotesParser.parse(en), [
+            .heading("What's New in 2.6.0:"),
+            .bullet("Redesigned media spec icons")
+        ])
+    }
+
     @MainActor
     func testAppendLiveCuePreservesTextBeyond300AndCapsBitmap() {
         let model = SilkSubtitleModel()

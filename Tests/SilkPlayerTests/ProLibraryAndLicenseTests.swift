@@ -506,7 +506,7 @@ final class ProLibraryAndLicenseTests: XCTestCase {
 
         let singleMovie = try XCTUnwrap(engine.items.first(where: { $0.path == singleMovieFile.path }))
         XCTAssertEqual(singleMovie.kind, .movie)
-        XCTAssertEqual(singleMovie.title, "Inception (2010)")
+        XCTAssertEqual(singleMovie.title, "Inception")
 
         let movieA = try XCTUnwrap(engine.items.first(where: { $0.path == multiMovieA.path }))
         XCTAssertEqual(movieA.kind, .movie)
@@ -518,13 +518,13 @@ final class ProLibraryAndLicenseTests: XCTestCase {
 
         let seriesEp1 = try XCTUnwrap(engine.items.first(where: { $0.path == ep1.path }))
         XCTAssertEqual(seriesEp1.kind, .seriesEpisode)
-        XCTAssertEqual(seriesEp1.seriesName, "三体 (2023)")
+        XCTAssertEqual(seriesEp1.seriesName, "三体")
         XCTAssertEqual(seriesEp1.seasonNumber, 1)
         XCTAssertEqual(seriesEp1.episodeNumber, 1)
 
         let seriesEp2 = try XCTUnwrap(engine.items.first(where: { $0.path == ep2.path }))
         XCTAssertEqual(seriesEp2.kind, .seriesEpisode)
-        XCTAssertEqual(seriesEp2.seriesName, "三体 (2023)")
+        XCTAssertEqual(seriesEp2.seriesName, "三体")
         XCTAssertEqual(seriesEp2.seasonNumber, 1)
         XCTAssertEqual(seriesEp2.episodeNumber, 2)
     }
@@ -1648,4 +1648,370 @@ final class ProLibraryAndLicenseTests: XCTestCase {
         manager.unregisterSession(id: session.id)
         XCTAssertFalse(manager.hasPendingFiles)
     }
+
+    func testProTrialActivationAdvanceWarningSilentExpiryAndPaidOverride() async throws {
+        guard !isCIMockEnvironment else { return }
+
+        let privateKey = Curve25519.Signing.PrivateKey()
+        let pubBase64 = privateKey.publicKey.rawRepresentation.base64EncodedString()
+        let engine = SilkProLicenseEngine(
+            publicKeyBase64: pubBase64,
+            endpointBase: "https://example.invalid",
+            hardwareId: "hw-trial-unit",
+            usePersistentStorage: false
+        )
+
+        // 1. Default-locked initial state
+        XCTAssertFalse(engine.isProActive)
+        XCTAssertFalse(engine.isPaidProActive)
+        XCTAssertFalse(engine.isTrialActive)
+        XCTAssertEqual(engine.pendingTrialEvent, .none)
+
+        let now = Date().timeIntervalSince1970
+
+        // 2. First-time trial activation emits welcomeStarted
+        engine.applyTrialSyncOutcome(
+            serverStatus: "active",
+            active: true,
+            isNew: true,
+            scope: "test_unit",
+            durationSeconds: 1800,
+            warnBeforeSeconds: 2,
+            startedAt: now,
+            expiresAt: now + 3,
+            remainingSeconds: 3,
+            serverTime: now
+        )
+        XCTAssertTrue(engine.isProActive)
+        XCTAssertTrue(engine.isTrialActive)
+        XCTAssertFalse(engine.isPaidProActive)
+        XCTAssertEqual(engine.pendingTrialEvent, .welcomeStarted(durationSeconds: 1800))
+
+        // 3. Re-sync with isNew=false does not re-emit welcomeStarted
+        engine.consumePendingTrialEvent()
+        engine.applyTrialSyncOutcome(
+            serverStatus: "active",
+            active: true,
+            isNew: false,
+            scope: "test_unit",
+            durationSeconds: 1800,
+            warnBeforeSeconds: 2,
+            startedAt: now,
+            expiresAt: now + 3,
+            remainingSeconds: 3,
+            serverTime: now
+        )
+        XCTAssertEqual(engine.pendingTrialEvent, .none)
+
+        // 4. Advance warning fires once while trial is still active (remaining <= 2s)
+        let warnDeadline = Date().addingTimeInterval(2.5)
+        while engine.pendingTrialEvent == .none && Date() < warnDeadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard case .expiringSoon(let warnRemaining) = engine.pendingTrialEvent else {
+            XCTFail("Expected expiringSoon event, got \(engine.pendingTrialEvent)")
+            return
+        }
+        XCTAssertGreaterThan(warnRemaining, 0)
+        XCTAssertLessThanOrEqual(warnRemaining, 2)
+        XCTAssertTrue(engine.isProActive)
+        engine.consumePendingTrialEvent()
+
+        // 5. Actual expiry switches silently back to basic edition (NO popup event)
+        let expiryDeadline = Date().addingTimeInterval(3.5)
+        while engine.isTrialActive && Date() < expiryDeadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertFalse(engine.isProActive)
+        XCTAssertFalse(engine.isTrialActive)
+        XCTAssertEqual(engine.trialRemainingSeconds, 0)
+        XCTAssertEqual(engine.pendingTrialEvent, .none)
+
+        // 6. Server disabled immediately locks an active trial silently
+        engine.applyTrialSyncOutcome(
+            serverStatus: "active",
+            active: true,
+            isNew: false,
+            scope: "test_unit_disabled",
+            durationSeconds: 1800,
+            warnBeforeSeconds: 180,
+            remainingSeconds: 1800,
+            serverTime: now
+        )
+        XCTAssertTrue(engine.isTrialActive)
+        engine.applyTrialSyncOutcome(
+            serverStatus: "disabled",
+            active: false,
+            isNew: false,
+            scope: "test_unit_disabled",
+            durationSeconds: 1800,
+            warnBeforeSeconds: 180,
+            remainingSeconds: 0,
+            serverTime: now
+        )
+        XCTAssertFalse(engine.isProActive)
+        XCTAssertFalse(engine.isTrialActive)
+        XCTAssertEqual(engine.pendingTrialEvent, .none)
+
+        // 7. Paid Ed25519 receipt overrides trial and is never downgraded by expired trial response
+        let validToken = try signTestReceipt(privateKey: privateKey, hardwareId: "hw-trial-unit")
+        let outcome = await engine.activate(licenseKey: validToken)
+        if case .success = outcome {
+            XCTAssertTrue(engine.isPaidProActive)
+            XCTAssertFalse(engine.isTrialActive)
+            XCTAssertTrue(engine.isProActive)
+        } else {
+            XCTFail("Expected valid Ed25519 token to succeed, got \(outcome)")
+        }
+
+        engine.applyTrialSyncOutcome(
+            serverStatus: "expired",
+            active: false,
+            isNew: false,
+            scope: "test_unit",
+            durationSeconds: 1800,
+            warnBeforeSeconds: 180,
+            remainingSeconds: 0,
+            serverTime: now
+        )
+        XCTAssertTrue(engine.isPaidProActive)
+        XCTAssertTrue(engine.isProActive)
+    }
+
+    @MainActor
+    func testTrialMissedAdvanceReminderMutualExclusionAndSingleFire() {
+        let now = Date().timeIntervalSince1970
+
+        // Case A: Trial was active, app closed before advance warning, next launch returns expired -> emit expiredNotice once
+        let missedEngine = SilkProLicenseEngine(
+            endpointBase: "https://example.invalid",
+            hardwareId: "hw-missed-warn",
+            usePersistentStorage: false
+        )
+        missedEngine.applyTrialSyncOutcome(
+            serverStatus: "active",
+            active: true,
+            isNew: true,
+            scope: "test_missed_1d",
+            durationSeconds: 86400,
+            warnBeforeSeconds: 7200,
+            remainingSeconds: 86400,
+            serverTime: now
+        )
+        XCTAssertEqual(missedEngine.pendingTrialEvent, .welcomeStarted(durationSeconds: 86400))
+        missedEngine.consumePendingTrialEvent()
+
+        missedEngine.applyTrialSyncOutcome(
+            serverStatus: "expired",
+            active: false,
+            isNew: false,
+            scope: "test_missed_1d",
+            durationSeconds: 86400,
+            warnBeforeSeconds: 7200,
+            remainingSeconds: 0,
+            serverTime: now + 90000
+        )
+        XCTAssertEqual(missedEngine.pendingTrialEvent, .expiredNotice)
+        XCTAssertFalse(missedEngine.isProActive)
+        missedEngine.consumePendingTrialEvent()
+
+        // Repeating expired sync must never re-emit expiredNotice
+        missedEngine.applyTrialSyncOutcome(
+            serverStatus: "expired",
+            active: false,
+            isNew: false,
+            scope: "test_missed_1d",
+            durationSeconds: 86400,
+            warnBeforeSeconds: 7200,
+            remainingSeconds: 0,
+            serverTime: now + 95000
+        )
+        XCTAssertEqual(missedEngine.pendingTrialEvent, .none)
+
+        // Case B: Advance warning already fired -> subsequent expired sync stays silent (strict mutual exclusion)
+        let warnedEngine = SilkProLicenseEngine(
+            endpointBase: "https://example.invalid",
+            hardwareId: "hw-warned-first",
+            usePersistentStorage: false
+        )
+        warnedEngine.applyTrialSyncOutcome(
+            serverStatus: "active",
+            active: true,
+            isNew: false,
+            scope: "test_warned_1d",
+            durationSeconds: 86400,
+            warnBeforeSeconds: 7200,
+            remainingSeconds: 3600,
+            serverTime: now
+        )
+        XCTAssertEqual(warnedEngine.pendingTrialEvent, .expiringSoon(remainingSeconds: 3600))
+        warnedEngine.consumePendingTrialEvent()
+
+        warnedEngine.applyTrialSyncOutcome(
+            serverStatus: "expired",
+            active: false,
+            isNew: false,
+            scope: "test_warned_1d",
+            durationSeconds: 86400,
+            warnBeforeSeconds: 7200,
+            remainingSeconds: 0,
+            serverTime: now + 4000
+        )
+        XCTAssertEqual(warnedEngine.pendingTrialEvent, .none)
+
+        // Case C: Fresh/wiped install with no local wasActive flag returning expired stays silent
+        let wipedEngine = SilkProLicenseEngine(
+            endpointBase: "https://example.invalid",
+            hardwareId: "hw-wiped-expired",
+            usePersistentStorage: false
+        )
+        wipedEngine.applyTrialSyncOutcome(
+            serverStatus: "expired",
+            active: false,
+            isNew: false,
+            scope: "test_wiped_1d",
+            durationSeconds: 86400,
+            warnBeforeSeconds: 7200,
+            remainingSeconds: 0,
+            serverTime: now
+        )
+        XCTAssertEqual(wipedEngine.pendingTrialEvent, .none)
+    }
+
+    @MainActor
+    func testRevokeProPlaybackFeaturesOnExpiryResetsActiveEffects() {
+        let player = PlayerCore()
+        player.isHDREnabled = true
+        let renderView = SilkMetalRenderView()
+        renderView.isQualityEnhancementEnabled = true
+        renderView.isAmbientLetterboxEnabled = true
+
+        player.revokeProPlaybackFeaturesOnExpiry()
+
+        XCTAssertFalse(player.isHDREnabled)
+        XCTAssertFalse(player.isEnhanceTrialCountdownVisible)
+        XCTAssertFalse(player.isEnhanceTrialUpsellVisible)
+        XCTAssertNil(player.enhanceTrialRemainingSeconds)
+    }
+
+    func testTrialCountdownPublishThrottleReducesMultiDayRedrawsWhilePreservingFinalHourPrecision() {
+        // 剩余 >= 1 小时：跨分钟边界（604800 -> 604799）刷新，同分钟内不重复触发发布
+        XCTAssertTrue(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 604800, newSeconds: 604799))
+        XCTAssertFalse(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 604799, newSeconds: 604750))
+        XCTAssertTrue(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 604740, newSeconds: 604739))
+        // 从 1 小时边界进入最后 1 小时：必须刷新
+        XCTAssertTrue(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 3600, newSeconds: 3599))
+        // 最后 1 小时内每秒变化都刷新，相同值不刷新
+        XCTAssertTrue(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 120, newSeconds: 119))
+        XCTAssertTrue(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 3, newSeconds: 2))
+        XCTAssertFalse(SilkProLicenseEngine.shouldPublishTrialRemainingUpdate(previous: 2, newSeconds: 2))
+    }
+
+    #if !GITHUB_ACTIONS
+    func testWorkLevelPrimaryCategoryAndModelHelpers() {
+        let movie = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "https://nas.local/%E7%94%B5%E5%BD%B1/Arrival%20(2016).mkv",
+            fileName: "Arrival (2016).mkv",
+            title: "Arrival",
+            kind: .movie,
+            genres: ["科幻", "剧情"],
+            userTags: [],
+            releaseYear: nil,
+            tmdbId: 329865
+        )
+        XCTAssertEqual(SilkVideoPrimaryCategory.classify(item: movie), .movie)
+        XCTAssertEqual(movie.effectiveYear, 2016)
+        XCTAssertEqual(movie.allClassificationTags, ["科幻", "剧情"])
+
+        let movieTitleYearOverridesFile = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Movies/Demo.2020.mkv",
+            fileName: "Demo.2020.mkv",
+            title: "Demo (2024)",
+            kind: .movie,
+            genres: ["Action"],
+            userTags: ["Action", "Fav"],
+            releaseYear: 1800
+        )
+        XCTAssertEqual(movieTitleYearOverridesFile.effectiveYear, 2024)
+        XCTAssertEqual(movieTitleYearOverridesFile.allClassificationTags, ["Action", "Fav"])
+
+        let manyTags = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Movies/Many.mkv",
+            fileName: "Many.mkv",
+            title: "Many",
+            kind: .movie,
+            genres: ["G1", "G2", "G3", "G4", "G5"],
+            userTags: ["G2", "U1", "U2", "U3", "U4", "U1"],
+            releaseYear: 2023
+        )
+        XCTAssertEqual(manyTags.effectiveYear, 2023)
+        XCTAssertEqual(manyTags.allClassificationTags, ["G1", "G2", "G3", "G4", "G5", "U1", "U2", "U3", "U4"])
+
+        let animeByPercentEncodedDir = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "https://nas.local/%E5%8A%A8%E6%BC%AB/Frieren/S01E01.mkv",
+            fileName: "S01E01.mkv",
+            title: "Frieren",
+            kind: .seriesEpisode
+        )
+        XCTAssertEqual(SilkVideoPrimaryCategory.classify(item: animeByPercentEncodedDir), .anime)
+
+        let docEp = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Shows/Nature/S01E01.mkv",
+            fileName: "S01E01.mkv",
+            title: "Nature",
+            kind: .seriesEpisode,
+            genres: ["Documentary"]
+        )
+        let docEp2 = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Shows/Nature/S01E02.mkv",
+            fileName: "S01E02.mkv",
+            title: "Nature",
+            kind: .seriesEpisode,
+            genres: ["Documentary"]
+        )
+        let mixedEp = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Shows/Nature/S01E03.mkv",
+            fileName: "S01E03.mkv",
+            title: "Nature",
+            kind: .seriesEpisode,
+            genres: ["Drama"]
+        )
+        XCTAssertEqual(SilkVideoPrimaryCategory.classify(episodes: [docEp, docEp2, mixedEp]), .documentary)
+
+        let variety = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Shows/Talk/E01.mkv",
+            fileName: "E01.mkv",
+            title: "Late Show",
+            kind: .seriesEpisode,
+            genres: ["Talk"]
+        )
+        XCTAssertEqual(SilkVideoPrimaryCategory.classify(item: variety), .variety)
+
+        let concert = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "https://nas.local/%E6%BC%94%E5%94%B1%E4%BC%9A/Live2025.mkv",
+            fileName: "Live2025.mkv",
+            title: "Live Tour",
+            kind: .movie
+        )
+        XCTAssertEqual(SilkVideoPrimaryCategory.classify(item: concert), .concert)
+
+        let unknown = SilkMediaLibraryRecord(
+            sourceId: "s1",
+            path: "/Misc/RandomClip.mkv",
+            fileName: "RandomClip.mkv",
+            title: "RandomClip",
+            kind: .movie
+        )
+        XCTAssertEqual(SilkVideoPrimaryCategory.classify(item: unknown), .other)
+    }
+    #endif
 }

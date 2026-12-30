@@ -1,65 +1,91 @@
-# SilkPlayer 2.6.0 更新说明 / Release Notes
+SilkPlayer 2.6.0 更新说明 / Release Notes
 
-## 版本概括 / Overview
-SilkPlayer 2.6.0 重点补齐杜比视界 Profile 7 硬解直通、Pro 多协议媒体库（WebDAV 与 Jellyfin / Emby）、IPTV 电子节目单（EPG）、外挂 `.sup` 蓝光字幕支持以及播放列表/音乐模式手动拖动排序，同时精简播放顶栏并优化媒体属性弹窗视觉体验、安全性与稳定性。
+版本概括 / Overview
+SilkPlayer 2.6.0 新增 WebDAV、Jellyfin、Emby 三大媒体源协议支持并改版媒体库界面，推出 7 天全功能 SilkPlayer Pro 免费体验，同时带来全新的影片规格图标、杜比视界 Profile 7 硬件直通、IPTV 节目单和字幕位置调整等功能，整体播放与使用体验进一步提升。
+SilkPlayer 2.6.0 adds WebDAV, Jellyfin, and Emby support with a redesigned Media Library interface, launches a 7-day full-featured SilkPlayer Pro free trial, and introduces redesigned media spec icons, Dolby Vision Profile 7 hardware passthrough, IPTV program guides, subtitle position adjustment, and overall playback improvements.
 
-SilkPlayer 2.6.0 adds real-time Dolby Vision Profile 7 to 8.1 hardware passthrough, multi-protocol Pro Media Library support (WebDAV and Jellyfin / Emby), IPTV EPG program guides, external `.sup` Blu-ray PGS subtitle playback, and manual drag-and-drop reordering for playlists and Music Mode, alongside playback HUD refinements, improved visual polish, and stability/security fixes.
+更新 / What's New
+1. 媒体库新增 WebDAV、Jellyfin、Emby 协议（Pro）：左侧媒体源边栏支持直连 WebDAV 及 Jellyfin、Emby 媒体服务器，账号密码加密保存，扫描 WebDAV 时可直接读取本地 NFO 资料与海报；Jellyfin 和 Emby 支持按源切换实时浏览与本地媒体库两种模式。
+WebDAV, Jellyfin, and Emby Support (Pro): Connect directly to WebDAV, Jellyfin, and Emby servers from the sidebar with encrypted credentials; WebDAV scans read local NFO files and artwork directly, and Jellyfin and Emby support switching per source between Live Browsing and Local Library modes.
 
----
+2. 媒体库界面改版（Pro）：精简为单行筛选与排序栏，适配 4 套深浅色主题；新增实时浏览首页（含继续观看横排、动态分类与海报评分展示）、目录浏览视图以及继续观看快速移除与清空操作，详情页浏览与选集交互更清爽。
+Redesigned Media Library UI (Pro): Streamlined single-row filter and sort bar adapted across 4 light and dark themes, a live browsing home view (with Continue Watching row, dynamic categories, and poster ratings), folder browsing view, quick Continue Watching removal and clear actions, and a cleaner detail view.
 
-## 更新 / What's New
-- **杜比视界 Profile 7 实时转 8.1 硬解直通 / Dolby Vision Profile 7 -> 8.1 Hardware Passthrough**：
-  - **中文**：基于闭源自研的 RPU 位流转换与增强层剥离管线（零新增第三方开源依赖），将 UHD 蓝光原盘 / REMUX 中的 Profile 7 实时转换为 macOS 原生支持的 Profile 8.1 并交由 `AVSampleBufferDisplayLayer` 硬解直通，降低播放功耗并保留动态元数据；异常码流自动回退 Metal 基础层渲染，媒体属性弹窗同步展示转换状态。
-  - **English**：Converts Blu-ray / REMUX Dolby Vision Profile 7 streams to Profile 8.1 in real time using an in-house RPU converter (zero new third-party dependencies) for native `AVSampleBufferDisplayLayer` hardware passthrough with dynamic metadata, automatic Metal fallback on malformed frames, and clear pipeline readout in Media Properties.
-- **Pro 媒体库多协议扩展与统一凭证托管 / Pro Media Library Multi-Protocol Expansion & Unified Credential Vault**：
-  - **中文**：左侧媒体源边栏新增 **WebDAV** 直连与 **Jellyfin / Emby** 媒体服务器接入，统一通过单主密钥 AES-GCM 加密的 `SilkCredentialVault` 托管连接凭证。WebDAV 直连扫描同时支持自动识别同目录/父目录 `.nfo` 元数据与旁挂海报、背景图及 ClearLogo（同名文件与 `poster.*` / `cover.*` / `folder.*`），无需额外重复请求。
-  - **English**：Adds direct **WebDAV** and **Jellyfin / Emby** media server sources to the unified sidebar, backed by single-key AES-GCM `SilkCredentialVault` secret storage. Direct WebDAV scans now recognize local `.nfo` metadata and sidecar posters, backdrops, and ClearLogos without extra directory round-trips.
-- **IPTV 电子节目单（EPG） / IPTV EPG Program Guide**：
-  - **中文**：直播中心、底栏播放条、右侧换台抽屉与快捷频道栏接入当前/下一档 EPG 节目信息展示，并优化取消加载与缓存落盘性能。
-  - **English**：Integrates current and upcoming EPG program listings across the Live center, bottom control bar, channel drawer, and quick channel dock, with improved cancellation handling and off-lock disk caching.
-- **外挂 `.sup`（蓝光 PGS）位图字幕支持 / External `.sup` (Blu-ray PGS) Subtitle Support**：
-  - **中文**：采用内存映射与按需 FFmpeg `pgssub` 解码（带轻量 LRU 缓存），支持播放中拖入或通过文件选择器加载外挂 `.sup` 蓝光位图字幕，并在字幕列表中标记为 `PGS`。
-  - **English**：Adds memory-mapped, on-demand FFmpeg `pgssub` decoding (with bounded LRU caching) for external `.sup` Blu-ray PGS bitmap subtitles via drag-and-drop or the file picker, labeled as `PGS` in the subtitle track list.
-- **播放列表与音乐模式手动拖动排序 / Playlist & Music Mode Drag-and-Drop Reordering**：
-  - **中文**：播放列表抽屉与纯音乐模式播放队列均支持直接拖动条目调整顺序（双播放列表模式与单列表统一模式均生效，保留当前播放索引与随机队列映射并自动持久化，搜索筛选态自动禁用拖动且不与外部文件拖入冲突）。
-  - **English**：Adds direct drag-and-drop reordering in both the playlist drawer and the Music Mode queue across dual-category and unified modes, preserving the active playing index, shuffle state, and persisted custom order while leaving external file drop untouched.
+3. 7 天全功能 SilkPlayer Pro 免费体验（Pro）：首次启动免注册自动开启，通过联网校验保障试用期准确且不采集隐私；到期前会提前提醒，到期后自动切回基础版，本地媒体库数据完整保留，日后在设置关于页激活即可恢复。
+7-Day Full-Featured SilkPlayer Pro Free Trial (Pro): Starts automatically on first launch with no sign-up required; verified online without collecting personal data, reminds you before expiry, and switches back to the basic edition while keeping local library data intact.
 
----
+4. 全新的影片规格图标：起播时在左上角放大展示 3 秒规格图标后自动收进标题栏，媒体属性窗口和 Pro 详情页同步焕新，详情页支持随深浅色主题自动换色。
+Redesigned Media Spec Icons: Shows enlarged spec icons in the top-left for 3 seconds on playback start before tucking into the title bar; also updated across Media Properties and Pro detail pages with Light and Dark theme support.
 
-## 优化 / Improvements
-- **播放顶栏精简与「媒体属性」弹窗视觉优化 / Playback Top Bar Refinement & Media Properties Polish**：
-  - **中文**：全屏模式下自动隐藏窗口置顶图钉并同步禁用置顶快捷键与菜单项，退回普通窗口后恢复原有偏好；移除顶栏独立媒体信息按钮，收口至播放器右键菜单一级项「媒体属性」（快捷键提示 `⌘I`，不设二级菜单），同时调整弹窗毛玻璃层序、透明度渐变、边框高光、卡片留白与文本对比度，提升不同画面背景下的可读性。
-  - **English**：Hides the Always-on-Top pin button in fullscreen (and suppresses its shortcut/menu toggle without altering saved preferences), removes the top bar inspector button in favor of a single-level right-click **Media Properties** item (`⌘I`), and refines the inspector's translucent material layering, spacing, and label contrast.
-- **非驻留关闭、海报缓存与更新交互打磨 / Close Behavior, Poster Cache & Update Polish**：
-  - **中文**：修复非驻留 Dock 模式下关闭窗口跳过保存播放列表的问题；优化 `CredentialVault` 解密快照缓存、竖版卡片悬停稳定性及详情页退出时的缩略图任务生命周期；修正 `UpdateService.hasPendingUpdate` 界面刷新与设置页更新按钮防连点，并限制纯音频模式下快捷键/滚轮音量上限为 `100%`。
-  - **English**：Ensures playlists save on window close when Dock-resident mode is disabled, caches `CredentialVault` decryption snapshots, stabilizes portrait card hover layout, avoids cancelling global thumbnail extraction on detail dismissal, fixes `UpdateService.hasPendingUpdate` UI refresh and update-button debouncing, and caps audio-only volume shortcuts/scroll at `100%`.
+5. 杜比视界 Profile 7 硬件直通（Pro）：支持将蓝光原盘和 REMUX 中的 Profile 7 实时转为 Profile 8.1 硬件直通播放，保留动态亮度色彩且更省电，不兼容片源自动切回普通模式。
+Dolby Vision Profile 7 Hardware Passthrough (Pro): Converts UHD Blu-ray and REMUX Profile 7 streams to Profile 8.1 in real time for lower-power hardware passthrough, falling back automatically for incompatible files.
 
----
+6. IPTV 节目单 EPG（Pro）：直播中心、底部播放栏、右侧换台列表和快捷频道栏均可直接显示当前及下一档节目名称。
+IPTV Program Guide EPG (Pro): Displays current and next program names in the Live center, bottom bar, channel drawer, and quick channel bar.
 
-## 修复 / Bug Fixes
-- **修复拖入外挂 `.sup` 及二进制字幕文件导致的崩溃 / Fix Crash When Dropping External `.sup` & Binary Subtitle Files**：
-  - **中文**：在字幕解析入口拦截 `.sup`、`.idx`、二进制 `.sub`、带 `PG` 头或包含空字节/超大载荷的文件，避免被误作为文本字幕全文读取与 SRT 解析造成主线程卡死或崩溃。
-  - **English**：Rejects `.sup`, `.idx`, binary `.sub`, `PG`-prefixed, NUL-containing, and oversized payloads before text subtitle parsing so malformed or binary subtitle files cannot freeze or crash the main thread.
-- **安全性、并发与播放稳定性修复 / Security, Concurrency & Playback Stability**：
-  - **中文**：跨源 HTTP 重定向时剥离 `Authorization`、`X-Emby-Token` 与 `Cookie` 请求头；远端海报磁盘缓存文件名改用完整 URL FNV-1a 哈希避免碰撞与路径风险；清理废弃的不安全 TLS 委托并限制单张远端海报载荷上限为 32 MB；修正 `SilkLiveEPGService` 取消处理与持锁写盘问题；恢复 Metal 远程缓冲阈值并兼容空 DM v2 杜比视界头部。
-  - **English**：Strips `Authorization`, `X-Emby-Token`, and `Cookie` headers on cross-origin HTTP redirects, switches remote poster disk cache keys to full-URL FNV-1a hashes, removes deprecated insecure TLS delegates, caps remote poster downloads at 32 MB, fixes `SilkLiveEPGService` cancellation and lock contention during disk writes, restores Metal remote buffer thresholds, and handles empty DM v2 Dolby Vision headers safely.
+7. 字幕系统支持上下位置调整：底栏字幕系统、顶部字幕菜单和右键菜单均新增字幕位置调节，支持把字幕下移至宽银幕下方黑边，控制栏出现时自动上移避让。
+Subtitle Vertical Position Adjustment: Adjust subtitle height from the bottom subtitle system, Subtitle menu bar, or context menu to move subtitles into widescreen black bars, lifting automatically when controls appear.
 
----
+8. 外挂 SUP 蓝光图片字幕：支持播放时拖入或手动载入外挂 SUP 字幕，并在字幕列表中标记为 PGS。
+External SUP Blu-ray Subtitles: Drag in or load external SUP image subtitles during playback, labeled as PGS.
 
-## 系统要求 / Requirements
-- **macOS**：macOS 14.0 (Sonoma) 或更高版本 / macOS 14.0 (Sonoma) or later
-- **架构 / Architecture**：Universal 通用二进制（支持 Apple Silicon 与 Intel 64 位） / Universal binary (Apple Silicon & Intel 64-bit)
+9. 播放列表与音乐模式拖拽排序：支持直接拖动调整顺序并持久保存，不打断当前播放，也不影响外部文件拖入。
+Playlist and Music Mode Drag Reordering: Drag items to reorder playlists and Music Mode queues with saved order and uninterrupted playback.
 
----
+10. 媒体库手动重新匹配影片（Pro）：影片右键菜单和详情页支持手动按片名、年份、类型重新搜索匹配资料，也可直接选用本地图片作为海报。
+Manual Identify and Rematch (Pro): Search by title, year, and type from card context menus or detail pages to update metadata and posters, or choose a local poster image.
 
-## 安装方式 / Installation
+优化 / Improvements
+1. 媒体库匹配与扫描优化（Pro）：提高自动匹配准确率，同名剧集按目录隔离海报；启动自动扫描跳过已确认无结果的旧条目，加快扫描速度。
+Media Library Matching and Scanning (Pro): Improved automatic matching and folder-isolated series posters; automatic startup scans skip older items already confirmed to have no match.
 
-### 中文安装说明
-1. 下载 `SilkPlayer-2.6.0-universal.dmg` 安装镜像。
-2. 双击打开后将 `SilkPlayer.app` 拖入 `Applications` 文件夹，勿直接在镜像内运行。
-3. 如首次启动遇到系统安全提示，可在终端执行 `xattr -rd com.apple.quarantine /Applications/SilkPlayer.app`，或在「访达 → 应用程序」按住 `Control` 键右键「打开」。
+2. 片名显示优化：更准确地去除文件名中的压制组、编码、音轨和来源标签，保留电影本身年份，大窗口下标题栏更宽。
+Cleaner Title Display: Better removal of release, codec, audio, and streaming tags while keeping movie years, with a wider title bar on large windows.
 
-### English Installation
-1. Download `SilkPlayer-2.6.0-universal.dmg`.
-2. Open the disk image and drag `SilkPlayer.app` into `Applications`. Do not run directly from the mounted DMG.
-3. If macOS Gatekeeper warns on first launch, Control-click `SilkPlayer` in `Applications` and choose "Open", or run `xattr -rd com.apple.quarantine /Applications/SilkPlayer.app`.
+3. 杜比视界与外接功放直通优化：优化 Profile 5 色彩信息显示与硬件直通开关切换速度；外接功放源码直通仅在设备支持时允许开启。
+Dolby Vision and External Receiver Passthrough: Refined Profile 5 color info and faster passthrough toggling; external receiver passthrough is only enabled when supported by the output device.
+
+4. 播放界面精简：全屏时自动隐藏窗口置顶按钮，退出后恢复；媒体属性移至右键菜单（快捷键 Cmd+I），并提升窗口文字清晰度。
+Cleaner Player Interface: Auto-hides the Always-on-Top pin in fullscreen, moves Media Properties to the right-click menu (Cmd+I), and improves window text clarity.
+
+5. 快进提示与按钮状态优化：控制栏隐藏时按方向键快进或快退仅在左上角显示时间提示并累加秒数，不弹出控制栏；直通开启期间画质增强 Pro 按钮自动变灰提示。
+Arrow-Key Seeking and Button State: Seeking while controls are hidden shows only the top-left time indicator with accumulated seconds; Picture Enhance Pro dims while hardware passthrough is active.
+
+6. 网络读取与节目单加载优化（Pro）：加强远程跳转与海报缓存安全，限制单张海报大小，加快节目单加载与取消速度。
+Networking and EPG Loading (Pro): Safer remote redirects and poster caching with size limits, plus faster EPG loading and cancellation.
+
+7. 播放控制与音量优化：改善关窗保存播放列表、检查更新状态刷新与快速快进稳定性；纯音频模式下音量上限锁定为 100%，窗口外移动鼠标不再误触发控制栏。
+Playback Controls and Audio Volume: Improved playlist saving on close, update checks, and rapid seeking; caps audio-only volume at 100% and ignores cursor movement outside the player window.
+
+修复 / Bug Fixes
+1. 修复杜比视界直通看片暂停后再继续播放报错并掉回普通模式的问题，同时支持休眠唤醒、跨屏及偶发异常后自动恢复。
+Fixed Dolby Vision passthrough failing and falling back to standard mode after pausing and resuming, with automatic recovery across sleep, wake, display changes, and occasional decode errors.
+
+2. 修复部分影片内置字幕偶尔同时叠出两行相同文字的问题。
+Fixed embedded subtitles occasionally displaying two identical lines at the same time.
+
+3. 修复把 SUP 等非文本字幕直接拖入播放窗口时识别出错的问题。
+Fixed detection errors when dropping SUP and other non-text subtitle files into the player window.
+
+4. 修复媒体库窗口模式下顶部电影和剧集切换按钮偏左的问题（Pro）。
+Fixed off-center Movies and Series switcher alignment in Media Library windowed mode (Pro).
+
+5. 修复浅色模式下底栏字幕系统和切换直播线路菜单出现白底色块、按钮文字看不清的问题。
+Fixed white patches and unreadable button text in the bottom subtitle system and live route switcher menus in Light mode.
+
+6. 修复若干其他细节问题。
+Fixed several other minor issues.
+
+系统要求 / Requirements
+macOS 14.0 及以上版本，通用二进制（支持 Apple Silicon 与 Intel 芯片）。
+macOS 14.0 or later, Universal binary (Apple Silicon and Intel).
+
+安装方式 / Installation
+1. 下载 SilkPlayer-2.6.0-universal.dmg 安装镜像。
+Download SilkPlayer-2.6.0-universal.dmg.
+
+2. 双击打开后将 SilkPlayer.app 拖入 Applications 文件夹，不要直接在镜像内运行。
+Open the disk image and drag SilkPlayer.app into Applications instead of running from the DMG.
+
+3. 首次启动如遇系统安全提示，可在应用程序中按住 Control 键右键打开，或在终端执行 xattr -rd com.apple.quarantine /Applications/SilkPlayer.app。
+If macOS Gatekeeper warns on first launch, Control-click SilkPlayer in Applications and choose Open, or run xattr -rd com.apple.quarantine /Applications/SilkPlayer.app.

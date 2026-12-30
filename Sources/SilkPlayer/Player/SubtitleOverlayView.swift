@@ -67,7 +67,9 @@ public struct SubtitleOverlayView: View {
                 viewH: viewH,
                 subtitleScale: player.subtitleScale,
                 isHUDVisible: player.isHUDVisible,
-                isFullscreen: player.isFullscreen
+                isFullscreen: player.isFullscreen,
+                subtitleVerticalOffset: player.subtitleVerticalOffset,
+                isAdjustingSubtitlePosition: player.isAdjustingSubtitlePosition
             )
             let textParts = subtitleModel.parts.filter { $0.text != nil }
             let topTextParts = textParts.filter { $0.textPosition?.verticalAlign == .top }
@@ -86,7 +88,18 @@ public struct SubtitleOverlayView: View {
                         let drawW = image.size.width * scaleX
                         let drawH = image.size.height * scaleY
                         let drawX = originX + (part.origin.x * scaleX) + (drawW * 0.5)
-                        let drawY = originY + (part.origin.y * scaleY) + (drawH * 0.5)
+                        let baseCenterY = originY + (part.origin.y * scaleY) + (drawH * 0.5)
+                        let drawY = Self.resolvedCanvasBitmapCenterY(
+                            baseCenterY: baseCenterY,
+                            drawH: drawH,
+                            partOriginY: part.origin.y,
+                            canvasHeight: canvas.height,
+                            renderedH: renderedH,
+                            viewH: viewH,
+                            verticalOffset: player.subtitleVerticalOffset,
+                            isHUDVisible: player.isHUDVisible,
+                            isAdjustingPosition: player.isAdjustingSubtitlePosition
+                        )
                         Image(nsImage: image)
                             .resizable()
                             .interpolation(.high)
@@ -141,9 +154,14 @@ public struct SubtitleOverlayView: View {
                         }
 
                         if !bottomTextParts.isEmpty {
-                            let bottomClearance: CGFloat = player.isHUDVisible ? 92.0 : 26.0
                             let videoBottomMargin = max(0.0, viewH - (originY + renderedH))
-                            let effectiveBottomPadding = max(bottomClearance, videoBottomMargin + 18.0)
+                            let effectiveBottomPadding = Self.resolvedBottomTextPadding(
+                                viewH: viewH,
+                                videoBottomMargin: videoBottomMargin,
+                                verticalOffset: player.subtitleVerticalOffset,
+                                isHUDVisible: player.isHUDVisible,
+                                isAdjustingPosition: player.isAdjustingSubtitlePosition
+                            )
                             let stableBottom = stabilizedBottomParts(bottomTextParts)
 
                             VStack(spacing: 2) {
@@ -167,6 +185,7 @@ public struct SubtitleOverlayView: View {
         }
         .allowsHitTesting(false)
         .animation(.easeInOut(duration: 0.18), value: player.isHUDVisible)
+        .animation(.easeInOut(duration: 0.12), value: player.isAdjustingSubtitlePosition)
         .onChange(of: subtitleModel.parts.map { $0.text?.string ?? "" }) { _, newTexts in
             let bottomKeys = subtitleModel.parts
                 .filter { $0.text != nil && $0.textPosition?.verticalAlign != .top && $0.textPosition?.verticalAlign != .center }
@@ -192,6 +211,62 @@ public struct SubtitleOverlayView: View {
         public let isFullFrame: Bool
     }
 
+    /// Computes effective bottom padding for bottom-aligned text subtitles.
+    /// Negative `verticalOffset` moves subtitles down into the bottom black bar (clamped to a safe 8pt floor).
+    /// When the HUD is visible and the user is not actively adjusting position, raises the floor to 92pt.
+    public static func resolvedBottomTextPadding(
+        viewH: CGFloat,
+        videoBottomMargin: CGFloat,
+        verticalOffset: Double,
+        isHUDVisible: Bool,
+        isAdjustingPosition: Bool
+    ) -> CGFloat {
+        let minBottom: CGFloat = 8.0
+        let defaultBottom = max(26.0, videoBottomMargin + 18.0)
+        let maxBottom = max(defaultBottom + 100.0, min(viewH * 0.45, defaultBottom + viewH * 0.25))
+        let clamped = max(-1.0, min(1.0, verticalOffset))
+        let userBottom: CGFloat
+        if clamped < 0 {
+            userBottom = defaultBottom + CGFloat(clamped) * max(0.0, defaultBottom - minBottom)
+        } else {
+            userBottom = defaultBottom + CGFloat(clamped) * max(0.0, maxBottom - defaultBottom)
+        }
+        let shouldAvoidHUD = isHUDVisible && !isAdjustingPosition
+        return shouldAvoidHUD ? max(userBottom, 92.0) : max(minBottom, userBottom)
+    }
+
+    /// Computes vertical center adjustment for libass ASS/SSA dialogue in the bottom half of the canvas.
+    /// Top/mid-screen positioned signs stay anchored at their original video coordinates.
+    public static func resolvedCanvasBitmapCenterY(
+        baseCenterY: CGFloat,
+        drawH: CGFloat,
+        partOriginY: CGFloat,
+        canvasHeight: CGFloat,
+        renderedH: CGFloat,
+        viewH: CGFloat,
+        verticalOffset: Double,
+        isHUDVisible: Bool,
+        isAdjustingPosition: Bool
+    ) -> CGFloat {
+        let clamped = max(-1.0, min(1.0, verticalOffset))
+        guard abs(clamped) >= 0.01, partOriginY >= canvasHeight * 0.50 else {
+            return baseCenterY
+        }
+        let minTopCenterY = 14.0 + (drawH * 0.5)
+        let safeBottomFloorY = viewH - ((isHUDVisible && !isAdjustingPosition) ? 94.0 : 14.0)
+        let maxBottomCenterY = max(minTopCenterY, safeBottomFloorY - (drawH * 0.5))
+
+        let targetCenterY: CGFloat
+        if clamped < 0 {
+            let maxDownRoom = max(0.0, (viewH - 14.0 - drawH * 0.5) - baseCenterY)
+            targetCenterY = baseCenterY + CGFloat(-clamped) * maxDownRoom
+        } else {
+            let upRange = max(60.0, renderedH * 0.22)
+            targetCenterY = baseCenterY - CGFloat(clamped) * upRange
+        }
+        return min(maxBottomCenterY, max(minTopCenterY, targetCenterY))
+    }
+
     /// Computes view-space rects for all active bitmap subtitles and resolves vertical collisions
     /// when multiple cues share horizontal space (e.g. bilingual multi-rect PGS or HUD-clamped lines).
     public static func resolveBitmapFrames(
@@ -206,13 +281,31 @@ public struct SubtitleOverlayView: View {
         viewH: CGFloat,
         subtitleScale: CGFloat,
         isHUDVisible: Bool,
-        isFullscreen: Bool
+        isFullscreen: Bool,
+        subtitleVerticalOffset: Double = 0.0,
+        isAdjustingSubtitlePosition: Bool = false
     ) -> [ResolvedBitmapFrame] {
         var items: [(part: SubtitlePart, image: NSImage, frame: CGRect, isFullFrame: Bool, minTopY: CGFloat)] = []
         items.reserveCapacity(bitmapParts.count)
 
+        let clampedOffset = max(-1.0, min(1.0, subtitleVerticalOffset))
+        let shouldAvoidHUD = isHUDVisible && !isAdjustingSubtitlePosition
         let minTopY = max(originY + 12.0, isFullscreen ? 16.0 : 44.0)
-        let hudFloorY = viewH - (isHUDVisible ? 94.0 : 24.0)
+        let hudFloorY = viewH - (shouldAvoidHUD ? 94.0 : 14.0)
+        let videoBottomEdge = originY + renderedH
+        let allowBlackBar = clampedOffset < -0.005
+
+        let userShiftY: CGFloat = {
+            if clampedOffset < 0 {
+                let bottomLimit = viewH - 14.0
+                let roomDown = max(0.0, bottomLimit - (videoBottomEdge - 12.0))
+                return CGFloat(-clampedOffset) * roomDown
+            } else if clampedOffset > 0 {
+                let upRange = max(60.0, renderedH * 0.22)
+                return -CGFloat(clampedOffset) * upRange
+            }
+            return 0.0
+        }()
 
         for part in bitmapParts {
             guard let image = part.image else { continue }
@@ -224,11 +317,15 @@ public struct SubtitleOverlayView: View {
                 let pgsAspect = imgW / max(1.0, imgH)
                 let fitW = renderedW * subtitleScale
                 let fitH = fitW / pgsAspect
-                let videoBottomMargin = max(0.0, viewH - (originY + renderedH))
-                let hudLiftOffset: CGFloat = isHUDVisible
+                let videoBottomMargin = max(0.0, viewH - videoBottomEdge)
+                let hudLiftOffset: CGFloat = shouldAvoidHUD
                     ? min(renderedH * 0.22, max(0.0, 94.0 - videoBottomMargin))
                     : 0.0
-                let centerY = max(originY + fitH * 0.5, originY + (renderedH / 2.0) - hudLiftOffset)
+                let baseCenterY = max(originY + fitH * 0.5, originY + (renderedH / 2.0) - hudLiftOffset)
+                let shiftedCenterY = baseCenterY + userShiftY
+                let minCenterY = 14.0 + fitH * 0.5
+                let maxCenterY = max(minCenterY, viewH - 14.0 - fitH * 0.5)
+                let centerY = min(maxCenterY, max(minCenterY, shiftedCenterY))
                 let rect = CGRect(
                     x: (viewW / 2.0) - (fitW / 2.0),
                     y: centerY - (fitH / 2.0),
@@ -255,9 +352,27 @@ public struct SubtitleOverlayView: View {
                 let subH = normH * renderedH * subtitleScale
                 let subCenterX = originX + (normX * renderedW) + (subW / 2.0)
 
-                let computedCenterY = originY + (normY * renderedH) + (subH / 2.0)
+                let isBottomZone = adjustedOriginY >= pgsCanvasH * 0.45
+                let baseCenterY = originY + (normY * renderedH) + (subH / 2.0)
+                let baseBottomY = baseCenterY + (subH / 2.0)
+                let safeBottomY = viewH - 8.0
+                let effectiveShiftY: CGFloat
+                if !isBottomZone {
+                    effectiveShiftY = 0.0
+                } else if clampedOffset < 0 {
+                    let roomDown = max(0.0, safeBottomY - baseBottomY)
+                    effectiveShiftY = CGFloat(-clampedOffset) * roomDown
+                } else if clampedOffset > 0 {
+                    let upRange = max(60.0, renderedH * 0.22)
+                    effectiveShiftY = -CGFloat(clampedOffset) * upRange
+                } else {
+                    effectiveShiftY = 0.0
+                }
+                let computedCenterY = baseCenterY + effectiveShiftY
                 let minTopCenterY = minTopY + (subH / 2.0)
-                let maxBottomCenterY = min(originY + renderedH - 12.0, hudFloorY) - (subH / 2.0)
+                let subFloorY = viewH - (shouldAvoidHUD ? 94.0 : 8.0)
+                let lowerBound = (allowBlackBar && isBottomZone) ? subFloorY : min(videoBottomEdge - 12.0, hudFloorY)
+                let maxBottomCenterY = lowerBound - (subH / 2.0)
                 let subCenterY = min(max(minTopCenterY, maxBottomCenterY), max(minTopCenterY, computedCenterY))
                 let rect = CGRect(
                     x: subCenterX - (subW / 2.0),
@@ -272,9 +387,24 @@ public struct SubtitleOverlayView: View {
                 let fitScale = min(renderedW / max(1.0, imgW), renderedH / max(1.0, imgH))
                 let subW = min(renderedW * 0.85, imgW * fitScale)
                 let subH = max(1.0, subW * (imgH / max(1.0, imgW)))
-                let case3FloorY = viewH - (isHUDVisible ? 94.0 : 26.0)
+                let safeBottomY = viewH - 8.0
+                let defaultFloorY = viewH - 26.0
+                let defaultBottomY = min(videoBottomEdge - 18.0, defaultFloorY)
+                let hudFloorYCase3 = viewH - 94.0
                 let minTopCenterY = minTopY + (subH / 2.0)
-                let targetCenterY = max(minTopCenterY, min(originY + renderedH - 18.0, case3FloorY) - (subH / 2.0))
+                let desiredBottomY: CGFloat
+                if clampedOffset < 0 {
+                    let roomDown = max(0.0, safeBottomY - defaultBottomY)
+                    desiredBottomY = defaultBottomY + CGFloat(-clampedOffset) * roomDown
+                } else if clampedOffset > 0 {
+                    let upRange = max(60.0, renderedH * 0.22)
+                    desiredBottomY = defaultBottomY - CGFloat(clampedOffset) * upRange
+                } else {
+                    desiredBottomY = defaultBottomY
+                }
+                let effectiveFloorY = shouldAvoidHUD ? hudFloorYCase3 : safeBottomY
+                let targetBottomY = min(effectiveFloorY, desiredBottomY)
+                let targetCenterY = max(minTopCenterY, targetBottomY - (subH / 2.0))
                 let rect = CGRect(
                     x: (viewW / 2.0) - (subW / 2.0),
                     y: targetCenterY - (subH / 2.0),

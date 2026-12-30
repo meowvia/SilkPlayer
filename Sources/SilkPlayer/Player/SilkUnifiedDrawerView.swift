@@ -1053,7 +1053,7 @@ public struct SilkMediaInspectorView: View {
                 .truncationMode(.tail)
 
             if let path = player.currentFilePath {
-                Text(URL(fileURLWithPath: path).lastPathComponent)
+                Text(inspectorSourceDisplayName(for: path))
                     .font(.system(size: 10.5))
                     .foregroundColor(.white.opacity(0.58))
                     .lineLimit(1)
@@ -1094,11 +1094,13 @@ public struct SilkMediaInspectorView: View {
                         : tel.videoCodecDescription
                     inspectorRow(label: L10n.localized("silk.app.ui.codec", defaultValue: "Codec"), value: codecDesc)
 
-                    let decoderText = tel.videoDecoderMode.isEmpty ? player.hwdecCurrent : tel.videoDecoderMode
+                    let decoderText = (tel.videoDecoderMode.isEmpty ? player.hwdecCurrent : tel.videoDecoderMode)
+                        .replacingOccurrences(of: " -> ", with: " → ")
                     inspectorRow(
                         label: L10n.localized("silk.app.ui.decoder", defaultValue: "Decoder"),
                         value: decoderText,
-                        highlight: tel.isHardwareDecoding ? .green : .orange
+                        highlight: tel.isHardwareDecoding ? .green : .orange,
+                        singleLine: true
                     )
 
                     if !tel.videoPixelFormat.isEmpty {
@@ -1127,16 +1129,32 @@ public struct SilkMediaInspectorView: View {
                         highlight: (player.isDolbyVision || player.isHDRContent) ? .orange : nil
                     )
 
-                    if !tel.colorPrimaries.isEmpty {
-                        inspectorRow(label: L10n.localized("silk.app.ui.color_primaries", defaultValue: "Color Primaries"), value: tel.colorPrimaries)
-                    }
+                    let isDVP5Passthrough = tel.videoDecoderMode.contains("DV P5")
+                    if isDVP5Passthrough {
+                        inspectorRow(
+                            label: L10n.localized("silk.app.ui.color_primaries", defaultValue: "Color Primaries"),
+                            value: "Dolby Vision (IPT-PQ-C2)"
+                        )
+                        inspectorRow(
+                            label: L10n.localized("silk.app.ui.transfer_curve", defaultValue: "Transfer Curve"),
+                            value: L10n.localized("silk.app.ui.dynamic_metadata_passthrough", defaultValue: "Dynamic Metadata Passthrough")
+                        )
+                    } else {
+                        if !tel.colorPrimaries.isEmpty {
+                            inspectorRow(label: L10n.localized("silk.app.ui.color_primaries", defaultValue: "Color Primaries"), value: tel.colorPrimaries)
+                        }
 
-                    if !tel.colorTransfer.isEmpty {
-                        inspectorRow(label: L10n.localized("silk.app.ui.transfer_curve", defaultValue: "Transfer Curve"), value: tel.colorTransfer)
+                        if !tel.colorTransfer.isEmpty {
+                            inspectorRow(label: L10n.localized("silk.app.ui.transfer_curve", defaultValue: "Transfer Curve"), value: tel.colorTransfer)
+                        }
                     }
 
                     if isFullDetail && !tel.colorSpaceName.isEmpty {
-                        inspectorRow(label: L10n.localized("silk.app.ui.color_matrix", defaultValue: "Color Matrix"), value: tel.colorSpaceName)
+                        let isDVP5 = isDVP5Passthrough || tel.colorPrimaries.contains("IPT-PQ-C2")
+                        let colorMatrixText: String = (isDVP5 && tel.colorSpaceName.hasPrefix("Auto"))
+                            ? tel.colorSpaceName.replacingOccurrences(of: "Auto", with: "IPT-PQ-C2")
+                            : tel.colorSpaceName
+                        inspectorRow(label: L10n.localized("silk.app.ui.color_matrix", defaultValue: "Color Matrix"), value: colorMatrixText)
                     }
                 }
             }
@@ -1243,7 +1261,47 @@ public struct SilkMediaInspectorView: View {
     @ViewBuilder
     private var inspectorCardsStack: some View {
         let isFullDetail = (displayTier == .full)
+        let activeAudioCodec = player.audioTracks.first(where: { $0.id == player.selectedAudioTrackId })?.codec ?? ""
+        let emblemBadges = SilkCinemaBadgeParser.buildMacInspectorBadges(
+            videoWidth: player.videoWidth,
+            videoHeight: player.videoHeight,
+            isDolbyVision: player.isDolbyVision,
+            isHDRContent: player.isHDRContent,
+            hdrFormatString: player.hdrFormatString,
+            isHardwareDynamicVisionActive: player.isHardwareDynamicVisionActive,
+            isSpatialAudioEnabled: AppSettings.shared.spatialAudioEnabled,
+            isLiveStream: player.isLiveStream,
+            isAudioOnly: player.isAudioOnly,
+            videoCodec: player.videoCodec,
+            activeAudioCodec: activeAudioCodec,
+            telemetry: player.mediaTelemetry
+        )
         VStack(alignment: .leading, spacing: isFullDetail ? 10 : 8) {
+            if !emblemBadges.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .center, spacing: 10) {
+                        ForEach(Array(emblemBadges.enumerated()), id: \.offset) { index, badge in
+                            if index > 0 {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.18))
+                                    .frame(width: 1, height: SilkCinemaEmblemScale.compact.dividerHeight)
+                            }
+                            SilkCinemaEmblemView(badge: badge, scale: .compact, appearance: .opticalDark)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7)
+                )
+            }
+
             // Section 1: Video Specs (Strictly aligned with top-left HUD capsule)
             inspectorCard(
                 title: L10n.videoInformation,
@@ -1265,7 +1323,7 @@ public struct SilkMediaInspectorView: View {
                 let dynamicRangeValue: String = {
                     if player.isDolbyVision {
                         if player.mediaTelemetry.videoDecoderMode.contains("DV P7 -> P8.1") {
-                            return "Dolby Vision P7 -> P8.1"
+                            return "Dolby Vision P7 → P8.1"
                         }
                         return player.hdrFormatString.isEmpty ? "Dolby Vision" : player.hdrFormatString
                     } else if player.isHDRContent {
@@ -1419,11 +1477,12 @@ public struct SilkMediaInspectorView: View {
                 }
             }
 
-            // Section 3: File Source (full detail shows path + Finder; focused shows filename only)
+            // Section 3: File Source (full detail shows path + Finder for local files; focused shows title/filename only)
             if let path = player.currentFilePath {
+                let isRemoteSource = MediaFileClassifier.isNetworkStreamPath(path)
                 inspectorCard(title: L10n.localized("silk.app.ui.media_source", defaultValue: "Media Source"), icon: "externaldrive.fill") {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(URL(fileURLWithPath: path).lastPathComponent)
+                        Text(inspectorSourceDisplayName(for: path))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.white.opacity(0.92))
                             .lineLimit(1)
@@ -1437,31 +1496,43 @@ public struct SilkMediaInspectorView: View {
                                 .truncationMode(.middle)
                                 .textSelection(.enabled)
 
-                            HStack {
-                                Spacer()
-                                Button(action: {
-                                    let url = URL(fileURLWithPath: path)
-                                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                                }) {
-                                    HStack(spacing: 4) {
-                                        SilkGlassSystemIcon("folder", size: 14, tint: .white.opacity(0.85))
-                                        Text(L10n.localized("silk.app.ui.finder", defaultValue: "Finder"))
+                            if !isRemoteSource {
+                                HStack {
+                                    Spacer()
+                                    Button(action: {
+                                        let url = URL(fileURLWithPath: path)
+                                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                                    }) {
+                                        HStack(spacing: 4) {
+                                            SilkGlassSystemIcon("folder", size: 14, tint: .white.opacity(0.85))
+                                            Text(L10n.localized("silk.app.ui.finder", defaultValue: "Finder"))
+                                        }
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(.white.opacity(0.75))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(Color.white.opacity(0.08)))
                                     }
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundColor(.white.opacity(0.75))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                                .padding(.top, 2)
                             }
-                            .padding(.top, 2)
                         }
                     }
                 }
             }
         }
         .padding(isFullDetail ? 12 : 10)
+    }
+
+    private func inspectorSourceDisplayName(for path: String) -> String {
+        if MediaFileClassifier.isNetworkStreamPath(path) {
+            let trimmed = player.mediaTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return URL(fileURLWithPath: path).lastPathComponent
     }
 
     private func inspectorCard<Content: View>(
@@ -1504,18 +1575,20 @@ public struct SilkMediaInspectorView: View {
         }
     }
 
-    private func inspectorRow(label: String, value: String, highlight: Color? = nil) -> some View {
+    private func inspectorRow(label: String, value: String, highlight: Color? = nil, singleLine: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(label)
                 .font(.system(size: 10.5, weight: .regular))
                 .foregroundColor(.white.opacity(0.56))
+                .layoutPriority(1)
             Spacer(minLength: 8)
             Text(value)
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .monospacedDigit()
                 .foregroundColor(highlight ?? .white.opacity(0.92))
                 .multilineTextAlignment(.trailing)
-                .lineLimit(2)
+                .lineLimit(singleLine ? 1 : 2)
+                .minimumScaleFactor(singleLine ? 0.78 : 1.0)
         }
         .padding(.vertical, 1)
     }

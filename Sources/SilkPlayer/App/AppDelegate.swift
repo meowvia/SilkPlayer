@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import SilkCoreKit
 
 @MainActor
@@ -9,6 +10,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lifecycleObservers: [any NSObjectProtocol] = []
     private var backgroundReclaimTask: Task<Void, Never>?
     private var foregroundIdleReclaimTask: Task<Void, Never>?
+    private var trialEventCancellable: AnyCancellable?
+    private var licenseStatusCancellable: AnyCancellable?
+    private var wasProActive: Bool = false
     private static let backgroundReclaimDebounceNanoseconds: UInt64 = 2_000_000_000
     private static let foregroundIdleReclaimNanoseconds: UInt64 = 45_000_000_000
 
@@ -85,8 +89,58 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             UpdateService.shared.performColdStartCheckIfNeeded()
         }
 
+        if !PlayerWindowManager.isRunningTests {
+            setupProTrialObservers()
+            SilkProLicenseEngine.shared.syncTrialOnLaunchIfNeeded()
+        }
+
         installMemoryPressureObserverIfNeeded()
         installLibraryIdleReclaimObserversIfNeeded()
+    }
+
+    private func setupProTrialObservers() {
+        wasProActive = SilkProLicenseEngine.shared.isProActive
+        licenseStatusCancellable = SilkProLicenseEngine.shared.$status
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in
+                guard let self else { return }
+                let isNowPro = status.isProActive
+                let previouslyPro = self.wasProActive
+                self.wasProActive = isNowPro
+                SilkProIconManager.syncApplicationIcon(isProActive: isNowPro)
+                if previouslyPro && !isNowPro {
+                    PlayerWindowManager.shared.handleProAccessRevoked()
+                } else if !previouslyPro && isNowPro {
+                    PlayerWindowManager.shared.applyHardwareDynamicVision(AppSettings.shared.hardwareDynamicVisionEnabled)
+                }
+            }
+
+        trialEventCancellable = SilkProLicenseEngine.shared.$pendingTrialEvent
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] event in
+                guard event != .none else { return }
+                SilkProLicenseEngine.shared.consumePendingTrialEvent()
+                self?.presentTrialEventAlert(event)
+            }
+    }
+
+    private func presentTrialEventAlert(_ event: SilkProTrialEvent) {
+        switch event {
+        case .none:
+            return
+        case .welcomeStarted:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                SilkTrialNoticeWindowController.present(event: event)
+            }
+        case .expiringSoon:
+            SilkTrialNoticeWindowController.present(event: event)
+        case .expiredNotice:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                SilkTrialNoticeWindowController.present(event: event)
+            }
+        @unknown default:
+            return
+        }
     }
 
     private func installMemoryPressureObserverIfNeeded() {

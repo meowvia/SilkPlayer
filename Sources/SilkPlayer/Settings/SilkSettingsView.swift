@@ -14,6 +14,7 @@ public struct SilkSettingsView: View {
     @ObservedObject var licenseEngine = SilkProLicenseEngine.shared
     @ObservedObject var libraryEngine = SilkMediaLibraryEngine.shared
     @ObservedObject var scraperService = SilkMetadataScraperService.shared
+    @StateObject private var audioCapability = SilkAudioOutputCapabilityMonitor()
     @AppStorage(SilkLibraryTheme.userDefaultsKey) private var selectedThemeRaw: String = SilkLibraryTheme.shenghui.rawValue
 
     @State private var selectedTab: Int = 0
@@ -220,23 +221,6 @@ public struct SilkSettingsView: View {
                 Button(L10n.localized("silk.app.ui.ok", defaultValue: "OK"), role: .cancel) {}
             } message: {
                 Text(L10n.localized("silk.app.ui.all_media_playback_positions_and_hist_615daa", defaultValue: "All media playback positions and history have been cleared."))
-            }
-            .alert(
-                L10n.localizedFormat(
-                    "silk.app.fmt.update_available_title",
-                    defaultFormat: "New version %@ is available. Update now?",
-                    updateService.latestVersion ?? ""
-                ),
-                isPresented: $updateService.isShowingUpdateAlert
-            ) {
-                Button(L10n.localized("silk.app.ui.yes", defaultValue: "Yes")) {
-                    updateService.userAcceptedUpdate()
-                }
-                Button(L10n.localized("silk.app.ui.no", defaultValue: "No"), role: .cancel) {
-                    updateService.userDeclinedUpdate()
-                }
-            } message: {
-                Text(updateService.formattedAlertMessage(for: updateService.latestVersion ?? ""))
             }
             .alert(
                 L10n.localized("silk.app.ui.you_re_up_to_date", defaultValue: "You're up to date"),
@@ -737,9 +721,12 @@ public struct SilkSettingsView: View {
 
                     settingsToggleRow(
                         title: L10n.localized("silk.app.ui.hardware_dynamic_vision_passthrough", defaultValue: "Hardware Dynamic Vision Passthrough"),
-                        subtitle: L10n.localized("silk.app.ui.direct_avsamplebufferdisplaylayer_pas_4749a4", defaultValue: "Direct AVSampleBufferDisplayLayer passthrough for Dolby Vision P5/P8.1/P8.4 & HDR10+ (bypasses Metal enhancement & ambient fill)"),
-                        isOn: $settings.hardwareDynamicVisionEnabled
+                        subtitle: L10n.localized("silk.app.ui.direct_avsamplebufferdisplaylayer_pas_4749a4", defaultValue: "Direct passthrough for Dolby Vision P5/P7/P8.1/P8.4 & HDR10+ (prioritized when available; pauses Picture Enhance & Ambient Letterbox Fill)"),
+                        showProBadge: true,
+                        isOn: proFeatureBinding($settings.hardwareDynamicVisionEnabled)
                     )
+                    .disabled(!licenseEngine.isProActive)
+                    .opacity(licenseEngine.isProActive ? 1.0 : 0.72)
 
                     cardRowDivider
 
@@ -752,9 +739,10 @@ public struct SilkSettingsView: View {
                     cardRowDivider
 
                     settingsToggleRow(
-                        title: L10n.localized("silk.app.ui.exclusive_bitstream_passthrough", defaultValue: "Exclusive Bitstream Passthrough"),
-                        subtitle: L10n.localized("silk.app.ui.uses_coreaudio_hog_mode_via_optical_u_4b5e03", defaultValue: "Uses CoreAudio Hog Mode via optical/USB/HDMI for external AV receivers"),
-                        isOn: $settings.bitstreamPassthroughEnabled
+                        title: L10n.localized("silk.app.ui.exclusive_bitstream_passthrough", defaultValue: "AV Receiver Passthrough (AC-3 / DTS)"),
+                        subtitle: bitstreamPassthroughSubtitle,
+                        isOn: bitstreamPassthroughToggleBinding,
+                        isDisabled: !audioCapability.supportsBitstreamPassthrough
                     )
 
                     cardRowDivider
@@ -914,24 +902,59 @@ public struct SilkSettingsView: View {
         }
     }
 
+    private func formattedTrialRemainingText(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        if clamped >= 86400 {
+            let days = Int64(clamped / 86400)
+            let hours = Int64((clamped % 86400) / 3600)
+            return L10n.localizedFormat(
+                "silk.app.fmt.trial_countdown_days_hours",
+                defaultFormat: "Pro Trial · %lldd %lldh left",
+                days,
+                hours
+            )
+        } else if clamped >= 3600 {
+            let hours = Int64(clamped / 3600)
+            let mins = Int64((clamped % 3600) / 60)
+            return L10n.localizedFormat(
+                "silk.app.fmt.trial_countdown_hours_mins",
+                defaultFormat: "Pro Trial · %lldh %lldm left",
+                hours,
+                mins
+            )
+        } else {
+            let mins = Int64(clamped / 60)
+            let secs = Int64(clamped % 60)
+            return L10n.localizedFormat(
+                "silk.app.fmt.trial_countdown_mins_secs",
+                defaultFormat: "Pro Trial · %02lldm %02llds left",
+                mins,
+                secs
+            )
+        }
+    }
+
     @ViewBuilder
     private var proActivationPromptCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                SilkGlassSystemIcon("key.horizontal", size: 16.5, tint: isProThemed ? currentTheme.accentColor : Color.accentColor)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.localized("silk.app.ui.activate_pro_features", defaultValue: "Activate Pro Features"))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(primaryTextColor)
+        VStack(alignment: licenseEngine.isTrialActive ? .center : .leading, spacing: 8) {
+            if licenseEngine.isTrialActive {
+                VStack(alignment: .center, spacing: 3) {
+                    HStack(spacing: 6) {
+                        SilkGlassSystemIcon("clock.badge.checkmark", size: 15.5, tint: .orange)
+                        Text(formattedTrialRemainingText(seconds: licenseEngine.trialRemainingSeconds))
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundColor(.orange)
+                    }
 
                     Text(L10n.localizedFormat("silk.app.fmt.version_label", defaultFormat: "Version %@", appVersionLabel))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(secondaryTextColor)
 
                     Text(L10n.localized("silk.app.ui.enter_an_activation_key_for_local_ext_8ac745", defaultValue: "Enter an activation key for local, external drive, and NAS media library plus Music Mode."))
-                    .font(.system(size: 10.5))
-                    .foregroundColor(secondaryTextColor)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(secondaryTextColor)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
 
                     if let cached = UserDefaults.standard.string(forKey: "silk.pro.lastActiveReceipt"), !cached.isEmpty {
                         Button {
@@ -944,11 +967,44 @@ public struct SilkSettingsView: View {
                                 .font(.system(size: 11))
                         }
                         .buttonStyle(.link)
-                        .padding(.top, 2)
+                        .padding(.top, 1)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .center)
+            } else {
+                HStack(spacing: 8) {
+                    SilkGlassSystemIcon("key.horizontal", size: 16.5, tint: isProThemed ? currentTheme.accentColor : Color.accentColor)
 
-                Spacer()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.localized("silk.app.ui.activate_pro_features", defaultValue: "Activate Pro Features"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(primaryTextColor)
+
+                        Text(L10n.localizedFormat("silk.app.fmt.version_label", defaultFormat: "Version %@", appVersionLabel))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(secondaryTextColor)
+
+                        Text(L10n.localized("silk.app.ui.enter_an_activation_key_for_local_ext_8ac745", defaultValue: "Enter an activation key for local, external drive, and NAS media library plus Music Mode."))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(secondaryTextColor)
+
+                        if let cached = UserDefaults.standard.string(forKey: "silk.pro.lastActiveReceipt"), !cached.isEmpty {
+                            Button {
+                                Task {
+                                    _ = await licenseEngine.activate(licenseKey: cached)
+                                    SilkProIconManager.syncApplicationIcon(isProActive: true)
+                                }
+                            } label: {
+                                Text(L10n.localized("silk.app.ui.restore_pro_activation", defaultValue: "Restore Pro Activation"))
+                                    .font(.system(size: 11))
+                            }
+                            .buttonStyle(.link)
+                            .padding(.top, 2)
+                        }
+                    }
+
+                    Spacer()
+                }
             }
 
             HStack(spacing: 8) {
@@ -1264,7 +1320,36 @@ public struct SilkSettingsView: View {
         }
     }
 
-    private func settingsToggleRow(title: String, subtitle: String, showProBadge: Bool = false, isOn: Binding<Bool>) -> some View {
+    private var bitstreamPassthroughToggleBinding: Binding<Bool> {
+        Binding(
+            get: { audioCapability.supportsBitstreamPassthrough ? settings.bitstreamPassthroughEnabled : false },
+            set: { newValue in
+                guard audioCapability.supportsBitstreamPassthrough else { return }
+                settings.bitstreamPassthroughEnabled = newValue
+            }
+        )
+    }
+
+    private var bitstreamPassthroughSubtitle: String {
+        if audioCapability.supportsBitstreamPassthrough {
+            return L10n.localized(
+                "silk.app.ui.bitstream_supported_subtitle",
+                defaultValue: "Supported; takes exclusive output (adjust volume on receiver)"
+            )
+        }
+        if settings.bitstreamPassthroughEnabled {
+            return L10n.localized(
+                "silk.app.ui.bitstream_fallback_subtitle",
+                defaultValue: "Unsupported by current device; using standard output"
+            )
+        }
+        return L10n.localized(
+            "silk.app.ui.bitstream_unsupported_subtitle",
+            defaultValue: "Unsupported by current device (requires HDMI/optical receiver)"
+        )
+    }
+
+    private func settingsToggleRow(title: String, subtitle: String, showProBadge: Bool = false, isOn: Binding<Bool>, isDisabled: Bool = false) -> some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 5) {
@@ -1286,6 +1371,7 @@ public struct SilkSettingsView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .disabled(isDisabled)
         }
         .frame(minHeight: 34)
     }
@@ -1357,7 +1443,7 @@ public struct SilkSettingsView: View {
 
             // Header: App Icon + Title with Pro Badge + Slogan
             VStack(spacing: 6) {
-                if let appIcon = SilkProIconManager.currentDisplayIcon(isProActive: licenseEngine.isProActive) {
+                if let appIcon = SilkProIconManager.currentDisplayIcon(isProActive: licenseEngine.isPaidProActive) {
                     Image(nsImage: appIcon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -1366,12 +1452,12 @@ public struct SilkSettingsView: View {
                         .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 3)
                         .overlay(
                             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .stroke(licenseEngine.isProActive ? Color(red: 0.86, green: 0.20, blue: 0.24).opacity(0.38) : Color.white.opacity(0.12), lineWidth: 1)
+                                .stroke(licenseEngine.isPaidProActive ? Color(red: 0.86, green: 0.20, blue: 0.24).opacity(0.38) : Color.white.opacity(0.12), lineWidth: 1)
                         )
                 }
 
                 HStack(alignment: .top, spacing: 5) {
-                    if licenseEngine.isProActive {
+                    if licenseEngine.isPaidProActive {
                         // Invisible symmetrical placeholder to guarantee SilkPlayer stays 100% centered with Logo
                         proSuperscriptBadge
                             .hidden()
@@ -1381,7 +1467,7 @@ public struct SilkSettingsView: View {
                         .font(.system(size: 21, weight: .bold))
                         .foregroundColor(.primary)
 
-                    if licenseEngine.isProActive {
+                    if licenseEngine.isPaidProActive {
                         proSuperscriptBadge
                             .offset(y: -4)
                     }
@@ -1396,7 +1482,7 @@ public struct SilkSettingsView: View {
 
             // License Activation & Purchase
             settingsFormCard {
-                if licenseEngine.isProActive {
+                if licenseEngine.isPaidProActive {
                     VStack(spacing: 5) {
                         HStack(spacing: 6) {
                             SilkGlassSystemIcon("checkmark.seal.fill", size: 16, tint: Color.green)

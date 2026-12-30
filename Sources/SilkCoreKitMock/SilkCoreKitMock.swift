@@ -245,6 +245,15 @@ public struct SilkPacketQueue<Element> {
         storage.append(element)
     }
 
+    public mutating func prepend(_ element: Element) {
+        if head > 0 {
+            head -= 1
+            storage[head] = element
+        } else {
+            storage.insert(element, at: 0)
+        }
+    }
+
     public mutating func dequeue() -> Element? {
         guard head < storage.count else { return nil }
         let element = storage[head]
@@ -494,6 +503,77 @@ public final class SilkPlayerEngine: ObservableObject {
             resumePassthroughClock: isPassthrough,
             notifyPlaying: true
         )
+    }
+
+    nonisolated public static func evaluatePassthroughPostDequeueActionForTesting(
+        isRunning: Bool,
+        isEnginePlaying: Bool,
+        isSeeking: Bool,
+        isPassthroughMode: Bool
+    ) -> String {
+        guard isRunning, !isSeeking, isPassthroughMode else {
+            return "discard"
+        }
+        if !isEnginePlaying {
+            return "requeueAtFront"
+        }
+        return "proceed"
+    }
+
+    nonisolated public static func evaluatePassthroughDecodeFailureDecisionForTesting(
+        alreadyFallbackDisabled: Bool,
+        isPassthroughMode: Bool,
+        isRunning: Bool,
+        hasDisplayedFrame: Bool,
+        canSeekRecover: Bool,
+        recoveryInProgress: Bool,
+        recoveryCount: Int,
+        maxRecoveryAttempts: Int = 1,
+        secondsSinceLastRecovery: Double? = nil,
+        recoveryCooldownResetSeconds: Double = 30.0
+    ) -> String {
+        guard !alreadyFallbackDisabled, isPassthroughMode, isRunning else {
+            return "ignore"
+        }
+        if recoveryInProgress {
+            return "ignore"
+        }
+        let effectiveRecoveryCount: Int
+        if recoveryCount > 0,
+           let elapsed = secondsSinceLastRecovery,
+           elapsed >= recoveryCooldownResetSeconds {
+            effectiveRecoveryCount = 0
+        } else {
+            effectiveRecoveryCount = recoveryCount
+        }
+        if hasDisplayedFrame && canSeekRecover && effectiveRecoveryCount < maxRecoveryAttempts {
+            return "attemptRecovery"
+        }
+        return "fallbackToMetal"
+    }
+
+    nonisolated public static func evaluatePassthroughFlushResumeDecisionForTesting(
+        alreadyFallbackDisabled: Bool,
+        isPassthroughMode: Bool,
+        isRunning: Bool,
+        canSeekRecover: Bool,
+        recoveryInProgress: Bool,
+        recentFlushResumeCount: Int,
+        maxFlushResumesInWindow: Int = 3
+    ) -> String {
+        guard !alreadyFallbackDisabled, isPassthroughMode, isRunning else {
+            return "ignore"
+        }
+        if recoveryInProgress {
+            return "ignore"
+        }
+        guard canSeekRecover else {
+            return "fallbackToMetal"
+        }
+        if recentFlushResumeCount < maxFlushResumesInWindow {
+            return "flushAndSeek"
+        }
+        return "fallbackToMetal"
     }
 
     nonisolated public static func applyAudioSoftLimiterForTesting(samples: inout [Float]) {
@@ -757,6 +837,8 @@ public final class SilkPlayerWrapper: NSObject, ObservableObject {
     public var isLiveStream: Bool { engine.isLiveStream }
     public var isSeekable: Bool { engine.isSeekable }
     public var isRemoteSource: Bool { false }
+    public var bufferedAheadDuration: TimeInterval { 0 }
+    public var networkIngressBytesPerSecond: Double { 0 }
     public var attachedPictureData: Data? { engine.attachedPictureData }
     public var fontAttachments: [SilkFontAttachment] { [] }
     public var audioRhythmBands: [Float] { [0.4, 0.6, 0.3, 0.7, 0.5, 0.4, 0.3] }
@@ -783,6 +865,20 @@ public final class SilkPlayerWrapper: NSObject, ObservableObject {
 }
 
 @MainActor
+public final class SilkAudioOutputCapabilityMonitor: ObservableObject {
+    @Published public private(set) var supportsBitstreamPassthrough: Bool = false
+
+    public init() {}
+
+    public static func currentOutputSupportsBitstreamPassthrough() -> Bool {
+        false
+    }
+
+    public func refresh() {
+        supportsBitstreamPassthrough = false
+    }
+}
+
 public final class SilkPlayerLayer: NSObject, SilkEngineDelegate {
     public let player: SilkPlayerWrapper
     public weak var delegate: (any SilkPlayerLayerDelegate)?
@@ -793,6 +889,8 @@ public final class SilkPlayerLayer: NSObject, SilkEngineDelegate {
     public var isLiveStream: Bool { player.isLiveStream }
     public var isSeekable: Bool { player.isSeekable }
     public var isRemoteSource: Bool { player.isRemoteSource }
+    public var bufferedAheadDuration: TimeInterval { player.bufferedAheadDuration }
+    public var networkIngressBytesPerSecond: Double { player.networkIngressBytesPerSecond }
     public var attachedPictureData: Data? { player.attachedPictureData }
     public var fontAttachments: [SilkFontAttachment] { player.fontAttachments }
     public var audioRhythmBands: [Float] { player.audioRhythmBands }
@@ -1121,7 +1219,19 @@ public enum SilkSubtitleParser {
     public static func parseSRT(_ text: String) -> [SubtitleCue] { [] }
     public static func parseVTT(_ text: String) -> [SubtitleCue] { [] }
     public static func parseASS(_ text: String) -> [SubtitleCue] { [] }
-    public static func cleanSubtitleText(_ s: String) -> String { s }
+    static func normalizeLineEndings(_ s: String) -> String {
+        guard s.utf8.contains(0x0D) else { return s }
+        return s.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+    public static func cleanSubtitleText(_ s: String) -> String {
+        normalizeLineEndings(s)
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\{[^}]+\\}", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\N", with: "\n")
+            .replacingOccurrences(of: "\\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     public static func parseASSPosition(from text: String) -> TextPosition? {
         if text.contains("\\an7") || text.contains("\\an8") || text.contains("\\an9") {
             return TextPosition(verticalAlign: .top)
@@ -1171,6 +1281,25 @@ public final class SilkSubtitleModel: ObservableObject {
 
     public func appendLiveASSPacket(_ packet: SilkASSPacket, streamIndex: Int32? = nil) {}
 
+    nonisolated public static func shouldProbeWebDAVSubtitles(for mediaURL: URL) -> Bool {
+        guard let scheme = mediaURL.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            return false
+        }
+        let path = mediaURL.path.lowercased()
+        let query = (mediaURL.query ?? "").lowercased()
+        if path.contains("/videos/") && (path.contains("/stream") || path.contains("/master.m3u8")) {
+            return false
+        }
+        if path.contains("/items/") && path.contains("/download") {
+            return false
+        }
+        let mediaServerQueryMarkers = ["mediasourceid=", "static=true", "api_key=", "x-emby-token=", "playsessionid="]
+        if mediaServerQueryMarkers.contains(where: { query.contains($0) }) {
+            return false
+        }
+        return true
+    }
+
     nonisolated public static func resolveMountedVolumeURL(
         forSMBURL smbURL: URL,
         mountedVolumes: [(mountPoint: URL, remountURL: URL)]? = nil
@@ -1212,7 +1341,19 @@ public final class SilkSubtitleModel: ObservableObject {
             return []
         }
         let matching = activeInfo.cues.filter { $0.startTime <= effectiveTime && effectiveTime <= $0.endTime }
-        let newParts = matching.map { cue in
+        var seenTextKeys = Set<String>()
+        var dedupedCues: [SubtitleCue] = []
+        dedupedCues.reserveCapacity(matching.count)
+        for cue in matching {
+            if cue.image == nil {
+                let key = "\(Self.alignmentKey(for: cue.position))\u{1F}\(Self.normalizedComparableText(cue.text))"
+                if !seenTextKeys.insert(key).inserted {
+                    continue
+                }
+            }
+            dedupedCues.append(cue)
+        }
+        let newParts = dedupedCues.map { cue in
             SubtitlePart(
                 image: cue.image,
                 origin: cue.origin,
@@ -1266,6 +1407,16 @@ public final class SilkSubtitleModel: ObservableObject {
         }
         if changed {
             updateActiveSubtitles()
+        }
+    }
+    nonisolated private static func normalizedComparableText(_ text: String) -> String {
+        SilkSubtitleParser.normalizeLineEndings(text).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    nonisolated private static func alignmentKey(for position: TextPosition?) -> String {
+        switch position?.verticalAlign ?? .bottom {
+        case .top: return "top"
+        case .center: return "center"
+        case .bottom: return "bottom"
         }
     }
     @discardableResult
@@ -1322,15 +1473,32 @@ public final class SilkSubtitleModel: ObservableObject {
             return true
         }
 
-        let isDuplicate = cues.contains { existing in
-            guard existing.image == nil else { return false }
-            guard abs(existing.startTime - incoming.startTime) < 0.05 else { return false }
+        let incomingNormText = Self.normalizedComparableText(incoming.text)
+        for i in cues.indices {
+            let existing = cues[i]
+            guard existing.image == nil else { continue }
             let sameAlign = existing.position?.verticalAlign == incoming.position?.verticalAlign
                 || existing.position == nil
                 || incoming.position == nil
-            return existing.text == incoming.text && sameAlign
+            guard sameAlign else { continue }
+            guard Self.normalizedComparableText(existing.text) == incomingNormText else { continue }
+
+            let timeDelta = abs(existing.startTime - incoming.startTime)
+            let intervalsOverlap = max(existing.startTime, incoming.startTime) <= min(existing.endTime, incoming.endTime)
+            guard timeDelta <= 0.25 || intervalsOverlap else { continue }
+
+            let mergedStart = min(existing.startTime, incoming.startTime)
+            let mergedEnd = max(existing.endTime, incoming.endTime)
+            if mergedStart != existing.startTime || mergedEnd != existing.endTime {
+                cues[i] = existing.withTimeRange(startTime: mergedStart, endTime: mergedEnd)
+                if i > 0 && cues[i].startTime < cues[i - 1].startTime {
+                    cues.sort { $0.startTime < $1.startTime }
+                }
+                return true
+            }
+            return false
         }
-        guard !isDuplicate else { return false }
+
         let needsSort = cues.last.map { incoming.startTime < $0.startTime } ?? false
         cues.append(incoming)
         if needsSort {
@@ -1567,14 +1735,69 @@ public struct SilkProReceipt: Codable, Sendable, Equatable {
     }
 }
 
+public struct SilkProTrialInfo: Codable, Sendable, Equatable {
+    public let scope: String
+    public let startedAt: Date
+    public let expiresAt: Date
+    public let durationSeconds: Int
+    public let warnBeforeSeconds: Int
+    public let serverTimeAtSync: Date
+    public let isFirstActivation: Bool
+
+    public init(
+        scope: String,
+        startedAt: Date,
+        expiresAt: Date,
+        durationSeconds: Int,
+        warnBeforeSeconds: Int,
+        serverTimeAtSync: Date,
+        isFirstActivation: Bool
+    ) {
+        self.scope = scope
+        self.startedAt = startedAt
+        self.expiresAt = expiresAt
+        self.durationSeconds = durationSeconds
+        self.warnBeforeSeconds = warnBeforeSeconds
+        self.serverTimeAtSync = serverTimeAtSync
+        self.isFirstActivation = isFirstActivation
+    }
+}
+
+public enum SilkProTrialEvent: Sendable, Equatable {
+    case none
+    case welcomeStarted(durationSeconds: Int)
+    case expiringSoon(remainingSeconds: Int)
+    case expiredNotice
+}
+
 public enum SilkProLicenseStatus: Sendable, Equatable {
     case unlicensed
+    case trial(SilkProTrialInfo)
     case activated(SilkProReceipt)
     case invalid(String)
 
     public var isProActive: Bool {
+        switch self {
+        case .activated, .trial:
+            return true
+        case .unlicensed, .invalid:
+            return false
+        }
+    }
+
+    public var isPaidProActive: Bool {
         if case .activated = self { return true }
         return false
+    }
+
+    public var isTrialActive: Bool {
+        if case .trial = self { return true }
+        return false
+    }
+
+    public var trialInfo: SilkProTrialInfo? {
+        if case let .trial(info) = self { return info }
+        return nil
     }
 
     public var receipt: SilkProReceipt? {
@@ -1605,16 +1828,27 @@ public final class SilkProLicenseEngine: ObservableObject {
     public static let shared = SilkProLicenseEngine()
     public static let defaultPublicKeyBase64 = ""
     public static let defaultEndpointBase = "https://silkplayer.com/api/license"
+    public static let productionSevenDayWarnBeforeSeconds: Int = 2 * 3600
+    public static let testThirtyMinWarnBeforeSeconds: Int = 3 * 60
 
     @Published public private(set) var status: SilkProLicenseStatus = .unlicensed
     @Published public private(set) var isProcessing: Bool = false
     @Published public private(set) var lastErrorMessage: String? = nil
+    @Published public private(set) var trialRemainingSeconds: Int = 0
+    @Published public private(set) var trialDurationSeconds: Int = 0
+    @Published public private(set) var pendingTrialEvent: SilkProTrialEvent = .none
     @Published public var purchaseURLString: String = ""
 
     public var activationEndpoint: String
     public let hardwareId: String
+    private var shownWelcomeScopes: Set<String> = []
+    private var shownExpiringSoonScopes: Set<String> = []
+    private var seenActiveScopes: Set<String> = []
+    private var shownExpiredNoticeScopes: Set<String> = []
 
     public var isProActive: Bool { status.isProActive }
+    public var isPaidProActive: Bool { status.isPaidProActive }
+    public var isTrialActive: Bool { status.isTrialActive }
     public var activeReceipt: SilkProReceipt? { status.receipt }
     public var purchaseURL: URL? {
         let trimmed = purchaseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1634,6 +1868,17 @@ public final class SilkProLicenseEngine: ObservableObject {
 
     public static func resolveHardwareFingerprint() -> String { "mock-hw-id" }
 
+    nonisolated public static func shouldPublishTrialRemainingUpdate(
+        previous: Int,
+        newSeconds: Int
+    ) -> Bool {
+        guard newSeconds != previous else { return false }
+        if newSeconds < 3600 || previous < 3600 {
+            return true
+        }
+        return (newSeconds / 60) != (previous / 60)
+    }
+
     public func verifySignedToken(_ token: String) -> Result<SilkProReceipt, SilkLicenseVerificationError> {
         .failure(.malformedToken)
     }
@@ -1652,6 +1897,72 @@ public final class SilkProLicenseEngine: ObservableObject {
 
     public func clearError() {
         lastErrorMessage = nil
+    }
+
+    public func syncTrialOnLaunchIfNeeded() {}
+
+    public func syncTrialNow() async {}
+
+    public func consumePendingTrialEvent() {
+        pendingTrialEvent = .none
+    }
+
+    public func applyTrialSyncOutcome(
+        serverStatus: String,
+        active: Bool,
+        isNew: Bool,
+        scope: String,
+        durationSeconds: Int,
+        warnBeforeSeconds: Int? = nil,
+        startedAt: TimeInterval? = nil,
+        expiresAt: TimeInterval? = nil,
+        remainingSeconds: Int,
+        serverTime: TimeInterval
+    ) {
+        guard !isPaidProActive else { return }
+        let resolvedDuration = max(durationSeconds, remainingSeconds)
+        let resolvedWarn = max(
+            0,
+            warnBeforeSeconds ?? (resolvedDuration >= 86400
+                ? Self.productionSevenDayWarnBeforeSeconds
+                : Self.testThirtyMinWarnBeforeSeconds)
+        )
+        if serverStatus == "active", active, remainingSeconds > 0 {
+            let syncDate = Date(timeIntervalSince1970: serverTime)
+            let info = SilkProTrialInfo(
+                scope: scope,
+                startedAt: startedAt.map { Date(timeIntervalSince1970: $0) } ?? syncDate,
+                expiresAt: expiresAt.map { Date(timeIntervalSince1970: $0) } ?? syncDate.addingTimeInterval(TimeInterval(remainingSeconds)),
+                durationSeconds: resolvedDuration,
+                warnBeforeSeconds: resolvedWarn,
+                serverTimeAtSync: syncDate,
+                isFirstActivation: isNew
+            )
+            trialDurationSeconds = resolvedDuration
+            trialRemainingSeconds = remainingSeconds
+            status = .trial(info)
+            seenActiveScopes.insert(scope)
+            if isNew && !shownWelcomeScopes.contains(scope) {
+                shownWelcomeScopes.insert(scope)
+                pendingTrialEvent = .welcomeStarted(durationSeconds: resolvedDuration)
+            } else if resolvedWarn > 0,
+                      remainingSeconds <= resolvedWarn,
+                      !shownExpiringSoonScopes.contains(scope),
+                      !shownExpiredNoticeScopes.contains(scope) {
+                shownExpiringSoonScopes.insert(scope)
+                pendingTrialEvent = .expiringSoon(remainingSeconds: remainingSeconds)
+            }
+        } else {
+            trialRemainingSeconds = 0
+            status = .unlicensed
+            if serverStatus == "expired",
+               seenActiveScopes.contains(scope),
+               !shownExpiringSoonScopes.contains(scope),
+               !shownExpiredNoticeScopes.contains(scope) {
+                shownExpiredNoticeScopes.insert(scope)
+                pendingTrialEvent = .expiredNotice
+            }
+        }
     }
 }
 
@@ -1715,6 +2026,7 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
     public var mediaServerUsername: String?
     public var mediaServerAllowInsecureTLS: Bool?
     public var mediaServerLibraryIds: [String]?
+    public var mediaServerUseLocalIndex: Bool?
     public var bookmarkData: Data?
     public var autoScan: Bool
     public var includedRelativePaths: [String]
@@ -1738,6 +2050,7 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
         mediaServerUsername: String? = nil,
         mediaServerAllowInsecureTLS: Bool? = nil,
         mediaServerLibraryIds: [String]? = nil,
+        mediaServerUseLocalIndex: Bool? = nil,
         bookmarkData: Data? = nil,
         autoScan: Bool = true,
         includedRelativePaths: [String] = [],
@@ -1760,6 +2073,7 @@ public struct SilkLibrarySource: Identifiable, Codable, Sendable, Equatable {
         self.mediaServerUsername = mediaServerUsername
         self.mediaServerAllowInsecureTLS = mediaServerAllowInsecureTLS
         self.mediaServerLibraryIds = mediaServerLibraryIds
+        self.mediaServerUseLocalIndex = mediaServerUseLocalIndex
         self.bookmarkData = bookmarkData
         self.autoScan = autoScan
         self.includedRelativePaths = includedRelativePaths
@@ -1830,6 +2144,38 @@ public enum SilkWebDAVError: Error, LocalizedError, Sendable, Equatable {
     case xmlParseFailed(String)
     case networkError(String)
     case timeout
+    case cancelled
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidURL(let raw):
+            return "Invalid WebDAV URL: \(raw)"
+        case .authenticationRequired:
+            return "WebDAV server requires authentication."
+        case .unauthorized:
+            return "WebDAV authentication failed (401)."
+        case .forbidden:
+            return "Access forbidden by WebDAV server (403)."
+        case .notFound:
+            return "WebDAV path not found (404)."
+        case .httpError(let statusCode, let message):
+            let base = message.isEmpty ? "WebDAV HTTP error \(statusCode)." : "WebDAV HTTP error \(statusCode): \(message)"
+            if statusCode == 405 {
+                return "\(base) (Check if the URL is missing a subpath, e.g. /dav.)"
+            }
+            return base
+        case .invalidResponse:
+            return "Invalid response from WebDAV server."
+        case .xmlParseFailed(let detail):
+            return "Failed to parse WebDAV PROPFIND XML: \(detail)"
+        case .networkError(let detail):
+            return "WebDAV network error: \(detail)"
+        case .timeout:
+            return "WebDAV request timed out."
+        case .cancelled:
+            return "WebDAV request was cancelled."
+        }
+    }
 }
 
 public final class SilkWebDAVClient: @unchecked Sendable {
@@ -1930,12 +2276,58 @@ public struct SilkMediaServerView: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let collectionType: String?
+    public let primaryImageUrl: String?
 
-    public init(id: String, name: String, collectionType: String? = nil) {
+    public init(id: String, name: String, collectionType: String? = nil, primaryImageUrl: String? = nil) {
         self.id = id
         self.name = name
         self.collectionType = collectionType
+        self.primaryImageUrl = primaryImageUrl
     }
+}
+
+public struct SilkMediaServerSeason: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let indexNumber: Int?
+    public let episodeCount: Int?
+    public let posterUrl: String?
+
+    public init(id: String, name: String, indexNumber: Int? = nil, episodeCount: Int? = nil, posterUrl: String? = nil) {
+        self.id = id
+        self.name = name
+        self.indexNumber = indexNumber
+        self.episodeCount = episodeCount
+        self.posterUrl = posterUrl
+    }
+}
+
+public struct SilkMediaServerBrowsePage: Sendable, Equatable {
+    public let items: [SilkMediaServerItem]
+    public let totalRecordCount: Int
+    public let startIndex: Int
+
+    public init(items: [SilkMediaServerItem], totalRecordCount: Int, startIndex: Int) {
+        self.items = items
+        self.totalRecordCount = totalRecordCount
+        self.startIndex = startIndex
+    }
+}
+
+public enum SilkMediaServerPlaybackEvent: String, Sendable {
+    case started
+    case progress
+    case stopped
+}
+
+public enum SilkMediaServerSortOption: String, CaseIterable, Identifiable, Sendable {
+    case dateCreated = "DateCreated"
+    case sortName = "SortName"
+    case premiereDate = "PremiereDate"
+    case communityRating = "CommunityRating"
+
+    public var id: String { rawValue }
+    public var defaultSortOrder: String { self == .sortName ? "Ascending" : "Descending" }
 }
 
 public struct SilkMediaServerItem: Identifiable, Codable, Sendable, Equatable {
@@ -1968,6 +2360,9 @@ public struct SilkMediaServerItem: Identifiable, Codable, Sendable, Equatable {
     public let backdropUrl: String?
     public let clearLogoUrl: String?
     public let directStreamUrl: String
+    public let userDataPositionSeconds: Double
+    public let userDataPlayed: Bool
+    public let childCount: Int?
 
     public init(
         id: String,
@@ -1998,7 +2393,10 @@ public struct SilkMediaServerItem: Identifiable, Codable, Sendable, Equatable {
         posterUrl: String? = nil,
         backdropUrl: String? = nil,
         clearLogoUrl: String? = nil,
-        directStreamUrl: String
+        directStreamUrl: String,
+        userDataPositionSeconds: Double = 0,
+        userDataPlayed: Bool = false,
+        childCount: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -2029,6 +2427,9 @@ public struct SilkMediaServerItem: Identifiable, Codable, Sendable, Equatable {
         self.backdropUrl = backdropUrl
         self.clearLogoUrl = clearLogoUrl
         self.directStreamUrl = directStreamUrl
+        self.userDataPositionSeconds = userDataPositionSeconds
+        self.userDataPlayed = userDataPlayed
+        self.childCount = childCount
     }
 }
 
@@ -2036,6 +2437,7 @@ public enum SilkMediaServerError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL(String)
     case unauthorized
     case forbidden
+    case clientDisabled(serverURL: String, endpoint: String, serverMessage: String)
     case notFound
     case httpError(statusCode: Int, message: String)
     case decodingFailed(String)
@@ -2053,20 +2455,64 @@ public final class SilkMediaServerClient: @unchecked Sendable {
     public static func normalizeServerURL(_ raw: String) -> URL? { URL(string: raw) }
     public static func buildAuthorizationHeader(kind: SilkMediaServerKind, deviceId: String = "mock", token: String? = nil) -> String { "" }
     public static func buildAuthHeaders(kind: SilkMediaServerKind, token: String? = nil, deviceId: String = "mock") -> [String: String] { [:] }
+    public static func buildWhitelistRequestInfo(kind: SilkMediaServerKind, serverURL: String, deviceId: String = "mock", endpoint: String, serverMessage: String) -> String { "" }
     public static func buildDirectStreamURL(baseURL: URL, kind: SilkMediaServerKind, itemId: String, isAudio: Bool = false, mediaSourceId: String? = nil, container: String? = nil, token: String? = nil) -> URL? { nil }
+    public static func extractItemId(from streamURLString: String) -> String? { nil }
+    public static func extractMediaSourceId(from streamURLString: String) -> String? { nil }
     public static func buildImageURL(baseURL: URL, itemId: String, imageType: String, tag: String?, maxWidth: Int = 720) -> String? { nil }
     public static func decodeAuthResponse(data: Data, kind: SilkMediaServerKind, baseURL: URL) throws -> SilkMediaServerAuthSession {
         throw SilkMediaServerError.unauthorized
     }
-    public static func decodeViewsResponse(data: Data) throws -> [SilkMediaServerView] { [] }
+    public static func decodeViewsResponse(data: Data, baseURL: URL? = nil) throws -> [SilkMediaServerView] { [] }
+    public static func decodeSeasonsResponse(data: Data, baseURL: URL) throws -> [SilkMediaServerSeason] { [] }
+    public static func decodeSingleItemResponse(data: Data, kind: SilkMediaServerKind, baseURL: URL) throws -> SilkMediaServerItem {
+        throw SilkMediaServerError.decodingFailed("mock")
+    }
+    public static func decodeItemsArrayOrEnvelope(data: Data, kind: SilkMediaServerKind, baseURL: URL) throws -> (items: [SilkMediaServerItem], totalRecordCount: Int) { ([], 0) }
     public static func decodeItemsResponse(data: Data, kind: SilkMediaServerKind, baseURL: URL) throws -> (items: [SilkMediaServerItem], totalRecordCount: Int) { ([], 0) }
 
     public func authenticate(kind: SilkMediaServerKind, baseURL: URL, username: String, password: String, allowInsecureTLS: Bool = false) async throws -> SilkMediaServerAuthSession {
         throw SilkMediaServerError.unauthorized
     }
     public func fetchLibraryViews(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerView] { [] }
+    public func fetchLatestItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, parentId: String, limit: Int = 20, includeItemTypes: String? = nil, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerItem] { [] }
+    public func fetchResumeItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, parentId: String? = nil, limit: Int = 20, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerItem] { [] }
+    public func fetchGenres(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, parentId: String? = nil, allowInsecureTLS: Bool = false) async throws -> [String] { [] }
+    public func fetchItemsPage(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, parentId: String? = nil, includeItemTypes: String? = "Movie,Series", genre: String? = nil, searchTerm: String? = nil, sortBy: SilkMediaServerSortOption = .dateCreated, sortOrder: String? = nil, startIndex: Int = 0, limit: Int = 60, recursive: Bool = true, allowInsecureTLS: Bool = false) async throws -> SilkMediaServerBrowsePage {
+        SilkMediaServerBrowsePage(items: [], totalRecordCount: 0, startIndex: 0)
+    }
+    public func fetchItemDetail(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, itemId: String, allowInsecureTLS: Bool = false) async throws -> SilkMediaServerItem {
+        throw SilkMediaServerError.notFound
+    }
+    public func fetchSeriesSeasons(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, seriesId: String, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerSeason] { [] }
+    public func fetchSeriesEpisodes(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, seriesId: String, seasonId: String? = nil, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerItem] { [] }
+    public func reportPlaybackState(kind: SilkMediaServerKind, baseURL: URL, token: String, userId: String? = nil, event: SilkMediaServerPlaybackEvent, itemId: String, mediaSourceId: String? = nil, playSessionId: String? = nil, positionSeconds: Double, isPaused: Bool = false, allowInsecureTLS: Bool = false) async {}
+    public func updateUserDataPosition(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, itemId: String, positionSeconds: Double, played: Bool? = nil, allowInsecureTLS: Bool = false) async {}
     public func fetchLibraryItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, parentId: String? = nil, startIndex: Int = 0, limit: Int = 200, allowInsecureTLS: Bool = false) async throws -> (items: [SilkMediaServerItem], totalRecordCount: Int) { ([], 0) }
-    public func fetchAllLibraryItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, libraryIds: [String]? = nil, pageSize: Int = 250, allowInsecureTLS: Bool = false) async throws -> [SilkMediaServerItem] { [] }
+    public func fetchAllLibraryItems(kind: SilkMediaServerKind, baseURL: URL, userId: String, token: String, libraryIds: [String]? = nil, pageSize: Int = 250, allowInsecureTLS: Bool = false, onProgress: (@Sendable (_ discovered: Int, _ totalKnown: Int) -> Void)? = nil) async throws -> [SilkMediaServerItem] { [] }
+}
+
+@MainActor
+public final class SilkMediaServerDirectStore: ObservableObject {
+    public static let shared = SilkMediaServerDirectStore()
+    public init() {}
+    public func invalidate(sourceId: String?) {}
+    public func prepareSource(_ source: SilkLibrarySource, forceRefresh: Bool = false) {}
+    public func refreshResumeItems(for source: SilkLibrarySource) {}
+    public func recordLocalProgress(path: String, position: Double, duration: Double, state: SilkWatchState) {}
+    public static func makeRecord(
+        from item: SilkMediaServerItem,
+        sourceId: String,
+        fallbackSeries: SilkMediaServerItem? = nil
+    ) -> SilkMediaLibraryRecord {
+        SilkMediaLibraryRecord(
+            sourceId: sourceId,
+            path: item.directStreamUrl,
+            fileName: item.fileName,
+            title: item.name,
+            kind: item.type.lowercased() == "movie" ? .movie : .seriesEpisode
+        )
+    }
 }
 
 public enum SilkLibraryMediaKind: String, Codable, Sendable, CaseIterable {
@@ -2238,6 +2684,10 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
     public var clearLogoUrl: String?
     public var credits: [SilkMediaCreditPerson]
     public var countryCodes: [String]
+    public var autoScrapeAttemptedAt: Double
+    public var hasStoredOverview: Bool
+    public var hasStoredCredits: Bool
+    public var isDetailLoaded: Bool
 
     public init(
         sourceId: String,
@@ -2278,7 +2728,11 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         clearLogoPath: String? = nil,
         clearLogoUrl: String? = nil,
         credits: [SilkMediaCreditPerson] = [],
-        countryCodes: [String] = []
+        countryCodes: [String] = [],
+        autoScrapeAttemptedAt: Double = 0,
+        hasStoredOverview: Bool? = nil,
+        hasStoredCredits: Bool? = nil,
+        isDetailLoaded: Bool = true
     ) {
         self.sourceId = sourceId
         self.path = path
@@ -2319,6 +2773,10 @@ public struct SilkMediaLibraryRecord: Identifiable, Codable, Sendable, Equatable
         self.clearLogoUrl = clearLogoUrl
         self.credits = credits
         self.countryCodes = countryCodes
+        self.autoScrapeAttemptedAt = autoScrapeAttemptedAt
+        self.hasStoredOverview = hasStoredOverview ?? (overview?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+        self.hasStoredCredits = hasStoredCredits ?? !credits.isEmpty
+        self.isDetailLoaded = isDetailLoaded
     }
 
     public var progressFraction: Double {
@@ -2508,6 +2966,12 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     @Published public private(set) var scanningSourceName: String? = nil
     @Published public private(set) var scanningDiscoveredCount: Int = 0
     @Published public private(set) var lastScanError: String? = nil
+    @Published public private(set) var lastScanErrorSourceId: String? = nil
+
+    public func clearLastScanError() {
+        lastScanError = nil
+        lastScanErrorSourceId = nil
+    }
     @Published public private(set) var posterFallbackRefreshToken: UInt64 = 0
     @Published public var activeDetailPath: String? = nil
     public var minimumVideoFileSizeMBOverride: Int? = nil
@@ -2560,9 +3024,10 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     public func addWebDAVSource(url rawURL: String, username: String = "", password: String = "", allowInsecureTLS: Bool = false, displayName: String? = nil, autoScan: Bool = true, includedRelativePaths: [String] = [], excludedRelativePaths: [String] = [], scanImmediately: Bool = true) async -> Result<SilkLibrarySource, Error> {
         .failure(NSError(domain: "SilkCoreKitMock", code: 0))
     }
-    public func addMediaServerSource(kind: SilkMediaServerKind, url rawURL: String, username: String, password: String = "", allowInsecureTLS: Bool = false, selectedLibraryIds: [String]? = nil, displayName: String? = nil, autoScan: Bool = true, scanImmediately: Bool = true) async -> Result<SilkLibrarySource, Error> {
+    public func addMediaServerSource(kind: SilkMediaServerKind, url rawURL: String, username: String, password: String = "", allowInsecureTLS: Bool = false, selectedLibraryIds: [String]? = nil, displayName: String? = nil, autoScan: Bool = true, useLocalIndex: Bool = false, scanImmediately: Bool = true) async -> Result<SilkLibrarySource, Error> {
         .failure(NSError(domain: "SilkCoreKitMock", code: 0))
     }
+    public func updateMediaServerBrowseMode(id: String, useLocalIndex: Bool) async {}
     public func updateSourceFolderFilters(id: String, includedRelativePaths: [String], excludedRelativePaths: [String], rescan: Bool = true) async {}
     public func removeSource(id: String) async { sources.removeAll { $0.id == id } }
     public func updateSourceAutoScan(id: String, enabled: Bool) async {}
@@ -2584,8 +3049,17 @@ public final class SilkMediaLibraryEngine: ObservableObject {
         bumpPosterFallbackRefreshToken()
     }
     public func reloadItems() async {}
+
+    public func loadDetailFields(
+        for record: SilkMediaLibraryRecord,
+        seriesFallback: Bool = false
+    ) async -> (overview: String?, credits: [SilkMediaCreditPerson]) {
+        return (record.overview, record.credits)
+    }
     public func search(query: String) async -> [SilkMediaLibraryRecord] { items }
     public func recordPlaybackProgress(path: String, position: Double, duration: Double) async {}
+    public func resolveMediaServerSource(for urlString: String) -> SilkLibrarySource? { nil }
+    public func reportMediaServerPlaybackEvent(path: String, event: SilkMediaServerPlaybackEvent, positionSeconds: Double, isPaused: Bool = false) {}
     public func setWatchState(path: String, state: SilkWatchState) async {}
     public func clearAllWatchMemory() async {}
     public func trimInMemoryCaches() async {}
@@ -2621,6 +3095,34 @@ public final class SilkMediaLibraryEngine: ObservableObject {
     public func resolveCachedStreamOptions(for urlString: String) -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
     public func resolveHTTPArtworkOptions(for urlString: String) -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
     public func resolveStreamOptions(for pathOrURL: String) async -> SilkStreamOpenOptions { SilkStreamOpenOptions() }
+    nonisolated public static func selectAutoScrapeCandidates(
+        items: [SilkMediaLibraryRecord],
+        sources: [SilkLibrarySource],
+        newlyAddedPaths: Set<String>
+    ) -> [SilkMediaLibraryRecord] {
+        let mediaServerIds = Set(sources.filter { $0.kind == .jellyfin || $0.kind == .emby }.map(\.id))
+        return items.filter { record in
+            guard !mediaServerIds.contains(record.sourceId),
+                  record.kind != .audio else {
+                return false
+            }
+            let isNewlyAdded = newlyAddedPaths.contains(record.path)
+            let neverAutoScraped = record.autoScrapeAttemptedAt <= 0
+            guard isNewlyAdded || neverAutoScraped else {
+                return false
+            }
+            return (record.credits.isEmpty && (record.tmdbId != nil || record.posterUrl == nil || record.posterUrl?.isEmpty == true)) ||
+                (!record.hasValidLocalPoster &&
+                 (record.posterUrl == nil || record.posterUrl?.isEmpty == true) &&
+                 record.tmdbId == nil)
+        }
+    }
+
+    public func markAutoScrapeAttempted(
+        path rawPath: String,
+        attemptedAt: Double = Date().timeIntervalSince1970
+    ) async {}
+
     public func updateRecordMetadata(
         path rawPath: String,
         genres: [String],
@@ -2636,7 +3138,9 @@ public final class SilkMediaLibraryEngine: ObservableObject {
         clearLogoUrl: String? = nil,
         localClearLogoPath: String? = nil,
         credits: [SilkMediaCreditPerson]? = nil,
-        countryCodes: [String] = []
+        countryCodes: [String] = [],
+        replaceExisting: Bool = false,
+        autoScrapeAttemptedAt: Double? = nil
     ) async {}
     nonisolated public static func needsSpecEnrichment(for record: SilkMediaLibraryRecord, force: Bool = false) -> Bool {
         guard record.kind != .audio else { return false }
@@ -3298,6 +3802,9 @@ public final class SilkMetadataScraperService: ObservableObject {
     @Published public private(set) var failureCount: Int = 0
     @Published public private(set) var lastSummary: String? = nil
     @Published public private(set) var lastError: String? = nil
+
+    public var sessionOverride: URLSession? = nil
+    public var libraryEngineOverride: SilkMediaLibraryEngine? = nil
 
     private init() {}
 
@@ -5791,6 +6298,8 @@ public final class SilkVideoPosterFallbackService: @unchecked Sendable {
     public func cancelPendingExtractions(excludingSourceId: String? = nil) {}
 
     public func cancelPendingExtractionsAndWait(excludingSourceId: String? = nil) async {}
+
+    public func noteScrollActivity() {}
 
     public func resetCooldowns(forSourceId sourceId: String? = nil) {
         cooldownLock.withLock {

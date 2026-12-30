@@ -484,10 +484,14 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
             UserDefaults.standard.set(subAutoMode, forKey: "subAutoMode")
         }
     }
-    public var nightModeDialogueBoost: Bool {
+    public var subtitleVerticalOffset: Double {
         didSet {
-            UserDefaults.standard.set(nightModeDialogueBoost, forKey: "nightModeDialogueBoost")
-            PlayerWindowManager.shared.applyNightMode(nightModeDialogueBoost)
+            let clamped = max(-1.0, min(1.0, subtitleVerticalOffset))
+            if clamped != subtitleVerticalOffset {
+                subtitleVerticalOffset = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: "subtitleVerticalOffset")
         }
     }
     public var spatialAudioEnabled: Bool {
@@ -641,7 +645,8 @@ public enum WindowMode: String, CaseIterable, Identifiable, Codable, Sendable {
         self.rememberVolume = UserDefaults.standard.object(forKey: "rememberVolume") as? Bool ?? true
         self.savedVolume = UserDefaults.standard.object(forKey: "savedVolume") as? Double ?? 100.0
         self.subAutoMode = UserDefaults.standard.string(forKey: "subAutoMode") ?? "fuzzy"
-        self.nightModeDialogueBoost = UserDefaults.standard.bool(forKey: "nightModeDialogueBoost")
+        let rawSubOffset = UserDefaults.standard.object(forKey: "subtitleVerticalOffset") as? Double ?? 0.0
+        self.subtitleVerticalOffset = max(-1.0, min(1.0, rawSubOffset))
         self.spatialAudioEnabled = UserDefaults.standard.object(forKey: "spatialAudioEnabled") as? Bool ?? true
         self.bitstreamPassthroughEnabled = UserDefaults.standard.bool(forKey: "bitstreamPassthroughEnabled")
         let rawSubPreset = UserDefaults.standard.double(forKey: "subtitleSizePreset")

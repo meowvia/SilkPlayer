@@ -326,7 +326,6 @@ final class PlaylistRegressionTests: XCTestCase {
         var isAudioOnly: Bool = false
         var isMuted: Bool = false
         var isFullscreen: Bool = false
-        var isDebandEnabled: Bool = false
         var isHDRContent: Bool = true
         var isHDREnabled: Bool = true
         var isDolbyVision: Bool = false
@@ -336,9 +335,15 @@ final class PlaylistRegressionTests: XCTestCase {
         var subtitleTracks: [TrackItem] = []
         var chapters: [ChapterItem] = []
         var cachedDuration: Double = 0.0
+        var isRemoteStream: Bool = false
+        var networkDownloadBytesPerSecond: Double = 0.0
+        var isBufferingOverlayVisible: Bool = false
+        var showZeroBufferingSpeed: Bool = false
         var audioDelay: Double = 0.0
         var subtitleDelay: Double = 0.0
         var subtitleScale: Double = 1.0
+        var subtitleVerticalOffset: Double = 0.0
+        var isAdjustingSubtitlePosition: Bool = false
         var videoAspectRatio: String = "auto"
         var videoWidth: Int = 1920
         var videoHeight: Int = 1080
@@ -388,7 +393,6 @@ final class PlaylistRegressionTests: XCTestCase {
         func setSubtitleTrack(id: Int, notifyOSD: Bool) {}
         func openSubtitleDialog() {}
         func toggleFullscreen() { isFullscreen.toggle() }
-        func toggleDeband() { isDebandEnabled.toggle() }
         func toggleHDR() { isHDREnabled.toggle() }
         func setHDREnabled(_ enabled: Bool) { isHDREnabled = enabled }
         func setSpeed(_ val: Double) { speed = val }
@@ -400,9 +404,10 @@ final class PlaylistRegressionTests: XCTestCase {
         func adjustSubtitleScale(by delta: Double) { subtitleScale += delta }
         func resetSubtitleScale() { subtitleScale = 1.0 }
         func setSubtitleScale(_ scale: Double) { subtitleScale = scale }
+        func adjustSubtitleVerticalOffset(by delta: Double) { subtitleVerticalOffset = max(-1.0, min(1.0, subtitleVerticalOffset + delta)) }
+        func resetSubtitleVerticalOffset() { subtitleVerticalOffset = 0.0 }
+        func setSubtitleVerticalOffset(_ offset: Double) { subtitleVerticalOffset = max(-1.0, min(1.0, offset)) }
         var isFastForwarding2x: Bool = false
-        var isNightModeEnabled: Bool = false
-        func setNightModeEnabled(_ enabled: Bool) { isNightModeEnabled = enabled }
         func startFastForward2x() { isFastForwarding2x = true }
         func stopFastForward2x() { isFastForwarding2x = false }
         func fitWindow(scale: Double) { lastFittedScale = scale }
@@ -438,8 +443,6 @@ final class PlaylistRegressionTests: XCTestCase {
     winManager.registerSession(mockSession)
 
     XCTAssert(winManager.activePlayer != nil, "activePlayer lookup succeeds")
-    winManager.activePlayer?.toggleDeband()
-    XCTAssert(mock.isDebandEnabled == true, "toggleDeband executed on active player")
     winManager.activePlayer?.setSpeed(1.5)
     XCTAssert(mock.speed == 1.5, "setSpeed executed on active player")
     winManager.activePlayer?.stepFrame(forward: true)
@@ -556,24 +559,18 @@ final class PlaylistRegressionTests: XCTestCase {
     testSettings.singleWindowMode = true
     XCTAssert(testSettings.windowMode == WindowMode.singleWindow, "windowMode restores to .singleWindow")
     XCTAssert(testSettings.autoPlayOnLoad == true, "autoPlayOnLoad defaults to true")
-    XCTAssert(testSettings.nightModeDialogueBoost == false, "nightModeDialogueBoost defaults to false")
     XCTAssert(testSettings.subtitleSizePreset == SubtitleSizePreset.standard, "subtitleSizePreset defaults to standard (100%)")
     XCTAssert(SubtitleSizePreset.small.rawValue == 0.8, "SubtitleSizePreset small rawValue is 0.8")
     XCTAssert(SubtitleSizePreset.standard.rawValue == 1.0, "SubtitleSizePreset standard rawValue is 1.0")
     XCTAssert(SubtitleSizePreset.large.rawValue == 1.25, "SubtitleSizePreset large rawValue is 1.25")
     XCTAssert(SubtitleSizePreset.extraLarge.rawValue == 1.5, "SubtitleSizePreset extraLarge rawValue is 1.5")
 
-    // Fast forward & Night mode mock test
+    // Fast forward mock test
     XCTAssert(mock.isFastForwarding2x == false, "Mock starts with isFastForwarding2x false")
     mock.startFastForward2x()
     XCTAssert(mock.isFastForwarding2x == true, "Mock isFastForwarding2x is true after start")
     mock.stopFastForward2x()
     XCTAssert(mock.isFastForwarding2x == false, "Mock isFastForwarding2x is false after stop")
-
-    windowMgr.registerSession(mockSession)
-    windowMgr.applyNightMode(true)
-    XCTAssert(mock.isNightModeEnabled == true, "applyNightMode propagates to registered session players")
-    windowMgr.resetForTesting()
 
     // 29. 0.5.1 Regression Suite: Speed 0.25x, Minimal Tier Navigation & Floating Settings
     print("\n--- Test 29: 0.5.1 Regression Suite: Speed 0.25x & Floating Settings ---")

@@ -331,6 +331,21 @@ public struct PlayerCommands: Commands {
             }
             .disabled(!canAdjustScale)
 
+            // Subtitle Position Adjustments
+            Menu(L10n.subtitlePosition) {
+                Button(L10n.increaseSubtitlePosition) {
+                    activePlayer?.adjustSubtitleVerticalOffset(by: 0.05)
+                }
+                Button(L10n.decreaseSubtitlePosition) {
+                    activePlayer?.adjustSubtitleVerticalOffset(by: -0.05)
+                }
+                Divider()
+                Button(L10n.resetSubtitlePosition) {
+                    activePlayer?.resetSubtitleVerticalOffset()
+                }
+            }
+            .disabled(!canAdjustSync)
+
             Divider()
 
             Button(L10n.localized("silk.cmd.add_external_subtitle", defaultValue: "+ Load External Subtitle...")) {

@@ -1079,15 +1079,8 @@ public struct MediaImportExpansion: Equatable, Sendable {
     }
 
     public func applyAutoEnhanceQuality(_ enhance: Bool) {
-        for s in sessions {
-            if let p = s.player {
-                if enhance && !p.isDebandEnabled {
-                    p.toggleDeband()
-                } else if !enhance && p.isDebandEnabled {
-                    p.toggleDeband()
-                }
-            }
-        }
+        // Standalone deband placeholder removed; MetalFX shader pass is managed inside SilkCoreKit.
+        _ = enhance
     }
 
     public func applyHDRToneMapping(_ enabled: Bool) {
@@ -1102,6 +1095,35 @@ public struct MediaImportExpansion: Equatable, Sendable {
         }
     }
 
+    /// Immediately revokes Pro capabilities across every active window when a Pro trial or license ends.
+    public func handleProAccessRevoked() {
+        SilkTrialOnboardingState.shared.stopSidebarGuideWithoutPersisting()
+        SilkProIconManager.syncApplicationIcon(isProActive: false)
+        AppSettings.shared.applyAppearance()
+        let fallbackAppearance = AppSettings.shared.effectiveNSAppearance
+
+        for s in sessions {
+            if let player = s.player as? PlayerCore {
+                player.revokeProPlaybackFeaturesOnExpiry()
+            } else {
+                s.player?.setAmbientLetterboxEnabled(false)
+                s.player?.setHDREnabled(false)
+            }
+            if let win = s.window, (s.player?.isPlaying != true || s.player?.isAudioOnly == true) {
+                win.appearance = fallbackAppearance
+            }
+            if !s.isSecondaryWindow,
+               s.player?.isLoaded != true,
+               let pl = s.playlist {
+                pl.isPersistenceEnabled = true
+                if pl.isEmpty {
+                    pl.restoreFromStorage()
+                }
+            }
+        }
+        syncCommandState()
+    }
+
     public func applyHardwareDynamicVision(_ enabled: Bool) {
         for s in sessions {
             s.player?.setHardwareDynamicVisionEnabled(enabled)
@@ -1111,12 +1133,6 @@ public struct MediaImportExpansion: Equatable, Sendable {
     public func applySubtitleScale(_ scale: Double) {
         for s in sessions {
             s.player?.setSubtitleScale(scale)
-        }
-    }
-
-    public func applyNightMode(_ enabled: Bool) {
-        for s in sessions {
-            s.player?.setNightModeEnabled(enabled)
         }
     }
 
@@ -1730,6 +1746,35 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         return resolved
     }
 
+    public static let libraryWindowFrameDefaultsKey = "proLibraryWindowFrame"
+
+    public static func loadSavedLibraryWindowFrame(for screenFrame: NSRect) -> NSRect? {
+        guard let raw = UserDefaults.standard.string(forKey: libraryWindowFrameDefaultsKey) else { return nil }
+        let rect = NSRectFromString(raw)
+        guard rect.width >= 720, rect.height >= 460 else { return nil }
+        let clampedW = min(rect.width, screenFrame.width)
+        let clampedH = min(rect.height, screenFrame.height)
+        let clampedX = max(screenFrame.minX, min(screenFrame.maxX - clampedW, rect.origin.x))
+        let clampedY = max(screenFrame.minY, min(screenFrame.maxY - clampedH, rect.origin.y))
+        return NSRect(x: round(clampedX), y: round(clampedY), width: round(clampedW), height: round(clampedH))
+    }
+
+    public func saveLibraryWindowFrameIfApplicable(window: NSWindow) {
+        guard isMediaLibraryActiveProvider?() == true,
+              !window.styleMask.contains(.fullScreen),
+              !isFullscreenTransitioning,
+              currentInteractiveMode == .normal,
+              savedPreZoomFrame == nil,
+              window.frame.width >= 720,
+              window.frame.height >= 460 else { return }
+        let screenFrame = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1920, height: 1080)
+        // Skip full-screen-sized frames so accidental zoom/tiling doesn't overwrite normal sizing.
+        if abs(window.frame.width - screenFrame.width) <= 2 && abs(window.frame.height - screenFrame.height) <= 2 {
+            return
+        }
+        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.libraryWindowFrameDefaultsKey)
+    }
+
     public func windowDidEndLiveResize(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               !window.styleMask.contains(.fullScreen),
@@ -1788,6 +1833,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
                 p.updateRememberedWindowSize(contentSize)
             }
         }
+        saveLibraryWindowFrameIfApplicable(window: window)
     }
 
     /// Reconciles non-animated or external system frame mutations in Music Mode so width stays locked
@@ -2124,6 +2170,7 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
         player?.setFullscreenState(true)
         if let window = window {
             window.contentView?.layer?.cornerRadius = 0.0
+            window.acceptsMouseMovedEvents = true
         }
     }
 
@@ -2216,6 +2263,9 @@ public final class PlayerWindowDelegate: NSObject, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         let closingWindow = notification.object as? NSWindow
+        if let closingWindow {
+            saveLibraryWindowFrameIfApplicable(window: closingWindow)
+        }
         resizeHUDView?.removeFromSuperview()
         resizeHUDView = nil
         if let window = closingWindow, !window.frameAutosaveName.isEmpty {

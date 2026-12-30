@@ -53,6 +53,121 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         didSet { clock.duration = duration }
     }
     @Published public var cachedDuration: Double = 0.0
+    @Published public var isRemoteStream: Bool = false
+    @Published public var networkDownloadBytesPerSecond: Double = 0.0
+    @Published public var isBufferingOverlayVisible: Bool = false
+    @Published public var showZeroBufferingSpeed: Bool = false
+    private var bufferingOverlayTask: Task<Void, Never>? = nil
+    private var bufferingHideTask: Task<Void, Never>? = nil
+    private var bufferingStartedAt: CFAbsoluteTime? = nil
+    private var bufferingShownAt: CFAbsoluteTime? = nil
+    private var lastBufferTelemetryPublishTime: CFAbsoluteTime = 0
+
+    public static func formatNetworkSpeed(_ bytesPerSecond: Double, showZero: Bool = false) -> String? {
+        guard bytesPerSecond.isFinite, bytesPerSecond >= 0 else {
+            return showZero ? "0 KB/s" : nil
+        }
+        if bytesPerSecond < 1.0 {
+            return showZero ? "0 KB/s" : nil
+        }
+        if bytesPerSecond >= 1024.0 * 1024.0 {
+            return String(format: "%.1f MB/s", bytesPerSecond / (1024.0 * 1024.0))
+        }
+        if bytesPerSecond >= 1024.0 {
+            return String(format: "%.0f KB/s", bytesPerSecond / 1024.0)
+        }
+        return "< 1 KB/s"
+    }
+
+    private func refreshRemoteBufferTelemetry(from layer: SilkPlayerLayer, force: Bool = false) {
+        let now = CFAbsoluteTimeGetCurrent()
+        if !force && (now - lastBufferTelemetryPublishTime) < 0.20 {
+            return
+        }
+        lastBufferTelemetryPublishTime = now
+        let nextCached = (layer.isRemoteSource && !self.isLiveStream) ? max(0.0, layer.bufferedAheadDuration) : 0.0
+        let nextSpeed = layer.isRemoteSource ? max(0.0, layer.networkIngressBytesPerSecond) : 0.0
+        if abs(self.cachedDuration - nextCached) > 0.05 || (nextCached == 0 && self.cachedDuration != 0) {
+            self.cachedDuration = nextCached
+        }
+        if abs(self.networkDownloadBytesPerSecond - nextSpeed) > 256.0 || (nextSpeed == 0 && self.networkDownloadBytesPerSecond != 0) {
+            self.networkDownloadBytesPerSecond = nextSpeed
+        }
+    }
+
+    private func beginRemoteBufferingOverlayIfNeeded() {
+        guard self.isRemoteStream else { return }
+        bufferingHideTask?.cancel()
+        bufferingHideTask = nil
+        if bufferingOverlayTask != nil { return }
+        let startedAt = CFAbsoluteTimeGetCurrent()
+        bufferingStartedAt = startedAt
+        let alreadyVisible = self.isBufferingOverlayVisible
+        bufferingOverlayTask = Task { @MainActor [weak self] in
+            if !alreadyVisible {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !Task.isCancelled, let strongSelf = self else { return }
+                guard strongSelf.isRemoteStream, strongSelf.playbackState == .loading else {
+                    strongSelf.bufferingOverlayTask = nil
+                    return
+                }
+                strongSelf.isBufferingOverlayVisible = true
+                strongSelf.bufferingShownAt = CFAbsoluteTimeGetCurrent()
+            }
+            guard let self else { return }
+            while !Task.isCancelled, self.isRemoteStream, self.playbackState == .loading {
+                if let layer = self.playerLayer {
+                    self.refreshRemoteBufferTelemetry(from: layer, force: true)
+                }
+                let elapsed = CFAbsoluteTimeGetCurrent() - (self.bufferingStartedAt ?? startedAt)
+                let shouldShowZero = elapsed >= 1.5
+                if self.showZeroBufferingSpeed != shouldShowZero {
+                    self.showZeroBufferingSpeed = shouldShowZero
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            self.bufferingOverlayTask = nil
+        }
+    }
+
+    private func scheduleSmoothExitFromBufferingOverlay() {
+        bufferingOverlayTask?.cancel()
+        bufferingOverlayTask = nil
+        bufferingStartedAt = nil
+        guard isBufferingOverlayVisible else {
+            showZeroBufferingSpeed = false
+            bufferingShownAt = nil
+            return
+        }
+        bufferingHideTask?.cancel()
+        let now = CFAbsoluteTimeGetCurrent()
+        let minVisibleRemaining = max(0.0, 0.60 - (now - (bufferingShownAt ?? now)))
+        let holdSeconds = max(minVisibleRemaining, 1.20)
+        bufferingHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(holdSeconds * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.bufferingHideTask = nil
+            guard self.playbackState == .playing else { return }
+            self.isBufferingOverlayVisible = false
+            self.showZeroBufferingSpeed = false
+            self.bufferingShownAt = nil
+        }
+    }
+
+    private func endRemoteBufferingOverlay() {
+        bufferingOverlayTask?.cancel()
+        bufferingOverlayTask = nil
+        bufferingHideTask?.cancel()
+        bufferingHideTask = nil
+        bufferingStartedAt = nil
+        bufferingShownAt = nil
+        if isBufferingOverlayVisible {
+            isBufferingOverlayVisible = false
+        }
+        if showZeroBufferingSpeed {
+            showZeroBufferingSpeed = false
+        }
+    }
     @Published public var isLoaded: Bool = false {
         didSet {
             if isLoaded != oldValue {
@@ -262,15 +377,16 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     @Published public var chapters: [ChapterItem] = []
 
     // MARK: - HDR, Color & Picture Controls
-    @Published public var isDebandEnabled: Bool = false
     @Published public var isHDRContent: Bool = false
     @Published public var isHDREnabled: Bool = false
+    @Published public var isHardwareDynamicVisionActive: Bool = false
     @Published public var isDolbyVision: Bool = false
     @Published public var hdrFormatString: String = ""
     @Published public var enhanceTrialRemainingSeconds: Int? = nil
     @Published public var isEnhanceTrialCountdownVisible: Bool = false
     @Published public var isEnhanceTrialUpsellVisible: Bool = false
     @Published public var shouldHideFormatBadgesForEnhanceTrial: Bool = false
+    @Published public var isLaunchCeremonyActive: Bool = false
     @Published public var speed: Double = 1.0
 
     // MARK: - Delays & Scales
@@ -287,6 +403,17 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             subtitleModel.updateActiveSubtitles()
         }
     }
+    @Published public var subtitleVerticalOffset: Double = AppSettings.shared.subtitleVerticalOffset {
+        didSet {
+            let clamped = max(-1.0, min(1.0, subtitleVerticalOffset))
+            if clamped != subtitleVerticalOffset {
+                subtitleVerticalOffset = clamped
+                return
+            }
+            AppSettings.shared.subtitleVerticalOffset = clamped
+        }
+    }
+    @Published public var isAdjustingSubtitlePosition: Bool = false
     @Published public var isFastForwarding2x: Bool = false
     @Published public var isVolumeHUDVisible: Bool = false
     @Published public var isSubtitlePopoverVisible: Bool = false
@@ -700,7 +827,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         newLayer.isSpatialAudioEnabled = AppSettings.shared.spatialAudioEnabled
         newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
         newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
-        newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled
+        newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled && SilkProLicenseEngine.shared.isProActive
         newLayer.isAudioRhythmMonitoringEnabled = self.isAudioOnly
 
         self.subtitleModel.url = resolvedURL
@@ -1022,9 +1149,15 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.currentTime = effectiveStartTime
         self.cachedDuration = 0.0
         self.duration = 0.0
+        self.isRemoteStream = isRemoteStream
+        self.networkDownloadBytesPerSecond = 0.0
+        self.lastBufferTelemetryPublishTime = 0.0
         self.isLoaded = false
         self.isLiveStream = isLikelyLive
         self.isSeekable = !isLikelyLive
+        if isRemoteStream {
+            beginRemoteBufferingOverlayIfNeeded()
+        }
         resetLiveElapsedClock()
         self.isAudioOnly = isIncomingAudio
         if !isIncomingAudio {
@@ -1079,7 +1212,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         newLayer.isSpatialAudioEnabled = AppSettings.shared.spatialAudioEnabled
         newLayer.isBitstreamPassthroughEnabled = AppSettings.shared.bitstreamPassthroughEnabled
         newLayer.isAmbientLetterboxEnabled = AppSettings.shared.ambientLetterboxFill && SilkProLicenseEngine.shared.isProActive
-        newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled
+        newLayer.isHardwareDynamicVisionEnabled = AppSettings.shared.hardwareDynamicVisionEnabled && SilkProLicenseEngine.shared.isProActive
         newLayer.isAudioRhythmMonitoringEnabled = self.isAudioOnly
 
         self.subtitleModel.url = resolvedURL
@@ -1095,6 +1228,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 self.liveTailFrameFallbackTask?.cancel()
                 self.liveTailFrameFallbackTask = nil
                 self.renderContainer?.unfreezeTailFrame(animated: true)
+                self.endRemoteBufferingOverlay()
                 self.playbackState = .error
                 self.isPlaying = false
                 self.releasePlaybackActivity()
@@ -1128,10 +1262,22 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 }
 
                 // Format association prompt (skip for remote streams and live channels)
+                self.defaultPlayerPromptTask?.cancel()
+                self.defaultPlayerPromptTask = nil
                 if !isRemoteStream && !layer.isLiveStream {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                        guard let self = self else { return }
-                        DefaultPlayerPromptService.shared.checkAndPromptIfNeeded(for: resolvedURL, in: self.hostWindow)
+                    self.defaultPlayerPromptTask = Task { @MainActor [weak self, weak layer] in
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        guard !Task.isCancelled,
+                              let self,
+                              let layer,
+                              self.playerLayer === layer,
+                              self.isPlaying,
+                              self.playbackState == .playing,
+                              !self.isLiveStream,
+                              let window = self.hostWindow,
+                              window.isVisible else { return }
+                        self.defaultPlayerPromptTask = nil
+                        DefaultPlayerPromptService.shared.checkAndPromptIfNeeded(for: resolvedURL, in: window)
                     }
                 }
             } else {
@@ -1169,6 +1315,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         isHUDVisible = true
         hudAutoHideTimer?.invalidate()
         stopAudioRhythmMonitoring()
+        defaultPlayerPromptTask?.cancel()
+        defaultPlayerPromptTask = nil
         thumbnailPrewarmTask?.cancel()
         thumbnailPrewarmTask = nil
         if !isLiveStream, let path = currentFilePath, currentTime > 0 {
@@ -1208,14 +1356,17 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         stop(resetUI: true)
     }
 
-    public func stop(resetUI: Bool, preserveAudioMode: Bool = false) {
+    public func stop(resetUI: Bool, preserveAudioMode: Bool = false, recordProgress: Bool = true) {
         cancelPausedIdleTrim()
+        endRemoteBufferingOverlay()
         lastPlaylistDurationReported = 0.0
         releasePlaybackActivity()
         stopAudioRhythmMonitoring()
+        defaultPlayerPromptTask?.cancel()
+        defaultPlayerPromptTask = nil
         thumbnailPrewarmTask?.cancel()
         thumbnailPrewarmTask = nil
-        if !isLiveStream, let path = currentFilePath, currentTime > 0 {
+        if recordProgress, !isLiveStream, let path = currentFilePath, currentTime > 0 {
             onProgressUpdate?(path, currentTime, duration)
         }
         resetLiveElapsedClock()
@@ -1265,6 +1416,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         currentTime = 0.0
         duration = 0.0
         cachedDuration = 0.0
+        isRemoteStream = false
+        networkDownloadBytesPerSecond = 0.0
+        lastBufferTelemetryPublishTime = 0.0
         subtitleModel.url = nil
         subtitleModel.selectedSubtitleInfo = nil
         subtitleModel.fontAttachments.removeAll()
@@ -1286,6 +1440,8 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         hasAppliedInitialWindowSize = false
         isDolbyVision = false
         isHDRContent = false
+        isHardwareDynamicVisionActive = false
+        isLaunchCeremonyActive = false
         hdrFormatString = "SDR (BT.709)"
         resetEnhanceTrialHUDState()
         if !SilkProLicenseEngine.shared.isProActive {
@@ -1357,16 +1513,33 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func replay() {
-        seek(to: 0.0)
-        play()
+        cancelPausedIdleTrim()
+        guard !isLiveStream, let layer = playerLayer else { return }
+        hasHandledNaturalEOF = false
+        cumulativeSeekOffset = 0.0
+        currentTime = 0.0
+        pendingSeekTarget = 0.0
+        isPlaying = true
+        playbackState = .playing
+        layer.play()
+        layer.requestSeek(time: 0.0, exact: true)
+        _ = subtitleModel.subtitle(currentTime: 0.0)
+        acquirePlaybackActivity()
+        resetHUDAutoHideTimer()
+        startAudioRhythmMonitoring()
     }
 
     // MARK: - Seeking & Scrubbing
     private var pendingSeekTarget: Double? = nil
     private var pendingSeekTolerance: Double = 0.6
     private var stepSeekDebounceTask: Task<Void, Never>? = nil
+    private var cumulativeSeekOffset: Double = 0.0
 
     public func seek(to seconds: TimeInterval, exact: Bool = true) {
+        performSeek(to: seconds, exact: exact, notifyActivity: true)
+    }
+
+    private func performSeek(to seconds: TimeInterval, exact: Bool, notifyActivity: Bool) {
         cancelPausedIdleTrim()
         stepSeekDebounceTask?.cancel()
         stepSeekDebounceTask = nil
@@ -1386,7 +1559,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if let path = currentFilePath, clamped > 0 {
             onProgressUpdate?(path, clamped, duration)
         }
-        reportUserActivity()
+        if notifyActivity {
+            cumulativeSeekOffset = 0.0
+            reportUserActivity()
+        }
     }
 
     public func step(seconds: Double) {
@@ -1397,14 +1573,23 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         self.pendingSeekTolerance = isMicroStep ? min(0.25, max(0.03, abs(seconds) * 0.35)) : 0.6
         self.pendingSeekTarget = target
         self.currentTime = target
+        if case .seek(_, _, _, let isFrameStep) = activeOSD, !isFrameStep {
+            cumulativeSeekOffset += seconds
+        } else {
+            cumulativeSeekOffset = seconds
+        }
+        let displayOffset = cumulativeSeekOffset
         _ = self.subtitleModel.subtitle(currentTime: target)
-        showSeekOSD(targetTime: target, offset: seconds, duration: duration, isFrameStep: false)
-        reportUserActivity()
+        showSeekOSD(targetTime: target, offset: displayOffset, duration: duration, isFrameStep: false)
+        // Proposal 071: Only refresh HUD auto-hide countdown when HUD is already visible.
+        if isHUDVisible {
+            reportUserActivity()
+        }
         stepSeekDebounceTask?.cancel()
         stepSeekDebounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 110_000_000)
             guard !Task.isCancelled, let self = self else { return }
-            self.seek(to: target, exact: true)
+            self.performSeek(to: target, exact: true, notifyActivity: false)
         }
     }
 
@@ -1426,6 +1611,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
 
     public func startScrubbing() {
         cancelPausedIdleTrim()
+        cumulativeSeekOffset = 0.0
         guard !isLiveStream && isSeekable else { return }
         isScrubbing = true
         scrubTime = currentTime
@@ -2201,16 +2387,59 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func setHardwareDynamicVisionEnabled(_ enabled: Bool) {
-        playerLayer?.isHardwareDynamicVisionEnabled = enabled
+        let effective = enabled && SilkProLicenseEngine.shared.isProActive
+        playerLayer?.isHardwareDynamicVisionEnabled = effective
+        let isActiveNow = playerLayer?.isHardwareDynamicVisionActive == true
+        if isHardwareDynamicVisionActive != isActiveNow {
+            isHardwareDynamicVisionActive = isActiveNow
+        }
         renderContainer?.applyRenderViewLayout()
     }
 
-    public func toggleDeband() {
-        isDebandEnabled.toggle()
-        showOSD(.pictureAdjustment(
-            name: L10n.localized("silk.osd.deband", defaultValue: "Deband"),
-            value: isDebandEnabled ? L10n.localized("silk.osd.on", defaultValue: "On") : L10n.localized("silk.osd.off", defaultValue: "Off")
-        ))
+    /// Immediately revokes all active Pro playback capabilities when a trial or license ends during playback.
+    /// Media library records and user folders remain untouched.
+    public func revokeProPlaybackFeaturesOnExpiry() {
+        let renderView = renderContainer?.metalRenderView ?? (playerLayer?.player.view as? SilkMetalRenderView)
+        let wasEnhanceActive = isHDREnabled
+            || (renderView?.isQualityEnhancementEnabled == true)
+            || (playerLayer?.isQualityEnhancementEnabled == true)
+
+        isHDREnabled = false
+        resetEnhanceTrialHUDState()
+
+        if wasEnhanceActive {
+            playerLayer?.setQualityEnhancementEnabled(false, animated: true)
+            renderView?.setQualityEnhancementEnabled(false, animated: true)
+            if isLoaded {
+                let featureName = L10n.localized("silk.app.ui.picture_enhance_pro", defaultValue: "Picture Enhance Pro")
+                showOSD(.pictureAdjustment(
+                    name: featureName,
+                    value: L10n.localized("silk.app.ui.disabled", defaultValue: "Disabled")
+                ))
+            }
+        } else {
+            renderView?.updateColorPipeline()
+            renderView?.renderCurrentFrameImmediately()
+        }
+
+        setAmbientLetterboxEnabled(false)
+        setHardwareDynamicVisionEnabled(false)
+        objectWillChange.send()
+
+        if isAudioOnly {
+            applyAudioWindowGeometry(animated: true)
+        } else if !isLoaded && playbackState != .loading && !isPlaying,
+                  let window = hostWindow {
+            restoreStandardWindowChrome(on: window)
+            window.contentAspectRatio = .zero
+            window.aspectRatio = .zero
+            let emptyMin = NSSize(width: 640, height: 360)
+            window.minSize = emptyMin
+            window.contentMinSize = emptyMin
+            let screenSize = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width: 1920, height: 1080)
+            window.maxSize = screenSize
+            window.contentMaxSize = screenSize
+        }
     }
 
     // MARK: - Video Transform & Orientation Rotation
@@ -2323,8 +2552,34 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         showOSD(.pictureAdjustment(name: L10n.localized("silk.osd.subtitle_scale", defaultValue: "Subtitle Scale"), value: "1.0x"))
     }
 
-    public func setNightModeEnabled(_ enabled: Bool) {
-        // Dialogue boost audio filter placeholder silenced
+    public func adjustSubtitleVerticalOffset(by delta: Double) {
+        setSubtitleVerticalOffset(subtitleVerticalOffset + delta)
+        showOSD(.pictureAdjustment(
+            name: L10n.localized("silk.osd.subtitle_position", defaultValue: "Subtitle Position"),
+            value: formattedSubtitlePositionValue(subtitleVerticalOffset)
+        ))
+    }
+
+    public func setSubtitleVerticalOffset(_ offset: Double) {
+        let clamped = max(-1.0, min(1.0, offset))
+        let rounded = (clamped * 20.0).rounded() / 20.0
+        subtitleVerticalOffset = abs(rounded) < 0.005 ? 0.0 : rounded
+        subtitleModel.objectWillChange.send()
+        objectWillChange.send()
+    }
+
+    public func resetSubtitleVerticalOffset() {
+        subtitleVerticalOffset = 0.0
+        subtitleModel.objectWillChange.send()
+        objectWillChange.send()
+        showOSD(.pictureAdjustment(
+            name: L10n.localized("silk.osd.subtitle_position", defaultValue: "Subtitle Position"),
+            value: "0%"
+        ))
+    }
+
+    private func formattedSubtitlePositionValue(_ offset: Double) -> String {
+        abs(offset) < 0.01 ? "0%" : String(format: "%+.0f%%", offset * 100.0)
     }
 
     // MARK: - Screenshot Capture
@@ -2745,6 +3000,10 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if !snap.videoDecoderMode.isEmpty && hwdecCurrent != snap.videoDecoderMode {
             hwdecCurrent = snap.videoDecoderMode
         }
+        let dvActive = playerLayer?.isHardwareDynamicVisionActive == true
+        if isHardwareDynamicVisionActive != dvActive {
+            isHardwareDynamicVisionActive = dvActive
+        }
     }
 
     public func toggleInspector() {
@@ -2886,10 +3145,16 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func showOSD(_ notification: OSDNotification) {
+        if case .seek(_, _, _, let isFrameStep) = notification, !isFrameStep {
+            // Preserve cumulativeSeekOffset across consecutive step seeks.
+        } else {
+            cumulativeSeekOffset = 0.0
+        }
         activeOSD = notification
         osdDismissTimer?.invalidate()
         osdDismissTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: false) { [weak self] _ in
             Task { @MainActor in
+                self?.cumulativeSeekOffset = 0.0
                 self?.activeOSD = nil
             }
         }
@@ -3131,6 +3396,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     private var thumbnailPrewarmTask: Task<Void, Never>? = nil
+    private var defaultPlayerPromptTask: Task<Void, Never>? = nil
 
     // MARK: - SilkPlayerLayerDelegate Callbacks
     public func playerDidUpdateVideoColorMetadata(layer: SilkPlayerLayer) {
@@ -3141,6 +3407,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         switch state {
         case .readyToPlay:
             self.isLoaded = true
+            self.isRemoteStream = layer.isRemoteSource
             let autoPlay = self.shouldAutoPlayOnReady && AppSettings.shared.autoPlayOnLoad
             if autoPlay {
                 self.playbackState = .playing
@@ -3178,28 +3445,38 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.0) {
                 PlayerCore.trimMemoryFootprint()
             }
-            if !self.isLiveStream && !self.isAudioOnly && self.isSeekable, let activePath = self.currentFilePath {
+            if !self.isRemoteStream && !self.isLiveStream && !self.isAudioOnly && self.isSeekable, let activePath = self.currentFilePath {
                 self.thumbnailPrewarmTask?.cancel()
                 self.thumbnailPrewarmTask = Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     guard !Task.isCancelled, let self else { return }
-                    guard self.isLoaded, !self.isLiveStream, !self.isAudioOnly, self.currentFilePath == activePath else { return }
+                    guard self.isLoaded, !self.isRemoteStream, !self.isLiveStream, !self.isAudioOnly, self.currentFilePath == activePath else { return }
                     SilkThumbnailEngine.shared.prewarmIfNeeded(for: activePath, streamOptions: self.currentStreamOptions)
                 }
             }
         case .buffering:
             self.playbackState = .loading
+            self.beginRemoteBufferingOverlayIfNeeded()
         case .bufferFinished:
             if self.isPlaying {
                 self.playbackState = .playing
+                self.scheduleSmoothExitFromBufferingOverlay()
             } else {
+                self.endRemoteBufferingOverlay()
                 self.playbackState = .paused
             }
         case .paused:
+            self.endRemoteBufferingOverlay()
             self.playbackState = .paused
             self.isPlaying = false
             self.releasePlaybackActivity()
         case .playedToTheEnd:
+            self.endRemoteBufferingOverlay()
+            self.pendingSeekTarget = nil
+            self.lastClockPublishTime = CFAbsoluteTimeGetCurrent()
+            if !self.isLiveStream && self.duration > 0 {
+                self.currentTime = self.duration
+            }
             self.playbackState = .ended
             self.isPlaying = false
             self.releasePlaybackActivity()
@@ -3214,6 +3491,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
             self.liveTailFrameFallbackTask?.cancel()
             self.liveTailFrameFallbackTask = nil
             self.renderContainer?.unfreezeTailFrame(animated: true)
+            self.endRemoteBufferingOverlay()
             self.playbackState = .error
             self.isPlaying = false
             if self.isLiveStream {
@@ -3274,9 +3552,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
         if totalTime.isFinite && abs(self.duration - totalTime) > 0.001 {
             self.duration = totalTime
         }
-        if totalTime.isFinite && abs(self.cachedDuration - totalTime) > 0.001 {
-            self.cachedDuration = totalTime
-        }
+        self.refreshRemoteBufferTelemetry(from: layer)
         if totalTime.isFinite && totalTime > 0, let p = self.currentFilePath,
            abs(totalTime - self.lastPlaylistDurationReported) > 0.5 {
             self.lastPlaylistDurationReported = totalTime
@@ -3359,6 +3635,11 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
                 SilkUsageAnalytics.shared.reportFault(.playbackError)
             }
         } else {
+            self.pendingSeekTarget = nil
+            self.lastClockPublishTime = CFAbsoluteTimeGetCurrent()
+            if !self.isLiveStream && self.duration > 0 {
+                self.currentTime = self.duration
+            }
             self.playbackState = .ended
             self.isPlaying = false
             if !self.hasHandledNaturalEOF {
@@ -3369,7 +3650,7 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func player(layer: SilkPlayerLayer, bufferedCount: Int, consumeTime: TimeInterval) {
-        // Native buffer monitoring
+        self.refreshRemoteBufferTelemetry(from: layer, force: true)
     }
 
     public func player(layer: SilkPlayerLayer, didReceiveSubtitleCue cue: SubtitleCue, streamIndex: Int32) {
@@ -3385,6 +3666,9 @@ public final class PlayerCore: NSObject, ObservableObject, PlayerControllable, S
     }
 
     public func player(layer: SilkPlayerLayer, didUpdateQualityEnhanceTrialStatus status: SilkQualityEnhanceTrialStatus) {
+        if isHardwareDynamicVisionActive != status.isBypassedByDynamicVision {
+            isHardwareDynamicVisionActive = status.isBypassedByDynamicVision
+        }
         if status.isProActive || status.isBypassedByDynamicVision {
             resetEnhanceTrialHUDState()
             return

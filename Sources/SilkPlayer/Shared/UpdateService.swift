@@ -198,7 +198,6 @@ public final class UpdateService {
             let isAnyPlaying = PlayerWindowManager.shared.sessions.contains { $0.player?.isPlaying == true }
             guard !isAnyPlaying else { return }
 
-            self.isShowingUpdateAlert = true
             self.presentColdStartAlertModalIfNeeded(version: version)
         }
     }
@@ -318,49 +317,35 @@ public final class UpdateService {
         return textView
     }
 
-    /// Presents a native modal/sheet alert on the active playback window during cold start
-    /// when the Settings window is not currently open.
+    /// Presents the unified centered frosted update card on cold start when idle.
     public func presentColdStartAlertModalIfNeeded(version: String) {
         guard !PlayerWindowManager.isRunningTests else { return }
 
         let isAnyPlaying = PlayerWindowManager.shared.sessions.contains { $0.player?.isPlaying == true }
         guard !isAnyPlaying else { return }
 
-        // If Settings window is already visible and bound to SwiftUI alert, avoid duplicate presentation
-        if let settingsWin = PlayerWindowManager.shared.settingsWindow
-            ?? NSApp.windows.first(where: { $0.identifier?.rawValue == "silk.settings" }),
-           settingsWin.isVisible {
-            return
-        }
+        presentUpdateModal(version: version)
+    }
 
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = L10n.localizedFormat(
-            "silk.app.fmt.update_available_title",
-            defaultFormat: "New version %@ is available. Update now?",
-            version
+    /// Presents the unified centered frosted update card (centered icon/title/heading,
+    /// left-aligned hanging-indent bullets, centered footer note).
+    public func presentUpdateModal(version: String) {
+        guard !PlayerWindowManager.isRunningTests else { return }
+        latestVersion = version
+        isShowingUpdateAlert = true
+        let notesText = resolvedUpdateNotesText(for: version)
+        let actionNote = updateActionNoteText()
+        SilkUpdateAlertWindowController.present(
+            version: version,
+            notesText: notesText,
+            actionNote: actionNote,
+            onAccept: { [weak self] in
+                self?.userAcceptedUpdate()
+            },
+            onDecline: { [weak self] in
+                self?.userDeclinedUpdate()
+            }
         )
-        alert.informativeText = formattedAlertMessage(for: version)
-        alert.addButton(withTitle: L10n.localized("silk.app.ui.yes", defaultValue: "Yes"))
-        alert.addButton(withTitle: L10n.localized("silk.app.ui.no", defaultValue: "No"))
-
-        let targetWindow = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) })
-        if let targetWindow = targetWindow {
-            alert.beginSheetModal(for: targetWindow) { [weak self] response in
-                if response == .alertFirstButtonReturn {
-                    self?.userAcceptedUpdate()
-                } else {
-                    self?.userDeclinedUpdate()
-                }
-            }
-        } else {
-            let response = alert.runModal()
-            if response == .alertFirstButtonReturn {
-                self.userAcceptedUpdate()
-            } else {
-                self.userDeclinedUpdate()
-            }
-        }
     }
 
     // MARK: - Manual Check
@@ -370,8 +355,7 @@ public final class UpdateService {
             guard let self = self else { return }
             self.isChecking = false
             if hasUpdate, let version = version {
-                self.latestVersion = version
-                self.isShowingUpdateAlert = true
+                self.presentUpdateModal(version: version)
             } else {
                 self.isShowingUpToDateAlert = true
             }
@@ -419,13 +403,21 @@ public final class UpdateService {
         formattedAlertMessage(for: version, campaign: Self.activePromoCampaign, now: Date())
     }
 
+    internal func resolvedUpdateNotesText(for version: String) -> String {
+        resolvedNotesText(for: version, campaign: Self.activePromoCampaign, now: Date())
+    }
+
+    internal func updateActionNoteText() -> String {
+        L10n.localized("silk.app.ui.click_yes_to_download_and_install_aut_a7c682", defaultValue: "Click \"Yes\" to download and install automatically in the background.")
+    }
+
     internal func formattedAlertMessage(
         for version: String,
         campaign: PromoCampaignConfig?,
         now: Date
     ) -> String {
         let notesText = resolvedNotesText(for: version, campaign: campaign, now: now)
-        let actionNote = L10n.localized("silk.app.ui.click_yes_to_download_and_install_aut_a7c682", defaultValue: "Click \"Yes\" to download and install automatically in the background.")
+        let actionNote = updateActionNoteText()
         if notesText.isEmpty {
             return actionNote
         }
@@ -754,11 +746,13 @@ public final class UpdateService {
 
     // MARK: - User Decisions
     public func userDeclinedUpdate() {
+        SilkUpdateAlertWindowController.dismissActive()
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: userDefaultsLastColdStartReminderKey)
         isShowingUpdateAlert = false
     }
 
     public func userAcceptedUpdate() {
+        SilkUpdateAlertWindowController.dismissActive()
         isShowingUpdateAlert = false
         guard let version = latestVersion else { return }
         downloadAndInstall(version: version)

@@ -272,7 +272,8 @@ final class MediaServerTests: XCTestCase {
             username: "viewer",
             password: "pw",
             allowInsecureTLS: true,
-            displayName: "Emby Living Room"
+            displayName: "Emby Living Room",
+            useLocalIndex: true
         )
         let source = try addResult.get()
         XCTAssertEqual(source.kind, .emby)
@@ -303,6 +304,204 @@ final class MediaServerTests: XCTestCase {
         XCTAssertEqual(demuxOpts["tls_verify"], "0")
         XCTAssertEqual(demuxOpts["reconnect"], "1")
         XCTAssertTrue(demuxOpts["headers"]?.contains("X-Emby-Token: emby-token-999") == true)
+    }
+
+    func testClientDisabledErrorAndWhitelistInfoRedactsSecrets() async throws {
+        guard !isCIMockEnvironment else { return }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockMediaServerURLProtocol.self]
+        let client = SilkMediaServerClient(session: URLSession(configuration: config))
+
+        MockMediaServerURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            let body = #"{"ErrorCode":"CLIENT_BLOCKED","Message":"this client is disabled by server administrator"}"#
+            let resp = HTTPURLResponse(url: url, statusCode: 403, httpVersion: "HTTP/1.1", headerFields: nil)!
+            return (resp, Data(body.utf8))
+        }
+
+        let baseURL = try XCTUnwrap(SilkMediaServerClient.normalizeServerURL("https://emby.example.test"))
+        do {
+            _ = try await client.fetchLibraryViews(
+                kind: .emby,
+                baseURL: baseURL,
+                userId: "secret-user-id-12345",
+                token: "secret-token-99999"
+            )
+            XCTFail("Expected clientDisabled error")
+        } catch let err as SilkMediaServerError {
+            guard case .clientDisabled(let srvURL, let endpoint, let msg) = err else {
+                return XCTFail("Unexpected error: \(err)")
+            }
+            XCTAssertEqual(srvURL, "https://emby.example.test")
+            XCTAssertTrue(endpoint.contains("/Views"))
+            XCTAssertTrue(msg.contains("disabled"))
+
+            let info = SilkMediaServerClient.buildWhitelistRequestInfo(
+                kind: .emby,
+                serverURL: srvURL,
+                deviceId: "dev-1",
+                endpoint: endpoint,
+                serverMessage: msg
+            )
+            XCTAssertTrue(info.contains("Client: SilkPlayer"))
+            XCTAssertTrue(info.contains("User-Agent: SilkPlayer/2.6.0"))
+            XCTAssertTrue(info.contains("/Users/<userId>/Views"))
+            XCTAssertFalse(info.contains("DeviceId"))
+            XCTAssertFalse(info.contains("dev-1"))
+            XCTAssertFalse(info.contains("Server URL"))
+            XCTAssertFalse(info.contains("emby.example.test"))
+            XCTAssertFalse(info.contains("secret-user-id-12345"))
+            XCTAssertFalse(info.contains("secret-token-99999"))
+        }
+    }
+
+    // MARK: - 4. Direct Mode APIs, Progress Reporting & Session Playback Hook
+
+    @MainActor
+    func testDirectModeDecodingStreamIDsAndPlaybackReporting() async throws {
+        guard !isCIMockEnvironment else { return }
+
+        let baseURL = try XCTUnwrap(SilkMediaServerClient.normalizeServerURL("https://emby.direct.test"))
+
+        let viewsJSON = """
+        {
+          "Items": [
+            { "Id": "lib-1", "Name": "热播榜", "CollectionType": "movies", "ImageTags": { "Primary": "vtag-1" } }
+          ]
+        }
+        """
+        let views = try SilkMediaServerClient.decodeViewsResponse(data: Data(viewsJSON.utf8), baseURL: baseURL)
+        XCTAssertEqual(views.count, 1)
+        XCTAssertEqual(views[0].primaryImageUrl, "https://emby.direct.test/Items/lib-1/Images/Primary?tag=vtag-1&maxWidth=640&quality=90")
+
+        // Emby /Items/Latest returns a bare JSON array with UserData & ChildCount
+        let latestArrayJSON = """
+        [
+          {
+            "Id": "mov-99",
+            "Name": "测试电影",
+            "Type": "Movie",
+            "ProductionYear": 2025,
+            "CommunityRating": 8.4,
+            "ImageTags": { "Primary": "p-99" },
+            "UserData": { "PlaybackPositionTicks": 12500000000, "Played": false }
+          },
+          {
+            "Id": "ser-77",
+            "Name": "测试剧集",
+            "Type": "Series",
+            "ProductionYear": 2024,
+            "ChildCount": 12,
+            "ImageTags": { "Primary": "p-77" },
+            "UserData": { "Played": true }
+          }
+        ]
+        """
+        let latest = try SilkMediaServerClient.decodeItemsArrayOrEnvelope(data: Data(latestArrayJSON.utf8), kind: .emby, baseURL: baseURL)
+        XCTAssertEqual(latest.items.count, 2)
+        XCTAssertEqual(latest.items[0].userDataPositionSeconds, 1250.0, accuracy: 0.01)
+        XCTAssertFalse(latest.items[0].userDataPlayed)
+        XCTAssertEqual(latest.items[1].childCount, 12)
+        XCTAssertTrue(latest.items[1].userDataPlayed)
+
+        let streamURL = "https://emby.direct.test/Videos/mov-99/stream?static=true&MediaSourceId=ms-abc&Container=mkv"
+        XCTAssertEqual(SilkMediaServerClient.extractItemId(from: streamURL), "mov-99")
+        XCTAssertEqual(SilkMediaServerClient.extractMediaSourceId(from: streamURL), "ms-abc")
+
+        let seriesRec = SilkMediaServerDirectStore.makeRecord(from: latest.items[1], sourceId: "src-emby")
+        XCTAssertEqual(seriesRec.kind, .seriesEpisode)
+        XCTAssertEqual(seriesRec.watchState, .watched)
+        XCTAssertTrue(seriesRec.path.hasPrefix("silk-emby-series://src-emby/ser-77"))
+
+        final class CapturedRequests: @unchecked Sendable {
+            var paths: [String] = []
+            var lastTicks: Int64?
+            var progressEvents: [(Int, Int)] = []
+        }
+        let captured = CapturedRequests()
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockMediaServerURLProtocol.self]
+        let client = SilkMediaServerClient(session: URLSession(configuration: config))
+
+        MockMediaServerURLProtocol.handler = { request in
+            let url = try XCTUnwrap(request.url)
+            captured.paths.append(url.path)
+            if url.path == "/Sessions/Playing/Progress" {
+                let bodyData: Data? = {
+                    if let body = request.httpBody { return body }
+                    guard let stream = request.httpBodyStream else { return nil }
+                    stream.open()
+                    defer { stream.close() }
+                    var collected = Data()
+                    var buffer = [UInt8](repeating: 0, count: 4096)
+                    while stream.hasBytesAvailable {
+                        let read = stream.read(&buffer, maxLength: buffer.count)
+                        if read <= 0 { break }
+                        collected.append(buffer, count: read)
+                    }
+                    return collected.isEmpty ? nil : collected
+                }()
+                if let bodyData, let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
+                    captured.lastTicks = (json["PositionTicks"] as? NSNumber)?.int64Value
+                }
+            }
+            if url.path == "/Users/u1/Items" {
+                let start = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "StartIndex" })?.value ?? "0"
+                let id = start == "0" ? "it-1" : "it-2"
+                let body = """
+                { "TotalRecordCount": 2, "Items": [{ "Id": "\(id)", "Name": "Item \(id)", "Type": "Movie" }] }
+                """
+                return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!, Data(body.utf8))
+            }
+            return (HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!, Data())
+        }
+
+        await client.reportPlaybackState(
+            kind: .emby,
+            baseURL: baseURL,
+            token: "tok",
+            event: .progress,
+            itemId: "mov-99",
+            mediaSourceId: "ms-abc",
+            positionSeconds: 42.5,
+            isPaused: false
+        )
+        XCTAssertTrue(captured.paths.contains("/Sessions/Playing/Progress"))
+        XCTAssertEqual(captured.lastTicks, 425_000_000)
+
+        let all = try await client.fetchAllLibraryItems(
+            kind: .emby,
+            baseURL: baseURL,
+            userId: "u1",
+            token: "tok",
+            pageSize: 1,
+            onProgress: { discovered, total in
+                captured.progressEvents.append((discovered, total))
+            }
+        )
+        XCTAssertEqual(all.count, 2)
+        XCTAssertEqual(captured.progressEvents.count, 2)
+        XCTAssertEqual(captured.progressEvents[0].0, 1)
+        XCTAssertEqual(captured.progressEvents[0].1, 2)
+        XCTAssertEqual(captured.progressEvents[1].0, 2)
+        XCTAssertEqual(captured.progressEvents[1].1, 2)
+
+        // Verify local direct-mode store records optimistic resume progress without SQLite
+        SilkMediaServerDirectStore.shared.recordLocalProgress(
+            path: streamURL,
+            position: 600,
+            duration: 3600,
+            state: .inProgress
+        )
+        SilkMediaServerDirectStore.shared.recordLocalProgress(
+            path: streamURL,
+            position: 0,
+            duration: 3600,
+            state: .watched
+        )
     }
 }
 

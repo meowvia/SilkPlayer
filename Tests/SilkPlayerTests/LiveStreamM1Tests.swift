@@ -126,7 +126,7 @@ final class LiveStreamM1Tests: XCTestCase {
         XCTAssertEqual(hlsSchemeOpts["rw_timeout"], "8000000")
         XCTAssertNil(hlsSchemeOpts["reconnect_at_eof"])
 
-        let unknownExtURL = URL(string: "http://192.168.100.234:35455/ysp/cctv1")!
+        let unknownExtURL = URL(string: "http://192.168.1.2:35455/ysp/cctv1")!
         let unknownExtOpts = SilkPlayerEngine.networkOpenOptionsDictionary(for: unknownExtURL, isLive: true)
         XCTAssertNil(unknownExtOpts["stimeout"])
         XCTAssertNil(unknownExtOpts["timeout"])

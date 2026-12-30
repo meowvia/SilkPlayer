@@ -271,6 +271,9 @@ public struct PlayerProgressSection: View {
         .buttonStyle(.plain)
         .popover(isPresented: $isLiveRoutePopoverPresented, arrowEdge: .top) {
             liveRoutePopoverContent(channel: channel, streams: streams, activeStream: activeStream)
+                .background(HUDPopoverDarkAppearanceAnchor())
+                .preferredColorScheme(.dark)
+                .environment(\.colorScheme, .dark)
         }
     }
 
@@ -389,8 +392,12 @@ public struct PlayerScrubberView: View {
     @State private var hoverDebounceTask: Task<Void, Never>? = nil
 
     private static let bufferGradient = Gradient(colors: [
-        Color.white.opacity(0.22),
-        Color.cyan.opacity(0.16)
+        Color.white.opacity(0.40),
+        Color.white.opacity(0.36)
+    ])
+    private static let bufferExpandedGradient = Gradient(colors: [
+        Color.white.opacity(0.54),
+        Color.white.opacity(0.48)
     ])
     private static let hoverGradient = Gradient(colors: [
         Color.white.opacity(0.26),
@@ -438,7 +445,7 @@ public struct PlayerScrubberView: View {
             let currentKnobX = knobCenterX(progress: progress, totalWidth: totalWidth, isExpanded: isExpanded, isAudio: isAudio)
 
             let bufferWidth: CGFloat = {
-                guard clock.duration > 0, player.cachedDuration > 2.0 else { return 0 }
+                guard player.isRemoteStream, !player.isLiveStream, clock.duration > 0, player.cachedDuration > 0.1 else { return 0 }
                 let current = player.isScrubbing ? player.scrubTime : clock.currentTime
                 let bufferedEnd = min(clock.duration, current + player.cachedDuration)
                 let bufferFraction = CGFloat(max(0.0, min(1.0, bufferedEnd / clock.duration)))
@@ -476,13 +483,16 @@ public struct PlayerScrubberView: View {
 
                     if bufferWidth > 0 {
                         let rect = CGRect(x: 0, y: trackY, width: bufferWidth, height: trackHeight)
-                        graphics.fill(
-                            Path(roundedRect: rect, cornerRadius: min(trackHeight, bufferWidth) * 0.5),
-                            with: .linearGradient(
-                                Self.bufferGradient,
+                        let activeBufferFill: GraphicsContext.Shading = isLightMusicMode
+                            ? .color(Color.black.opacity(0.18))
+                            : .linearGradient(
+                                isExpanded ? Self.bufferExpandedGradient : Self.bufferGradient,
                                 startPoint: CGPoint(x: rect.minX, y: rect.midY),
                                 endPoint: CGPoint(x: rect.maxX, y: rect.midY)
                             )
+                        graphics.fill(
+                            Path(roundedRect: rect, cornerRadius: min(trackHeight, bufferWidth) * 0.5),
+                            with: activeBufferFill
                         )
                     }
 

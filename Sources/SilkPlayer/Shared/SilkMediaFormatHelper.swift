@@ -107,7 +107,7 @@ public enum SilkMediaFormatHelper {
         if isDolbyVision {
             let baseDvStr = hdrFormatString.isEmpty ? "Dolby Vision" : hdrFormatString
             let dvStr = (telemetry?.videoDecoderMode.contains("DV P7 -> P8.1") == true)
-                ? "Dolby Vision P7 -> P8.1"
+                ? "Dolby Vision P7 → P8.1"
                 : baseDvStr
             lines.append("• \(L10n.localized("silk.app.ui.dynamic_range", defaultValue: "Dynamic Range")): \(dvStr)")
         } else if isHDRContent {

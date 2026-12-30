@@ -230,6 +230,10 @@ public enum L10n {
     public static var increaseSubtitleScale: String { localized("silk.l10n.increase_subtitle_scale", defaultValue: "Increase Subtitle Size (+10%)") }
     public static var decreaseSubtitleScale: String { localized("silk.l10n.decrease_subtitle_scale", defaultValue: "Decrease Subtitle Size (-10%)") }
     public static var resetSubtitleScale: String { localized("silk.l10n.reset_subtitle_scale", defaultValue: "Reset Subtitle Size (1.0x)") }
+    public static var subtitlePosition: String { localized("silk.l10n.subtitle_position", defaultValue: "Subtitle Position") }
+    public static var increaseSubtitlePosition: String { localized("silk.l10n.increase_subtitle_position", defaultValue: "Move Subtitle Up (+5%)") }
+    public static var decreaseSubtitlePosition: String { localized("silk.l10n.decrease_subtitle_position", defaultValue: "Move Subtitle Down (-5%)") }
+    public static var resetSubtitlePosition: String { localized("silk.l10n.reset_subtitle_position", defaultValue: "Reset Subtitle Position (0%)") }
 
     // MARK: - Video & Picture Adjustments
     public static var menuVideo: String { localized("silk.menu.top.video", defaultValue: "Video") }
@@ -242,7 +246,6 @@ public enum L10n {
     public static var exitFullscreen: String { localized("silk.l10n.exit_fullscreen", defaultValue: "Exit Fullscreen") }
     public static var disablePinToEnableFullscreen: String { localized("silk.l10n.disable_pin_for_fullscreen", defaultValue: "Disable pin to enable fullscreen") }
 
-    public static var toggleDeband: String { localized("silk.l10n.toggle_deband", defaultValue: "Toggle Deband (D)") }
     public static var aspectRatio: String { localized("silk.app.ui.aspect_ratio", defaultValue: "Aspect Ratio") }
     public static var aspectRatioDefault: String { localized("silk.l10n.aspect_ratio_default", defaultValue: "Default") }
     public static var aspectRatio16_9: String { localized("silk.l10n.aspect_ratio_16_9", defaultValue: "16:9") }

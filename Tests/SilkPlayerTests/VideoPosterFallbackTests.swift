@@ -951,7 +951,8 @@ final class VideoPosterFallbackTests: XCTestCase {
             url: rootURL,
             username: "tester",
             password: "secret",
-            displayName: "LocalTestJellyfin"
+            displayName: "LocalTestJellyfin",
+            useLocalIndex: true
         )
         let source = try addRes.get()
         let firstRecord = try XCTUnwrap(engine.items.first(where: { $0.sourceId == source.id }))

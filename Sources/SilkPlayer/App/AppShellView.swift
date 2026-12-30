@@ -8,6 +8,7 @@ public struct AppShellView: View {
     @ObservedObject var player: PlayerCore
     @ObservedObject private var licenseEngine = SilkProLicenseEngine.shared
     @ObservedObject private var libraryEngine = SilkMediaLibraryEngine.shared
+    @ObservedObject private var trialOnboarding = SilkTrialOnboardingState.shared
     var navigationModel: AppNavigationModel
     var playlistManager: PlaylistManager
     private var settings = AppSettings.shared
@@ -250,8 +251,10 @@ public struct AppShellView: View {
                             LeftLANSourceHandleTab(
                                 isDrawerVisible: isLeftSourceDrawerVisible,
                                 drawerWidth: max(290, drawerWidth),
-                                useWarmLightStyle: useWarmLightEdgeHandle
+                                useWarmLightStyle: useWarmLightEdgeHandle,
+                                isPulsingGuide: trialOnboarding.isSidebarGuidePulsing
                             ) {
+                                SilkTrialOnboardingState.shared.markSidebarGuideDismissed()
                                 withAnimation(SilkAnimation.adaptive(reduceMotion: reduceMotion, preferred: .silkSnappy)) {
                                     isLeftSourceDrawerVisible.toggle()
                                 }
@@ -363,7 +366,19 @@ public struct AppShellView: View {
         .onChange(of: licenseEngine.isProActive) { _, isActive in
             SilkProIconManager.syncApplicationIcon(isProActive: isActive)
             PlayerWindowManager.shared.applyAmbientLetterboxFill(settings.ambientLetterboxFill)
-            guard isActive, !isSecondaryWindow else { return }
+            if !isActive {
+                isLeftSourceDrawerVisible = false
+                isLibraryDetailActive = false
+                isNetworkStreamSheetPresented = false
+                if !isSecondaryWindow && !isPlaying {
+                    playlistManager.isPersistenceEnabled = true
+                    if playlistManager.isEmpty {
+                        playlistManager.restoreFromStorage()
+                    }
+                }
+                return
+            }
+            guard !isSecondaryWindow else { return }
             Task { @MainActor in
                 if settings.proAutoScanOnLaunch {
                     await SilkMediaLibraryEngine.shared.rescanAutoSourcesOnLaunch()
@@ -446,26 +461,6 @@ public struct AppShellView: View {
             }
             return true
         }
-        .alert(
-            L10n.localizedFormat(
-                "silk.app.fmt.update_available_title",
-                defaultFormat: "New version %@ is available. Update now?",
-                UpdateService.shared.latestVersion ?? ""
-            ),
-            isPresented: Binding(
-                get: { UpdateService.shared.isShowingUpdateAlert && !isSecondaryWindow && !isPlaying },
-                set: { UpdateService.shared.isShowingUpdateAlert = $0 }
-            )
-        ) {
-            Button(L10n.localized("silk.app.ui.yes", defaultValue: "Yes")) {
-                UpdateService.shared.userAcceptedUpdate()
-            }
-            Button(L10n.localized("silk.app.ui.no", defaultValue: "No"), role: .cancel) {
-                UpdateService.shared.userDeclinedUpdate()
-            }
-        } message: {
-            Text(UpdateService.shared.formattedAlertMessage(for: UpdateService.shared.latestVersion ?? ""))
-        }
     }
 
     // MARK: - Playback Controls & Routing
@@ -480,13 +475,23 @@ public struct AppShellView: View {
         liveOpenTask?.cancel()
         liveOpenTask = nil
         liveFailoverCoordinator.cancelActiveFailover()
+        var didRecordStopProgress = false
         if !player.isLiveStream, let currentPath = player.currentFilePath, player.currentTime > 0 {
+            let stopPos = player.currentTime
+            let stopDur = player.duration
             AppSettings.shared.recordPlaybackProgress(
                 path: currentPath,
-                current: player.currentTime,
-                duration: player.duration,
+                current: stopPos,
+                duration: stopDur,
                 isPlaying: false,
                 force: true
+            )
+            didRecordStopProgress = true
+            libraryEngine.reportMediaServerPlaybackEvent(
+                path: currentPath,
+                event: .stopped,
+                positionSeconds: stopPos,
+                isPaused: false
             )
         }
         player.isPlaylistDrawerVisible = false
@@ -494,7 +499,7 @@ public struct AppShellView: View {
 
         // Secondary window acts as a dedicated temporary player: closing playback closes the secondary window cleanly.
         if isSecondaryWindow {
-            player.stop()
+            player.stop(resetUI: true, preserveAudioMode: false, recordProgress: !didRecordStopProgress)
             playlistManager.clear()
             navigationModel.state = .idle
             player.hostWindow?.close()
@@ -505,7 +510,7 @@ public struct AppShellView: View {
         if !isSecondaryWindow && (player.isAudioOnly || playlistManager.playbackCategory == .audio) {
             SilkMusicPlayerHost.persistSnapshot(player: player, playlist: playlistManager)
         }
-        player.stop()
+        player.stop(resetUI: true, preserveAudioMode: false, recordProgress: !didRecordStopProgress)
         let wasEphemeralExternal = isPlayingEphemeralExternalMedia
         let restoreDetailPath = wasEphemeralExternal ? interruptedLibraryDetailPath : nil
         isPlayingEphemeralExternalMedia = false
@@ -526,10 +531,11 @@ public struct AppShellView: View {
         }
 
         Task { @MainActor in
-            await SilkMediaLibraryEngine.shared.reclaimMemory()
+            await SilkMediaLibraryEngine.shared.reclaimMemory(clearPosterCache: false)
         }
         withAnimation(.easeInOut(duration: 0.22)) {
             navigationModel.state = .idle
+            isLibraryDetailActive = (isProLibraryActive && libraryEngine.activeDetailPath != nil)
         }
     }
 
@@ -772,7 +778,8 @@ public struct AppShellView: View {
         path: String,
         startTime: Double = 0.0,
         autoPlay: Bool? = nil,
-        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions()
+        streamOptions: SilkStreamOpenOptions = SilkStreamOpenOptions(),
+        titleOverride: String? = nil
     ) {
         if !isPlaying,
            let w = player.hostWindow,
@@ -794,7 +801,7 @@ public struct AppShellView: View {
                 navigationModel.state = .playing(url: url)
             }
         }
-        player.loadMediaWithCrossfade(path: path, startTime: startTime, autoPlay: autoPlay, streamOptions: streamOptions)
+        player.loadMediaWithCrossfade(path: path, startTime: startTime, autoPlay: autoPlay, streamOptions: streamOptions, titleOverride: titleOverride)
         if cat == .audio && !isSecondaryWindow {
             SilkMusicPlayerHost.persistSnapshot(
                 player: player,
@@ -811,7 +818,7 @@ public struct AppShellView: View {
             isLeftSourceDrawerVisible = false
             if !wasPlaying {
                 Task {
-                    await libraryEngine.reclaimMemory(clearPosterCache: true)
+                    await libraryEngine.reclaimMemory(clearPosterCache: false)
                 }
             }
             player.hostWindow?.isMovableByWindowBackground = false
@@ -1015,7 +1022,13 @@ public struct AppShellView: View {
                 streamOptions = await SilkMediaLibraryEngine.shared.resolveStreamOptions(for: effectivePath)
             }
             guard !Task.isCancelled, requestGen == playRequestGeneration else { return }
-            startPlayback(path: effectivePath, startTime: resumeTime, autoPlay: true, streamOptions: streamOptions)
+            startPlayback(
+                path: effectivePath,
+                startTime: resumeTime,
+                autoPlay: true,
+                streamOptions: streamOptions,
+                titleOverride: resolvedURL.isFileURL ? nil : effectiveTarget.title
+            )
         }
     }
 
@@ -1082,7 +1095,13 @@ public struct AppShellView: View {
                 }
                 let streamOptions = await SilkMediaLibraryEngine.shared.resolveStreamOptions(for: item.path)
                 guard !Task.isCancelled, requestGen == playRequestGeneration else { return }
-                startPlayback(path: item.path, startTime: resumeTime, autoPlay: true, streamOptions: streamOptions)
+                startPlayback(
+                    path: item.path,
+                    startTime: resumeTime,
+                    autoPlay: true,
+                    streamOptions: streamOptions,
+                    titleOverride: MediaFileClassifier.isNetworkStreamPath(item.path) ? item.title : nil
+                )
             }
         } else {
             startPlayback(path: item.path, startTime: resumeTime, autoPlay: true)
@@ -1116,6 +1135,17 @@ public struct AppShellView: View {
     }
 
     private func handlePlaybackEndedNaturally() {
+        if !player.isLiveStream, let currentPath = player.currentFilePath {
+            let endPos = player.duration > 0 ? player.duration : player.currentTime
+            if endPos > 0 {
+                libraryEngine.reportMediaServerPlaybackEvent(
+                    path: currentPath,
+                    event: .stopped,
+                    positionSeconds: endPos,
+                    isPaused: false
+                )
+            }
+        }
         guard settings.autoPlayNextItem else {
             player.pause()
             return
@@ -1554,18 +1584,28 @@ public struct AppShellView: View {
                 Self.didCenterInitialColdLaunchWindow = true
                 let defaultW: CGFloat = 960
                 let defaultH: CGFloat = 540
-                let centerX = round(screenFrame.minX + (screenFrame.width - defaultW) / 2)
-                let centerY = round(screenFrame.minY + (screenFrame.height - defaultH) / 2)
-                let defaultFrame = NSRect(x: centerX, y: centerY, width: defaultW, height: defaultH)
-                window.setFrame(defaultFrame, display: true, animate: false)
+                let defaultFrame = NSRect(
+                    x: round(screenFrame.minX + (screenFrame.width - defaultW) / 2),
+                    y: round(screenFrame.minY + (screenFrame.height - defaultH) / 2),
+                    width: defaultW,
+                    height: defaultH
+                )
+                let targetFrame: NSRect = {
+                    guard isProLibraryActive,
+                          let saved = PlayerWindowDelegate.loadSavedLibraryWindowFrame(for: screenFrame) else {
+                        return defaultFrame
+                    }
+                    return saved
+                }()
+                window.setFrame(targetFrame, display: true, animate: false)
                 // Re-apply after initial SwiftUI window presentation settles in case WindowGroup applies a cached frame/tile late.
                 DispatchQueue.main.async { [weak window] in
                     guard let window = window,
                           !self.isPlaying,
                           !self.player.isAudioOnly,
                           !window.styleMask.contains(.fullScreen) else { return }
-                    if abs(window.frame.width - defaultW) > 1.0 || abs(window.frame.height - defaultH) > 1.0 {
-                        window.setFrame(defaultFrame, display: true, animate: false)
+                    if abs(window.frame.width - targetFrame.width) > 1.0 || abs(window.frame.height - targetFrame.height) > 1.0 {
+                        window.setFrame(targetFrame, display: true, animate: false)
                     }
                 }
             }
@@ -1648,9 +1688,13 @@ public struct AppShellView: View {
 /// Thin left-edge trigger handle preserving open-source `SilkDrawerHandleRepresentable` mouse tracking.
 @MainActor
 public struct LeftLANSourceHandleTab: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsePhase: Bool = false
+
     public let isDrawerVisible: Bool
     public let drawerWidth: CGFloat
     public var useWarmLightStyle: Bool = false
+    public var isPulsingGuide: Bool = false
     public var onHoverChange: ((Bool) -> Void)? = nil
     public let action: () -> Void
 
@@ -1658,39 +1702,84 @@ public struct LeftLANSourceHandleTab: View {
         isDrawerVisible: Bool,
         drawerWidth: CGFloat,
         useWarmLightStyle: Bool = false,
+        isPulsingGuide: Bool = false,
         onHoverChange: ((Bool) -> Void)? = nil,
         action: @escaping () -> Void
     ) {
         self.isDrawerVisible = isDrawerVisible
         self.drawerWidth = drawerWidth
         self.useWarmLightStyle = useWarmLightStyle
+        self.isPulsingGuide = isPulsingGuide
         self.onHoverChange = onHoverChange
         self.action = action
+    }
+
+    private var guideGlowColor: Color {
+        useWarmLightStyle
+            ? Color(red: 0.784, green: 0.408, blue: 0.180)
+            : Color.accentColor
     }
 
     public var body: some View {
         HStack(spacing: 0) {
             let isLight = useWarmLightStyle
-            SilkDrawerHandleRepresentable(
-                isDrawerVisible: isDrawerVisible,
-                isLeadingEdge: true,
-                customHandleWidth: isLight ? 8.0 : nil,
-                customFillColor: isLight
-                    ? NSColor(calibratedRed: 0.941, green: 0.902, blue: 0.839, alpha: 0.96)
-                    : nil,
-                customStrokeColor: isLight
-                    ? NSColor(calibratedRed: 0.784, green: 0.408, blue: 0.180, alpha: 0.85)
-                    : nil,
-                customArrowColor: isLight
-                    ? NSColor(calibratedRed: 0.784, green: 0.408, blue: 0.180, alpha: 0.95)
-                    : nil,
-                onHoverChange: onHoverChange,
-                action: action
-            )
-            .frame(width: 28, height: 128)
-            .help(L10n.localized("silk.app.ui.media_sources", defaultValue: "Media Sources"))
-            .opacity(isDrawerVisible ? 0.0 : 1.0)
-            .allowsHitTesting(!isDrawerVisible)
+            ZStack(alignment: .leading) {
+                if isPulsingGuide && !isDrawerVisible {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(guideGlowColor.opacity(reduceMotion ? 0.55 : (pulsePhase ? 0.78 : 0.22)))
+                        .frame(width: reduceMotion ? 10 : (pulsePhase ? 16 : 9), height: 120)
+                        .blur(radius: reduceMotion ? 5 : (pulsePhase ? 10 : 5))
+                        .offset(x: -2)
+                        .allowsHitTesting(false)
+
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(guideGlowColor.opacity(reduceMotion ? 0.75 : (pulsePhase ? 0.92 : 0.30)))
+                        .frame(width: isLight ? 8.5 : 5.5, height: 112)
+                        .shadow(color: guideGlowColor.opacity(reduceMotion ? 0.6 : (pulsePhase ? 0.95 : 0.25)), radius: pulsePhase ? 8 : 3, x: 2, y: 0)
+                        .allowsHitTesting(false)
+                }
+
+                SilkDrawerHandleRepresentable(
+                    isDrawerVisible: isDrawerVisible,
+                    isLeadingEdge: true,
+                    customHandleWidth: isLight ? 8.0 : nil,
+                    customFillColor: isLight
+                        ? NSColor(calibratedRed: 0.941, green: 0.902, blue: 0.839, alpha: 0.96)
+                        : nil,
+                    customStrokeColor: isLight
+                        ? NSColor(calibratedRed: 0.784, green: 0.408, blue: 0.180, alpha: 0.85)
+                        : nil,
+                    customArrowColor: isLight
+                        ? NSColor(calibratedRed: 0.784, green: 0.408, blue: 0.180, alpha: 0.95)
+                        : nil,
+                    onHoverChange: onHoverChange,
+                    action: action
+                )
+                .frame(width: 28, height: 128)
+                .help(L10n.localized("silk.app.ui.media_sources", defaultValue: "Media Sources"))
+                .opacity(isDrawerVisible ? 0.0 : 1.0)
+                .allowsHitTesting(!isDrawerVisible)
+            }
+            .frame(width: 28, height: 128, alignment: .leading)
+            .onAppear {
+                if isPulsingGuide && !reduceMotion {
+                    withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                        pulsePhase = true
+                    }
+                }
+            }
+            .onChange(of: isPulsingGuide) { _, active in
+                if active && !reduceMotion {
+                    pulsePhase = false
+                    withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                        pulsePhase = true
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        pulsePhase = false
+                    }
+                }
+            }
 
             Spacer()
                 .allowsHitTesting(false)

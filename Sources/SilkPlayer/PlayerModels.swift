@@ -271,7 +271,6 @@ public protocol PlayerControllable: AnyObject {
     var isProMusicModeActive: Bool { get }
     var isMuted: Bool { get }
     var isFullscreen: Bool { get }
-    var isDebandEnabled: Bool { get }
     var isHDRContent: Bool { get }
     var isHDREnabled: Bool { get }
     var isDolbyVision: Bool { get }
@@ -281,9 +280,15 @@ public protocol PlayerControllable: AnyObject {
     var subtitleTracks: [TrackItem] { get }
     var chapters: [ChapterItem] { get }
     var cachedDuration: Double { get }
+    var isRemoteStream: Bool { get }
+    var networkDownloadBytesPerSecond: Double { get }
+    var isBufferingOverlayVisible: Bool { get }
+    var showZeroBufferingSpeed: Bool { get }
     var audioDelay: Double { get }
     var subtitleDelay: Double { get }
     var subtitleScale: Double { get }
+    var subtitleVerticalOffset: Double { get }
+    var isAdjustingSubtitlePosition: Bool { get set }
     var videoAspectRatio: String { get }
     var videoWidth: Int { get }
     var videoHeight: Int { get }
@@ -331,7 +336,6 @@ public protocol PlayerControllable: AnyObject {
     func enableSubtitles(notifyOSD: Bool)
     func openSubtitleDialog()
     func toggleFullscreen()
-    func toggleDeband()
     func toggleHDR()
     func setHDREnabled(_ enabled: Bool)
     func setAmbientLetterboxEnabled(_ enabled: Bool)
@@ -347,7 +351,9 @@ public protocol PlayerControllable: AnyObject {
     func adjustSubtitleScale(by delta: Double)
     func resetSubtitleScale()
     func setSubtitleScale(_ scale: Double)
-    func setNightModeEnabled(_ enabled: Bool)
+    func adjustSubtitleVerticalOffset(by delta: Double)
+    func resetSubtitleVerticalOffset()
+    func setSubtitleVerticalOffset(_ offset: Double)
     var isFastForwarding2x: Bool { get }
     func startFastForward2x()
     func stopFastForward2x()

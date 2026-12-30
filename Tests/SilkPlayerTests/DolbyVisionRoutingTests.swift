@@ -596,7 +596,7 @@ final class DolbyVisionRoutingTests: XCTestCase {
             hdrFormatString: "Dolby Vision Profile 7",
             telemetry: tel
         )
-        XCTAssertTrue(formatted.contains("Dolby Vision P7 -> P8.1"))
+        XCTAssertTrue(formatted.contains("Dolby Vision P7 → P8.1"))
         XCTAssertTrue(formatted.contains("AVSampleBufferDisplayLayer (DV P7 -> P8.1)"))
     }
 
@@ -624,5 +624,307 @@ final class DolbyVisionRoutingTests: XCTestCase {
         populatedHVCC[0] = 1
         populatedHVCC[22] = 3
         XCTAssertTrue(SilkDynamicVisionPackager.hasParameterSetsInHVCC(populatedHVCC))
+    }
+
+    // 18. 暂停后队头回塞保持解码顺序（含空队列、head > 0、单元素及压缩触发后）
+    func testPacketQueuePrependPreservesDecodeOrderAcrossPauseResumeAndCompaction() {
+        var queue = SilkPacketQueue<Int>()
+        queue.prepend(10)
+        XCTAssertEqual(queue.count, 1)
+        XCTAssertEqual(queue.first, 10)
+        XCTAssertEqual(queue.last, 10)
+        XCTAssertEqual(queue.dequeue(), 10)
+        XCTAssertTrue(queue.isEmpty)
+
+        // head > 0 时回塞队头
+        queue.append(1)
+        queue.append(2)
+        queue.append(3)
+        XCTAssertEqual(queue.dequeue(), 1)
+        queue.prepend(1)
+        XCTAssertEqual(queue.count, 3)
+        XCTAssertEqual(queue.first, 1)
+        XCTAssertEqual(queue.last, 3)
+        XCTAssertEqual([queue.dequeue(), queue.dequeue(), queue.dequeue()], [1, 2, 3])
+
+        // 单元素出队后再回塞
+        queue.append(42)
+        XCTAssertEqual(queue.dequeue(), 42)
+        queue.prepend(42)
+        XCTAssertEqual(queue.count, 1)
+        XCTAssertEqual(queue.first, 42)
+        XCTAssertEqual(queue.last, 42)
+        XCTAssertEqual(queue.dequeue(), 42)
+
+        // 触发内部 head 压缩（> 64 次出队）后继续回塞校验顺序与 drain
+        for i in 0..<150 {
+            queue.append(i)
+        }
+        var consumed: [Int] = []
+        for _ in 0..<70 {
+            if let v = queue.dequeue() {
+                consumed.append(v)
+            }
+        }
+        XCTAssertEqual(consumed.last, 69)
+        queue.prepend(69)
+        XCTAssertEqual(queue.count, 81)
+        XCTAssertEqual(queue.first, 69)
+        XCTAssertEqual(queue.last, 149)
+        var drained: [Int] = []
+        queue.drain { drained.append($0) }
+        XCTAssertEqual(drained, Array(69..<150))
+        XCTAssertTrue(queue.isEmpty)
+    }
+
+    // 19. 直通出队后仅在纯暂停时回塞队头，seek/stop/非直通按丢弃处理
+    func testPassthroughPostDequeueActionPreservesPacketOnPauseOnly() {
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughPostDequeueActionForTesting(
+                isRunning: true, isEnginePlaying: true, isSeeking: false, isPassthroughMode: true
+            ),
+            "proceed"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughPostDequeueActionForTesting(
+                isRunning: true, isEnginePlaying: false, isSeeking: false, isPassthroughMode: true
+            ),
+            "requeueAtFront"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughPostDequeueActionForTesting(
+                isRunning: true, isEnginePlaying: true, isSeeking: true, isPassthroughMode: true
+            ),
+            "discard"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughPostDequeueActionForTesting(
+                isRunning: true, isEnginePlaying: false, isSeeking: true, isPassthroughMode: true
+            ),
+            "discard"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughPostDequeueActionForTesting(
+                isRunning: false, isEnginePlaying: false, isSeeking: false, isPassthroughMode: true
+            ),
+            "discard"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughPostDequeueActionForTesting(
+                isRunning: true, isEnginePlaying: false, isSeeking: false, isPassthroughMode: false
+            ),
+            "discard"
+        )
+    }
+
+    // 20. 直通解码失败允许一次就地恢复，重试中忽略突发通知，二次失败回退 Metal
+    func testPassthroughDecodeFailureAllowsSingleRecoveryThenFallsBackToMetal() {
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 0
+            ),
+            "attemptRecovery"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: true,
+                recoveryCount: 1
+            ),
+            "ignore"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 1
+            ),
+            "fallbackToMetal"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: false,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 0
+            ),
+            "fallbackToMetal"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: false,
+                recoveryInProgress: false,
+                recoveryCount: 0
+            ),
+            "fallbackToMetal"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: true,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 0
+            ),
+            "ignore"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: false,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 0
+            ),
+            "ignore"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: false,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 0
+            ),
+            "ignore"
+        )
+        // 恢复后未满 30 秒再次失败 -> 回退 Metal
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 1,
+                secondsSinceLastRecovery: 5.0
+            ),
+            "fallbackToMetal"
+        )
+        // 稳定播放满 30 秒后恢复额度刷新 -> 允许再次就地恢复
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughDecodeFailureDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                hasDisplayedFrame: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recoveryCount: 1,
+                secondsSinceLastRecovery: 35.0
+            ),
+            "attemptRecovery"
+        )
+    }
+
+    // 21. requiresFlushToResumeDecoding 单独走无损重刷恢复（窗口内最多 3 次）
+    func testPassthroughFlushResumeDecisionAllowsBoundedLosslessResets() {
+        for count in 0..<3 {
+            XCTAssertEqual(
+                SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                    alreadyFallbackDisabled: false,
+                    isPassthroughMode: true,
+                    isRunning: true,
+                    canSeekRecover: true,
+                    recoveryInProgress: false,
+                    recentFlushResumeCount: count
+                ),
+                "flushAndSeek"
+            )
+        }
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recentFlushResumeCount: 3
+            ),
+            "fallbackToMetal"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                canSeekRecover: true,
+                recoveryInProgress: true,
+                recentFlushResumeCount: 0
+            ),
+            "ignore"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: true,
+                canSeekRecover: false,
+                recoveryInProgress: false,
+                recentFlushResumeCount: 0
+            ),
+            "fallbackToMetal"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                alreadyFallbackDisabled: true,
+                isPassthroughMode: true,
+                isRunning: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recentFlushResumeCount: 0
+            ),
+            "ignore"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: false,
+                isRunning: true,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recentFlushResumeCount: 0
+            ),
+            "ignore"
+        )
+        XCTAssertEqual(
+            SilkPlayerEngine.evaluatePassthroughFlushResumeDecisionForTesting(
+                alreadyFallbackDisabled: false,
+                isPassthroughMode: true,
+                isRunning: false,
+                canSeekRecover: true,
+                recoveryInProgress: false,
+                recentFlushResumeCount: 0
+            ),
+            "ignore"
+        )
     }
 }

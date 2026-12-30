@@ -985,6 +985,47 @@
         }
       }
     },
+    "silk.app.fmt.subtitle_position_menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
     "silk.app.fmt.subtitle_scale_bitmap": {
       "extractionState": "manual",
       "localizations": {
@@ -1186,6 +1227,293 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ (Cmd+Right)"
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_countdown_days_hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro Trial · %lldd %lldh left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro 体验中 · 剩余 %lld 天 %lld 小时"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro 體驗中 · 剩餘 %lld 天 %lld 小時"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro-Testphase · noch %lld T. %lld Std."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba Pro · quedan %lld d %lld h"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai Pro · %lld j %lld h restants"
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_countdown_hours_mins": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro Trial · %lldh %lldm left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro 体验中 · 剩余 %lld 小时 %lld 分钟"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro 體驗中 · 剩餘 %lld 小時 %lld 分鐘"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro-Testphase · noch %lld Std. %lld Min."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba Pro · quedan %lld h %lld min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai Pro · %lld h %lld min restantes"
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_countdown_mins_secs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro Trial · %02lldm %02llds left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro 体验中 · 剩余 %02lld 分 %02lld 秒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro 體驗中 · 剩餘 %02lld 分 %02lld 秒"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro-Testphase · noch %02lld Min. %02lld Sek."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba Pro · quedan %02lld min %02lld s"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai Pro · %02lld min %02lld s restantes"
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_expiring_message_hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your SilkPlayer Pro trial will end in %lld hours. Your media library data will be safely preserved, and SilkPlayer will automatically switch back to the basic edition upon expiry. Enjoy your movies."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　你的 SilkPlayer Pro 体验将于 %lld 小时后结束，你的媒体库信息将得到完整保留，到期后将为你自动切换回基础版本，祝你观影愉快。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　你的 SilkPlayer Pro 體驗將於 %lld 小時後結束，你的媒體庫資訊將得到完整保留，到期後將為你自動切換回基礎版本，祝你觀影愉快。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre SilkPlayer Pro-Testphase endet in %lld Stunden. Ihre Mediathek-Daten bleiben vollständig erhalten, danach wechselt SilkPlayer automatisch zur Basisversion zurück. Viel Spaß beim Schauen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu prueba de SilkPlayer Pro finalizará en %lld horas. Los datos de tu biblioteca multimedia se conservarán y SilkPlayer volverá automáticamente a la edición básica al expirar. Disfruta de tus películas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre essai SilkPlayer Pro se terminera dans %lld heures. Vos données de médiathèque seront intégralement conservées et SilkPlayer repassera automatiquement à l'édition de base à l'expiration. Bon visionnage."
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_expiring_message_minutes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your SilkPlayer Pro trial will end in %lld minutes. Your media library data will be safely preserved, and SilkPlayer will automatically switch back to the basic edition upon expiry. Enjoy your movies."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　你的 SilkPlayer Pro 体验将于 %lld 分钟后结束，你的媒体库信息将得到完整保留，到期后将为你自动切换回基础版本，祝你观影愉快。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　你的 SilkPlayer Pro 體驗將於 %lld 分鐘後結束，你的媒體庫資訊將得到完整保留，到期後將為你自動切換回基礎版本，祝你觀影愉快。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre SilkPlayer Pro-Testphase endet in %lld Minuten. Ihre Mediathek-Daten bleiben vollständig erhalten, danach wechselt SilkPlayer automatisch zur Basisversion zurück. Viel Spaß beim Schauen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu prueba de SilkPlayer Pro finalizará en %lld minutos. Los datos de tu biblioteca multimedia se conservarán y SilkPlayer volverá automáticamente a la edición básica al expirar. Disfruta de tus películas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre essai SilkPlayer Pro se terminera dans %lld minutes. Vos données de médiathèque seront intégralement conservées et SilkPlayer repassera automatiquement à l'édition de base à l'expiration. Bon visionnage."
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_welcome_message_days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your %lld-day full-featured SilkPlayer Pro free trial is now active. Configure your personal media library from the left sidebar, or turn off \"Enable Media Library\" in Settings → Library to return to the minimal player interface."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　已为您开启 %lld 天全功能 SilkPlayer Pro 免费体验，请从左侧边栏配置你的个人媒体库；你也可以在「设置 → 媒体库」中关闭“启用媒体库”切回极简播放界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　已為您開啟 %lld 天全功能 SilkPlayer Pro 免費體驗，請從左側邊欄設定您的個人媒體庫；您也可以在「設定 → 媒體庫」中關閉「啟用媒體庫」切回極簡播放介面。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre %lld-tägige kostenlose Vollversion-Testphase von SilkPlayer Pro ist jetzt aktiv. Richten Sie Ihre persönliche Mediathek über die linke Seitenleiste ein oder deaktivieren Sie „Mediathek aktivieren“ unter Einstellungen → Mediathek, um zur minimalistischen Wiedergabeansicht zurückzukehren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha activado tu prueba gratuita completa de %lld días de SilkPlayer Pro. Configura tu biblioteca multimedia personal desde la barra lateral izquierda o desactiva «Activar biblioteca multimedia» en Ajustes → Biblioteca para volver a la interfaz minimalista."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre essai gratuit complet de %lld jours de SilkPlayer Pro est activé. Configurez votre médiathèque personnelle depuis la barre latérale gauche ou désactivez « Activer la médiathèque » dans Réglages → Médiathèque pour revenir à l'interface minimale."
+          }
+        }
+      }
+    },
+    "silk.app.fmt.trial_welcome_message_minutes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your %lld-minute full-featured SilkPlayer Pro free trial is now active. Configure your personal media library from the left sidebar, or turn off \"Enable Media Library\" in Settings → Library to return to the minimal player interface."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　已为您开启 %lld 分钟全功能 SilkPlayer Pro 免费体验，请从左侧边栏配置你的个人媒体库；你也可以在「设置 → 媒体库」中关闭“启用媒体库”切回极简播放界面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　已為您開啟 %lld 分鐘全功能 SilkPlayer Pro 免費體驗，請從左側邊欄設定您的個人媒體庫；您也可以在「設定 → 媒體庫」中關閉「啟用媒體庫」切回極簡播放介面。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre %lld-minütige kostenlose Vollversion-Testphase von SilkPlayer Pro ist jetzt aktiv. Richten Sie Ihre persönliche Mediathek über die linke Seitenleiste ein oder deaktivieren Sie „Mediathek aktivieren“ unter Einstellungen → Mediathek, um zur minimalistischen Wiedergabeansicht zurückzukehren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha activado tu prueba gratuita completa de %lld minutos de SilkPlayer Pro. Configura tu biblioteca multimedia personal desde la barra lateral izquierda o desactiva «Activar biblioteca multimedia» en Ajustes → Biblioteca para volver a la interfaz minimalista."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre essai gratuit complet de %lld minutes de SilkPlayer Pro est activé. Configurez votre médiathèque personnelle depuis la barre latérale gauche ou désactivez « Activer la médiathèque » dans Réglages → Médiathèque pour revenir à l'interface minimale."
           }
         }
       }
@@ -4070,6 +4398,129 @@
         }
       }
     },
+    "silk.app.ui.bitstream_fallback_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vom aktuellen Gerät nicht unterstützt; Standardausgabe aktiv"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported by current device; using standard output"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No compatible con el dispositivo actual; usando salida estándar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non pris en charge par cet appareil ; sortie standard active"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前设备不支持，已回退普通模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前裝置不支援，已退回一般模式"
+          }
+        }
+      }
+    },
+    "silk.app.ui.bitstream_supported_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unterstützt; nutzt Exklusivausgabe (Lautstärke am Receiver regeln)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported; takes exclusive output (adjust volume on receiver)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible; usa salida exclusiva (ajusta el volumen en el receptor)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible ; sortie exclusive (régler le volume sur l’ampli)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前设备支持；开启后将独占输出并由功放调音量"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前裝置支援；開啟後將獨佔輸出並由擴大機調整音量"
+          }
+        }
+      }
+    },
+    "silk.app.ui.bitstream_unsupported_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht unterstützt (HDMI-/optischer AV-Receiver erforderlich)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported by current device (requires HDMI/optical receiver)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No compatible (requiere receptor HDMI/óptico)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non pris en charge (ampli HDMI/optique requis)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前设备不支持（需外接 HDMI/光纤功放）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前裝置不支援（需外接 HDMI/光纖擴大機）"
+          }
+        }
+      }
+    },
     "silk.app.ui.buy": {
       "extractionState": "manual",
       "localizations": {
@@ -4230,6 +4681,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "變更…"
+          }
+        }
+      }
+    },
+    "silk.app.ui.channel_dock": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Channels"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "频道列表"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頻道列表"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaînes"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanäle"
           }
         }
       }
@@ -5631,40 +6123,40 @@
     "silk.app.ui.direct_avsamplebufferdisplaylayer_pas_4749a4": {
       "extractionState": "manual",
       "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Direktes Passthrough für Dolby Vision & HDR10+ (umgeht Metal-Optimierung)"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Direct AVSampleBufferDisplayLayer passthrough for Dolby Vision P5/P8.1/P8.4 & HDR10+ (bypasses Metal enhancement & ambient fill)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passthrough directo para Dolby Vision P5/P8.1/P8.4 y HDR10+ (omite mejoras Metal)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passthrough direct Dolby Vision P5/P8.1/P8.4 et HDR10+ (contourne Metal)"
+            "value": "Direct passthrough for Dolby Vision P5/P7/P8.1/P8.4 & HDR10+ (prioritized when available; pauses Picture Enhance & Ambient Letterbox Fill)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过系统硬件层直通渲染杜比视界 P5/P8.1/P8.4 与 HDR10+（直通激活时自动旁路画质增强与环境光）"
+            "value": "直通杜比视界 P5/P7/P8.1/P8.4 及 HDR10+（优先；暂停画质增强与黑边环境光）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "透過系統硬體層直通渲染 Dolby Vision P5/P8.1/P8.4 與 HDR10+（啟用時將略過畫質增強與環境光）"
+            "value": "直通 Dolby Vision P5/P7/P8.1/P8.4 及 HDR10+（優先；暫停畫質增強與黑邊環境光）"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direktes Passthrough für Dolby Vision P5/P7/P8.1/P8.4 & HDR10+ (hat Vorrang; pausiert Bildoptimierung & Umgebungslicht-Füllung)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passthrough directo para Dolby Vision P5/P7/P8.1/P8.4 y HDR10+ (prioritario; pausa Mejora de imagen y Relleno ambiental)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passthrough direct pour Dolby Vision P5/P7/P8.1/P8.4 et HDR10+ (prioritaire ; suspend Amélioration et Halo ambiant des bandes)"
           }
         }
       }
@@ -6284,6 +6776,47 @@
         }
       }
     },
+    "silk.app.ui.dynamic_metadata_passthrough": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dynamic Metadata Passthrough"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "动态元数据直通"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動態中繼資料直通"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dynamisches Metadaten-Passthrough"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passthrough de metadatos dinámicos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passthrough de métadonnées dynamiques"
+          }
+        }
+      }
+    },
     "silk.app.ui.dynamic_range": {
       "extractionState": "manual",
       "localizations": {
@@ -6653,6 +7186,47 @@
         }
       }
     },
+    "silk.app.ui.epg_next": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下个节目"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下個節目"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À suivre"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danach"
+          }
+        }
+      }
+    },
     "silk.app.ui.exact_frame_rate": {
       "extractionState": "manual",
       "localizations": {
@@ -6700,37 +7274,37 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exklusives Passthrough (AC-3 / DTS)"
+            "value": "AV-Receiver-Passthrough (AC-3 / DTS)"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exclusive Bitstream Passthrough"
+            "value": "AV Receiver Passthrough (AC-3 / DTS)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passthrough exclusivo (AC-3 / DTS)"
+            "value": "Passthrough para receptor AV (AC-3 / DTS)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passthrough exclusif (AC-3 / DTS)"
+            "value": "Passthrough ampli AV (AC-3 / DTS)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "独占源码直通 (AC-3 / DTS)"
+            "value": "外接功放源码直通（AC-3 / DTS）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "獨佔原始碼直通 (AC-3 / DTS)"
+            "value": "外接擴大機原始碼直通（AC-3 / DTS）"
           }
         }
       }
@@ -6854,6 +7428,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "特大 (150%)"
+          }
+        }
+      }
+    },
+    "silk.app.ui.favorites": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorites"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收藏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收藏"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoritos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoris"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoriten"
           }
         }
       }
@@ -7230,28 +7845,10 @@
     "silk.app.ui.hardware_dynamic_vision_passthrough": {
       "extractionState": "manual",
       "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hardware Dynamic-Vision-Passthrough"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hardware Dynamic Vision Passthrough"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passthrough Dynamic Vision por hardware"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passthrough Dynamic Vision matériel"
+            "value": "Native Hardware Dynamic Vision Passthrough"
           }
         },
         "zh-Hans": {
@@ -7264,6 +7861,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "原生硬體動態視界直通"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Natives Hardware-Dynamic-Vision-Passthrough"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passthrough nativo Dynamic Vision por hardware"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passthrough matériel natif Dynamic Vision"
           }
         }
       }
@@ -12229,6 +12844,88 @@
         }
       }
     },
+    "silk.app.ui.quick_channel_dock": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Channel Dock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷频道轨道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷頻道軌道"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra rápida de canales"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barre rapide des chaînes"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellwahl-Kanalleiste"
+          }
+        }
+      }
+    },
+    "silk.app.ui.quick_channel_dock_c": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Channel Dock (C)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷频道轨道 (C)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷頻道軌道 (C)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra rápida de canales (C)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barre rapide des chaînes (C)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellwahl-Kanalleiste (C)"
+          }
+        }
+      }
+    },
     "silk.app.ui.quit_silkplayer": {
       "extractionState": "manual",
       "localizations": {
@@ -15796,6 +16493,252 @@
         }
       }
     },
+    "silk.app.ui.trial_expired_buy_pro": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buy Pro"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "购买 Pro"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "購買 Pro"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pro kaufen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprar Pro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acheter Pro"
+          }
+        }
+      }
+    },
+    "silk.app.ui.trial_expired_missed_message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your SilkPlayer Pro trial has ended. Your media library data has been safely preserved, and SilkPlayer has switched back to the basic edition. Enjoy your movies."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　你的 SilkPlayer Pro 体验已结束，你的媒体库信息将得到完整保留，已为你切换回基础版本，祝你观影愉快。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "　　你的 SilkPlayer Pro 體驗已結束，你的媒體庫資訊將得到完整保留，已為你切換回基礎版本，祝你觀影愉快。"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre SilkPlayer Pro-Testphase ist beendet. Ihre Mediathek-Daten wurden vollständig erhalten und SilkPlayer ist zur Basisversion zurückgekehrt. Viel Spaß beim Schauen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu prueba de SilkPlayer Pro ha finalizado. Los datos de tu biblioteca multimedia se han conservado y SilkPlayer ha vuelto a la edición básica. Disfruta de tus películas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre essai SilkPlayer Pro est terminé. Vos données de médiathèque ont été intégralement conservées et SilkPlayer est revenu à l'édition de base. Bon visionnage."
+          }
+        }
+      }
+    },
+    "silk.app.ui.trial_expired_ok": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好的"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好的"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceptar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "silk.app.ui.trial_expiring_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notice"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "温馨提示"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "溫馨提示"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinweis"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aviso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avis"
+          }
+        }
+      }
+    },
+    "silk.app.ui.trial_welcome_start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Trial"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始体验"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開始體驗"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test starten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar prueba"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commencer l'essai"
+          }
+        }
+      }
+    },
+    "silk.app.ui.trial_welcome_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welcome to SilkPlayer Pro"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎体验 SilkPlayer Pro"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歡迎體驗 SilkPlayer Pro"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Willkommen bei SilkPlayer Pro"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te damos la bienvenida a SilkPlayer Pro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bienvenue dans SilkPlayer Pro"
+          }
+        }
+      }
+    },
     "silk.app.ui.unable_to_connect_to_the_network_stre_53274c": {
       "extractionState": "manual",
       "localizations": {
@@ -16079,6 +17022,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "取消視窗置頂"
+          }
+        }
+      }
+    },
+    "silk.app.ui.update_available": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update verfügbar"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Available"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nueva versión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mise à jour disponible"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现新版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發現新版"
           }
         }
       }
@@ -17640,6 +18624,47 @@
         }
       }
     },
+    "silk.l10n.decrease_subtitle_position": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untertitel nach unten (-5%)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Subtitle Down (-5%)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bajar subtítulos (-5%)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre les sous-titres (-5%)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕下移 (-5%)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕下移 (-5%)"
+          }
+        }
+      }
+    },
     "silk.l10n.decrease_subtitle_scale": {
       "extractionState": "manual",
       "localizations": {
@@ -18046,6 +19071,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "增加字幕延遲 (+0.1s)"
+          }
+        }
+      }
+    },
+    "silk.l10n.increase_subtitle_position": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untertitel nach oben (+5%)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Subtitle Up (+5%)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subir subtítulos (+5%)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter les sous-titres (+5%)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕上移 (+5%)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕上移 (+5%)"
           }
         }
       }
@@ -18870,6 +19936,47 @@
         }
       }
     },
+    "silk.l10n.reset_subtitle_position": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untertitelposition zurücksetzen (0%)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Subtitle Position (0%)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer posición de subtítulos (0%)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser la position des sous-titres (0%)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置字幕位置 (0%)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重設字幕位置 (0%)"
+          }
+        }
+      }
+    },
     "silk.l10n.reset_subtitle_scale": {
       "extractionState": "manual",
       "localizations": {
@@ -19321,6 +20428,47 @@
         }
       }
     },
+    "silk.l10n.subtitle_position": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untertitelposition"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtitle Position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posición de subtítulos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position des sous-titres"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕位置"
+          }
+        }
+      }
+    },
     "silk.l10n.subtitle_scale": {
       "extractionState": "manual",
       "localizations": {
@@ -19440,47 +20588,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "字幕選擇"
-          }
-        }
-      }
-    },
-    "silk.l10n.toggle_deband": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debanding umschalten (D)"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle Deband (D)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alternar antibandas (D)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Basculer le débande (D)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换去色带 (D)"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切換去色帶 (D)"
           }
         }
       }
@@ -24938,47 +26045,6 @@
         }
       }
     },
-    "silk.osd.deband": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Debanding"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deband"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antibandas"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Débande"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "去色带"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "去色帶"
-          }
-        }
-      }
-    },
     "silk.osd.fast_forward_2x": {
       "extractionState": "manual",
       "localizations": {
@@ -25307,6 +26373,47 @@
         }
       }
     },
+    "silk.osd.subtitle_position": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untertitelposition"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtitle Position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posición de subtítulos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position des sous-titres"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕位置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字幕位置"
+          }
+        }
+      }
+    },
     "silk.osd.subtitle_scale": {
       "extractionState": "manual",
       "localizations": {
@@ -25553,248 +26660,43 @@
         }
       }
     },
-    "silk.app.ui.channel_dock": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Channels"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "频道列表"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "頻道列表"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Canales"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chaînes"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kanäle"
-          }
-        }
-      }
-    },
-    "silk.app.ui.quick_channel_dock": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quick Channel Dock"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "快捷频道轨道"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "快捷頻道軌道"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Barra rápida de canales"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Barre rapide des chaînes"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schnellwahl-Kanalleiste"
-          }
-        }
-      }
-    },
-    "silk.app.ui.quick_channel_dock_c": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quick Channel Dock (C)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "快捷频道轨道 (C)"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "快捷頻道軌道 (C)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Barra rápida de canales (C)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Barre rapide des chaînes (C)"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schnellwahl-Kanalleiste (C)"
-          }
-        }
-      }
-    },
-    "silk.app.ui.epg_next": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Next"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下个节目"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下個節目"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Siguiente"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "À suivre"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Danach"
-          }
-        }
-      }
-    },
-    "silk.app.ui.favorites": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Favorites"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收藏"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收藏"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Favoritos"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Favoris"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Favoriten"
-          }
-        }
-      }
-    },
-    "silk.app.ui.update_available": {
+    "silk.app.ui.buffering": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update verfügbar"
+            "value": "Wird gepuffert..."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update Available"
+            "value": "Buffering..."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nueva versión"
+            "value": "Almacenando en búfer..."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mise à jour disponible"
+            "value": "Mise en mémoire tampon..."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发现新版"
+            "value": "正在缓冲..."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "發現新版"
+            "value": "正在緩衝..."
           }
         }
       }

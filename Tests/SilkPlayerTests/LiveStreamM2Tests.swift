@@ -8,7 +8,17 @@ final class LiveStreamM2Tests: XCTestCase {
 
     private var tempDirectories: [URL] = []
 
+    override func setUp() async throws {
+        let syncDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SilkLiveM2Sync-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
+        tempDirectories.append(syncDir)
+        SilkCloudSyncService.shared.storageDirectoryOverride = syncDir
+        _ = SilkCloudSyncService.shared.clearCloudSyncStorage()
+    }
+
     override func tearDown() async throws {
+        SilkCloudSyncService.shared.storageDirectoryOverride = nil
         for dir in tempDirectories {
             try? FileManager.default.removeItem(at: dir)
         }

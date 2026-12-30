@@ -526,6 +526,60 @@ struct HUDReturnCapsuleButton: View {
     }
 }
 
+// MARK: - Dark Appearance Anchor & Action Style for HUD Popovers
+@MainActor
+struct HUDPopoverDarkAppearanceAnchor: NSViewRepresentable {
+    final class AppearanceLockView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyDarkAppearance()
+        }
+
+        func applyDarkAppearance() {
+            guard let window else { return }
+            if window.appearance?.name != .darkAqua {
+                window.appearance = NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> AppearanceLockView {
+        let view = AppearanceLockView(frame: .zero)
+        DispatchQueue.main.async {
+            view.applyDarkAppearance()
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: AppearanceLockView, context: Context) {
+        nsView.applyDarkAppearance()
+    }
+}
+
+@MainActor
+private struct HUDPopoverActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color.white.opacity(isEnabled ? 0.92 : 0.45))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3.5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white.opacity(configuration.isPressed ? 0.24 : (isHovered && isEnabled ? 0.18 : 0.11)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isEnabled ? 0.16 : 0.08), lineWidth: 0.7)
+            )
+            .opacity(isEnabled ? 1.0 : 0.55)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { isHovered = $0 }
+    }
+}
+
 @MainActor
 struct HUDSubtitlePopoverButton: View {
     @ObservedObject var player: PlayerCore
@@ -568,13 +622,20 @@ struct HUDSubtitlePopoverButton: View {
         )
         .popover(isPresented: $isPopoverPresented, arrowEdge: .top) {
             HUDSubtitlePopoverContent(player: player, isPresented: $isPopoverPresented)
+                .background(HUDPopoverDarkAppearanceAnchor())
+                .preferredColorScheme(.dark)
+                .environment(\.colorScheme, .dark)
         }
         .onChange(of: isPopoverPresented) { _, presented in
             player.isSubtitlePopoverVisible = presented
+            if !presented {
+                player.isAdjustingSubtitlePosition = false
+            }
         }
         .onDisappear {
             isPopoverPresented = false
             player.isSubtitlePopoverVisible = false
+            player.isAdjustingSubtitlePosition = false
         }
     }
 }
@@ -599,11 +660,16 @@ private struct HUDSubtitlePopoverContent: View {
         return "\(Int(round(player.subtitleScale * 100)))%"
     }
 
+    private var positionText: String {
+        abs(player.subtitleVerticalOffset) < 0.01 ? "0%" : String(format: "%+.0f%%", player.subtitleVerticalOffset * 100.0)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(L10n.localized("silk.app.ui.subtitles", defaultValue: "Subtitles"))
                     .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.95))
                 Spacer()
                 if hasSubtitles {
                     Button(isSubtitleActive ? L10n.turnOffSubtitles : L10n.turnOnSubtitles) {
@@ -613,36 +679,37 @@ private struct HUDSubtitlePopoverContent: View {
                             player.enableSubtitles(notifyOSD: true)
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(HUDPopoverActionButtonStyle())
+                    .font(.system(size: 11, weight: .medium))
                 }
                 Button(L10n.localized("silk.cmd.add_external_subtitle_short", defaultValue: "+ Load")) {
                     isPresented = false
                     player.openSubtitleDialog()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(HUDPopoverActionButtonStyle())
+                .font(.system(size: 11, weight: .medium))
             }
 
             if hasSubtitles {
-                Divider()
+                Divider().opacity(0.28)
 
                 // Continuous subtitle delay controls (popover stays open for rapid clicks)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(L10n.subtitleDelay)
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.white.opacity(0.65))
                         Spacer()
                         Text(delayText)
                             .font(.system(size: 11.5, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(abs(player.subtitleDelay) >= 0.05 ? Color.accentColor : .primary)
+                            .foregroundStyle(abs(player.subtitleDelay) >= 0.05 ? Color.cyan : Color.white.opacity(0.92))
                         Button(L10n.localized("silk.app.ui.reset", defaultValue: "Reset")) {
                             player.resetSubtitleDelay()
                         }
                         .buttonStyle(.borderless)
                         .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity(abs(player.subtitleDelay) < 0.05 ? 0.35 : 0.78))
                         .disabled(abs(player.subtitleDelay) < 0.05)
                     }
 
@@ -656,8 +723,7 @@ private struct HUDSubtitlePopoverContent: View {
                                     .monospacedDigit()
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(HUDPopoverActionButtonStyle())
                         }
                     }
                 }
@@ -669,17 +735,18 @@ private struct HUDSubtitlePopoverContent: View {
                     HStack {
                         Text(L10n.subtitleScale)
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.white.opacity(0.65))
                         Spacer()
                         Text(scaleText)
                             .font(.system(size: 11.5, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(abs(player.subtitleScale - 1.0) >= 0.04 ? Color.accentColor : .primary)
+                            .foregroundStyle(abs(player.subtitleScale - 1.0) >= 0.04 ? Color.cyan : Color.white.opacity(0.92))
                         Button(L10n.localized("silk.app.ui.reset", defaultValue: "Reset")) {
                             player.resetSubtitleScale()
                         }
                         .buttonStyle(.borderless)
                         .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity((!canAdjustScale || abs(player.subtitleScale - 1.0) < 0.04) ? 0.35 : 0.78))
                         .disabled(!canAdjustScale || abs(player.subtitleScale - 1.0) < 0.04)
                     }
 
@@ -688,10 +755,10 @@ private struct HUDSubtitlePopoverContent: View {
                             player.adjustSubtitleScale(by: -0.05)
                         } label: {
                             Image(systemName: "minus")
-                                .frame(width: 18, height: 16)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 14, height: 14)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(HUDPopoverActionButtonStyle())
 
                         Slider(
                             value: Binding(
@@ -702,21 +769,87 @@ private struct HUDSubtitlePopoverContent: View {
                             step: 0.05
                         )
                         .controlSize(.small)
+                        .tint(.cyan)
 
                         Button {
                             player.adjustSubtitleScale(by: 0.05)
                         } label: {
                             Image(systemName: "plus")
-                                .frame(width: 18, height: 16)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 14, height: 14)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(HUDPopoverActionButtonStyle())
                     }
                 }
                 .disabled(!canAdjustScale)
                 .opacity(canAdjustScale ? 1.0 : 0.45)
 
-                Divider()
+                // Continuous subtitle vertical position controls (allows moving into bottom black bar)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(L10n.subtitlePosition)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.65))
+                        Spacer()
+                        Text(positionText)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(abs(player.subtitleVerticalOffset) >= 0.01 ? Color.cyan : Color.white.opacity(0.92))
+                        Button(L10n.localized("silk.app.ui.reset", defaultValue: "Reset")) {
+                            player.isAdjustingSubtitlePosition = true
+                            player.resetSubtitleVerticalOffset()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.white.opacity((!isSubtitleActive || abs(player.subtitleVerticalOffset) < 0.01) ? 0.35 : 0.78))
+                        .disabled(!isSubtitleActive || abs(player.subtitleVerticalOffset) < 0.01)
+                    }
+
+                    HStack(spacing: 6) {
+                        Button {
+                            player.isAdjustingSubtitlePosition = true
+                            player.adjustSubtitleVerticalOffset(by: -0.05)
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 14, height: 14)
+                        }
+                        .buttonStyle(HUDPopoverActionButtonStyle())
+
+                        Slider(
+                            value: Binding(
+                                get: { min(1.0, max(-1.0, player.subtitleVerticalOffset)) },
+                                set: {
+                                    player.isAdjustingSubtitlePosition = true
+                                    player.setSubtitleVerticalOffset($0)
+                                }
+                            ),
+                            in: -1.0...1.0,
+                            step: 0.05,
+                            onEditingChanged: { editing in
+                                if editing {
+                                    player.isAdjustingSubtitlePosition = true
+                                }
+                            }
+                        )
+                        .controlSize(.small)
+                        .tint(.cyan)
+
+                        Button {
+                            player.isAdjustingSubtitlePosition = true
+                            player.adjustSubtitleVerticalOffset(by: 0.05)
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .frame(width: 14, height: 14)
+                        }
+                        .buttonStyle(HUDPopoverActionButtonStyle())
+                    }
+                }
+                .disabled(!isSubtitleActive)
+                .opacity(isSubtitleActive ? 1.0 : 0.45)
+
+                Divider().opacity(0.28)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -729,9 +862,10 @@ private struct HUDSubtitlePopoverContent: View {
                                     Image(systemName: isSelected ? "checkmark" : "")
                                         .font(.system(size: 10.5, weight: .bold))
                                         .frame(width: 12)
-                                        .foregroundStyle(isSelected ? Color.accentColor : .clear)
+                                        .foregroundStyle(isSelected ? Color.cyan : .clear)
                                     Text(track.displayName)
                                         .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                        .foregroundStyle(Color.white.opacity(isSelected ? 0.96 : 0.84))
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     Spacer(minLength: 0)
@@ -741,7 +875,7 @@ private struct HUDSubtitlePopoverContent: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(
                                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                        .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+                                        .fill(isSelected ? Color.cyan.opacity(0.18) : Color.clear)
                                 )
                                 .contentShape(Rectangle())
                             }
@@ -751,15 +885,16 @@ private struct HUDSubtitlePopoverContent: View {
                 }
                 .frame(maxHeight: 150)
             } else {
-                Divider()
+                Divider().opacity(0.28)
                 Text(L10n.localized("silk.app.ui.no_embedded_subtitles", defaultValue: "No Embedded Subtitles"))
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.62))
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 6)
             }
         }
         .padding(12)
-        .frame(width: 276)
+        .frame(width: 282)
+        .background(Color.black.opacity(0.24))
     }
 }

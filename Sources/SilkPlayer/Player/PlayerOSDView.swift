@@ -19,8 +19,8 @@ public struct PlayerOSDView: View {
             case .volume:
                 // Volume is exclusively displayed on the right-side vertical HUD
                 EmptyView()
-            case .seek(let target, let offset, _, let isFrameStep):
-                seekHUD(target: target, offset: offset, isFrameStep: isFrameStep)
+            case .seek(let target, let offset, let duration, let isFrameStep):
+                seekHUD(target: target, offset: offset, duration: duration, isFrameStep: isFrameStep)
             case .playPause(let isPlaying):
                 playPauseHUD(isPlaying: isPlaying)
             case .track(let type, let title):
@@ -108,7 +108,7 @@ public struct PlayerOSDView: View {
         return String(format: "%@%.1fs", sign, normalized)
     }
 
-    private func seekHUD(target: Double, offset: Double, isFrameStep: Bool) -> some View {
+    private func seekHUD(target: Double, offset: Double, duration: Double, isFrameStep: Bool) -> some View {
         HStack(alignment: .center, spacing: 7) {
             Image(systemName: offset >= 0 ? "forward.fill" : "backward.fill")
                 .font(.system(size: 12.5, weight: .semibold))
@@ -119,9 +119,32 @@ public struct PlayerOSDView: View {
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundColor(.white.opacity(0.96))
             } else if abs(offset) > 0.0001 {
-                Text(Self.formatSeekOffset(offset))
+                HStack(alignment: .center, spacing: 5) {
+                    Text(Self.formatSeekOffset(offset))
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundColor(.white.opacity(0.96))
+
+                    Text("·")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.50))
+
+                    if !isCompact && duration > 0 {
+                        Text("\(formatPlaybackTime(target)) / \(formatPlaybackTime(duration))")
+                            .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundColor(.white.opacity(0.84))
+                            .lineLimit(1)
+                    } else {
+                        Text(formatPlaybackTime(target))
+                            .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundColor(.white.opacity(0.84))
+                            .lineLimit(1)
+                    }
+                }
+            } else if !isCompact && duration > 0 {
+                Text("\(formatPlaybackTime(target)) / \(formatPlaybackTime(duration))")
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundColor(.white.opacity(0.96))
+                    .lineLimit(1)
             } else {
                 Text(formatPlaybackTime(target))
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded).monospacedDigit())

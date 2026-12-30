@@ -385,6 +385,18 @@ struct FullscreenClockView: View {
     }
 }
 
+// MARK: - Top-Left Leading Island Frame Preference Key
+struct HUDLeadingIslandFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero {
+            value = next
+        }
+    }
+}
+
 @MainActor
 public struct PlayerHUDView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -556,6 +568,29 @@ public struct PlayerHUDView: View {
                 registerUserActivity()
             }
         }
+        .onChange(of: player.isHUDVisible) { _, isVisible in
+            if isVisible && !isControlsVisible {
+                showCursor()
+                player.setTrafficLightsHidden(false)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isControlsVisible = true
+                }
+                registerUserActivity()
+            }
+        }
+        .onChange(of: player.isFullscreen) { _, _ in
+            showCursor()
+            player.setTrafficLightsHidden(false)
+            if !isControlsVisible {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isControlsVisible = true
+                }
+            }
+            if !player.isHUDVisible {
+                player.isHUDVisible = true
+            }
+            registerUserActivity()
+        }
         .onChange(of: player.isAudioOnly) { _, isAudio in
             if isAudio {
                 showCursor()
@@ -605,7 +640,7 @@ public struct PlayerHUDView: View {
         let maxLeadingIslandWidth: CGFloat = {
             switch tier {
             case .expanded:
-                return min(420, max(200, topBarWidth * 0.44))
+                return min(480, max(220, topBarWidth * 0.46))
             case .standard:
                 return min(340, max(180, topBarWidth * 0.46))
             case .compact:
@@ -713,11 +748,23 @@ public struct PlayerHUDView: View {
         maxIslandWidth: CGFloat
     ) -> some View {
         let sanitizedTitle = hasTitle ? MediaFilenameSanitizer.sanitize(player.mediaTitle).headerTitle : ""
-        let hdrText = (showSpecTags && visibility.showHDR) ? compactHDRLabel(effectiveHDRLabel) : nil
-        let resText = (showSpecTags && visibility.showResolution) ? compactResolutionText : nil
-        let codecText = (showSpecTags && visibility.showCodec && tier != .compact) ? cleanCodecText : nil
-        let combinedTechText = [resText, codecText].compactMap { $0 }.joined(separator: " ")
-        let hasTechSegment = hdrText != nil || !combinedTechText.isEmpty
+        let hdrBadge = (showSpecTags && visibility.showHDR)
+            ? SilkCinemaBadgeParser.hudDRBadge(
+                effectiveHDRLabel: effectiveHDRLabel,
+                isDolbyVision: player.isDolbyVision,
+                isHardwareDynamicVisionActive: player.isHardwareDynamicVisionActive
+            )
+            : nil
+        let resBadge = (showSpecTags && visibility.showResolution)
+            ? SilkCinemaBadgeParser.resolutionBadge(width: player.videoWidth, height: player.videoHeight)
+            : nil
+        let codecBadge: SilkCinemaSpecBadge? = {
+            guard showSpecTags && visibility.showCodec && tier != .compact else { return nil }
+            let text = cleanCodecText.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (!text.isEmpty && text != "Unknown") ? .technicalTag(text) : nil
+        }()
+        let hudBadges = [hdrBadge, resBadge, codecBadge].compactMap { $0 }
+        let showCompactBadges = !hudBadges.isEmpty && !player.isLaunchCeremonyActive
 
         return HStack(spacing: 8) {
             if hasTitle {
@@ -729,41 +776,49 @@ public struct PlayerHUDView: View {
                     .layoutPriority(0)
             }
 
-            if hasTitle && hasTechSegment {
+            if hasTitle && showCompactBadges {
                 Rectangle()
                     .fill(Color.white.opacity(0.16))
                     .frame(width: 1, height: 10)
                     .fixedSize()
+                    .transition(.opacity)
             }
 
-            if hasTechSegment {
-                HStack(spacing: 5) {
-                    if let hdrText {
-                        Text(hdrText)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundColor(Color(red: 0.99, green: 0.78, blue: 0.36))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-
-                    if !combinedTechText.isEmpty {
-                        Text(combinedTechText)
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundColor(.white.opacity(0.64))
-                            .lineLimit(1)
-                            .fixedSize()
+            if showCompactBadges {
+                HStack(spacing: 6) {
+                    ForEach(Array(hudBadges.enumerated()), id: \.offset) { index, badge in
+                        if index > 0 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.18))
+                                .frame(width: 1, height: SilkCinemaEmblemScale.hud.dividerHeight)
+                                .fixedSize()
+                        }
+                        SilkCinemaEmblemView(badge: badge, scale: .hud, appearance: .opticalDark)
                     }
                 }
                 .layoutPriority(1)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 1.16, anchor: .leading)),
+                    removal: .opacity
+                ))
             }
         }
         .padding(.horizontal, 12)
         .frame(height: 28)
         .frame(maxWidth: maxIslandWidth, alignment: .leading)
+        .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.45), value: player.isLaunchCeremonyActive)
         .background(
             ZStack {
                 Capsule().fill(.ultraThinMaterial)
                 Capsule().fill(Color.black.opacity(0.32))
+            }
+        )
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: HUDLeadingIslandFrameKey.self,
+                    value: proxy.frame(in: .named("SilkPlayerCanvas"))
+                )
             }
         )
         .overlay(
@@ -825,6 +880,8 @@ public struct PlayerHUDView: View {
             // 1. Sleek Scrubber Progress Section (Directly embedded on video canvas)
             PlayerProgressSection(player: player, clock: player.clock, playlist: playlist, tier: tier)
                 .padding(.horizontal, tier == .minimal ? 6 : 16)
+                .opacity(player.isAdjustingSubtitlePosition ? 0.18 : 1.0)
+                .animation(.easeInOut(duration: 0.15), value: player.isAdjustingSubtitlePosition)
                 .overlay(alignment: .topLeading) {
                     if showPosterProHint {
                         HStack(spacing: 5) {
@@ -1044,16 +1101,20 @@ public struct PlayerHUDView: View {
 
                 // 3. 画质增强 Pro
                 let enhanceLabel = L10n.localized("silk.app.ui.picture_enhance_pro", defaultValue: "Picture Enhance Pro")
+                let isEnhanceBypassed = player.isHardwareDynamicVisionActive
+                let bypassedLabel = L10n.localized("silk.app.ui.bypassed_dynamic_vision", defaultValue: "Bypassed (Dynamic Vision)")
                 HUDTransportButton(
-                    icon: player.isHDREnabled ? "sparkles.tv.fill" : "sparkles.tv",
+                    icon: (!isEnhanceBypassed && player.isHDREnabled) ? "sparkles.tv.fill" : "sparkles.tv",
                     size: 14,
                     weight: .medium,
-                    color: player.isHDREnabled ? .cyan : .white.opacity(0.90),
-                    helpText: "\(enhanceLabel) (H)"
+                    color: isEnhanceBypassed ? .white.opacity(0.36) : (player.isHDREnabled ? .cyan : .white.opacity(0.90)),
+                    helpText: isEnhanceBypassed ? "\(enhanceLabel) — \(bypassedLabel)" : "\(enhanceLabel) (H)"
                 ) {
                     player.toggleHDR()
                 }
+                .opacity(isEnhanceBypassed ? 0.55 : 1.0)
                 .accessibilityLabel(enhanceLabel)
+                .accessibilityHint(isEnhanceBypassed ? bypassedLabel : "")
             }
         }
     }
@@ -1209,6 +1270,16 @@ public struct PlayerHUDView: View {
             }
             .disabled(!canAdjustScale)
 
+            let posValStr = abs(player.subtitleVerticalOffset) < 0.01 ? "0%" : String(format: "%+.0f%%", player.subtitleVerticalOffset * 100.0)
+            Menu(L10n.localizedFormat("silk.app.fmt.subtitle_position_menu", defaultFormat: "%1$@ (%2$@)", L10n.subtitlePosition, posValStr)) {
+                Button(L10n.increaseSubtitlePosition) { player.adjustSubtitleVerticalOffset(by: 0.05) }
+                Button(L10n.decreaseSubtitlePosition) { player.adjustSubtitleVerticalOffset(by: -0.05) }
+                Divider()
+                Button(L10n.resetSubtitlePosition) { player.resetSubtitleVerticalOffset() }
+                    .disabled(abs(player.subtitleVerticalOffset) < 0.01)
+            }
+            .disabled(!canAdjustSync)
+
             Divider()
             Button(L10n.localized("silk.cmd.add_external_subtitle", defaultValue: "+ Load External Subtitle...")) {
                 player.openSubtitleDialog()
@@ -1334,11 +1405,14 @@ public struct PlayerHUDView: View {
             }
 
             // 7.5 画质增强 Pro（单一管线）
-            let enhanceMenuTitle = L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")
+            let isEnhanceBypassed = player.isHardwareDynamicVisionActive
+            let enhanceMenuTitle = isEnhanceBypassed
+                ? "\(L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")) — \(L10n.localized("silk.app.ui.bypassed_dynamic_vision", defaultValue: "Bypassed (Dynamic Vision)"))"
+                : L10n.localized("silk.app.ui.picture_enhance_pro_h", defaultValue: "Picture Enhance Pro (H)")
             Button {
                 player.toggleHDR()
             } label: {
-                if player.isHDREnabled {
+                if player.isHDREnabled && !isEnhanceBypassed {
                     Label(enhanceMenuTitle, systemImage: "checkmark")
                 } else {
                     Text(enhanceMenuTitle)
@@ -1368,14 +1442,25 @@ public struct PlayerHUDView: View {
                 }
                 guard let p = player else { return event }
                 guard let hostWin = p.hostWindow else { return event }
-                if let evWin = event.window, evWin !== hostWin {
+                let mouseScreenLocation = NSEvent.mouseLocation
+                if let settingsWin = PlayerWindowManager.shared.settingsWindow,
+                   settingsWin.isVisible,
+                   settingsWin.frame.contains(mouseScreenLocation) {
                     return event
+                }
+                if let evWin = event.window, evWin !== hostWin {
+                    let isFullscreenAuxWindow = p.isFullscreen
+                        && evWin.parent === hostWin
+                        && (hostWin.screen?.frame.contains(mouseScreenLocation) ?? hostWin.frame.contains(mouseScreenLocation))
+                    if !isFullscreenAuxWindow {
+                        return event
+                    }
                 }
 
                 // ISSUE-021: Multi-screen / Fullscreen protection
-                // Ignore cursor movement on secondary screens or outside the player window
-                let mouseScreenLocation = NSEvent.mouseLocation
-                guard hostWin.frame.contains(mouseScreenLocation) else {
+                // Ignore cursor movement on secondary screens, outside the player window, or over Settings
+                let targetFrame = p.isFullscreen ? (hostWin.screen?.frame ?? hostWin.frame) : hostWin.frame
+                guard targetFrame.contains(mouseScreenLocation) else {
                     return event
                 }
 
