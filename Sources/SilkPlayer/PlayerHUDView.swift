@@ -828,35 +828,6 @@ public struct PlayerHUDView: View {
         .help(player.mediaTitle)
     }
 
-    private func compactHDRLabel(_ label: String?) -> String? {
-        guard let raw = label?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            return nil
-        }
-        let upper = raw.uppercased()
-        if upper.contains("DOLBY") || upper == "DV" {
-            return "DV"
-        }
-        if upper.contains("HDR10+") {
-            return "HDR10+"
-        }
-        if upper.contains("HDR10") {
-            return "HDR10"
-        }
-        if upper.contains("HLG") {
-            return "HLG"
-        }
-        if upper.contains("HDR") {
-            return "HDR"
-        }
-        return raw.components(separatedBy: " ").first ?? raw
-    }
-
-    private var compactResolutionText: String {
-        SilkMediaFormatHelper.resolutionText(width: player.videoWidth, height: player.videoHeight)
-            .replacingOccurrences(of: " UHD", with: "")
-            .replacingOccurrences(of: " HD", with: "")
-    }
-
     private var cleanCodecText: String {
         let c = player.videoCodec.uppercased()
         if c.contains("HEVC") || c.contains("H265") || c.contains("H.265") {
