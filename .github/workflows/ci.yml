@@ -28,6 +28,8 @@ on:
           - "macos-latest"
           - "macos-26"
           - "macos-15"
+          - "macos-26-intel"
+          - "macos-15-intel"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
