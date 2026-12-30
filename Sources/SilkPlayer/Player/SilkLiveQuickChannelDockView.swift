@@ -262,11 +262,20 @@ public struct SilkLiveQuickChannelDockView: View {
             return grp.isEmpty ? L10n.localizedFormat("silk.app.plural.live_routes", defaultFormat: "%lld routes", channel.streams.count) : grp
         }()
 
+        let logoSize: CGFloat = height >= 60 ? 34 : 28
+        let titleWeight: Font.Weight = isCurrent ? .semibold : .medium
+        let titleColor: Color = isCurrent ? .cyan : .white.opacity(0.94)
+        let tileFill: Color = isCurrent ? Color.cyan.opacity(0.18) : (isHovered ? Color.white.opacity(0.14) : Color.white.opacity(0.07))
+        let tileStroke: Color = isCurrent ? Color.cyan.opacity(0.75) : (isHovered ? Color.white.opacity(0.32) : Color.white.opacity(0.10))
+        let strokeWidth: CGFloat = isCurrent ? 1.1 : 0.75
+        let tileScale: CGFloat = isHovered ? 1.02 : 1.0
+        let tileShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+
         return HStack(spacing: 8) {
             SilkLiveChannelLogoView(
                 channel: channel,
                 theme: .shenghui,
-                size: height >= 60 ? 34 : 28,
+                size: logoSize,
                 cornerRadius: 7
             )
 
@@ -278,8 +287,8 @@ public struct SilkLiveQuickChannelDockView: View {
                             .frame(width: 5, height: 5)
                     }
                     Text(channel.name)
-                        .font(.system(size: 11.5, weight: isCurrent ? .semibold : .medium))
-                        .foregroundColor(isCurrent ? .cyan : .white.opacity(0.94))
+                        .font(.system(size: 11.5, weight: titleWeight))
+                        .foregroundColor(titleColor)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -294,19 +303,10 @@ public struct SilkLiveQuickChannelDockView: View {
         }
         .padding(.horizontal, 9)
         .frame(width: width, height: height, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(isCurrent ? Color.cyan.opacity(0.18) : (isHovered ? Color.white.opacity(0.14) : Color.white.opacity(0.07)))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(
-                    isCurrent ? Color.cyan.opacity(0.75) : (isHovered ? Color.white.opacity(0.32) : Color.white.opacity(0.10)),
-                    lineWidth: isCurrent ? 1.1 : 0.75
-                )
-        )
-        .scaleEffect(isHovered ? 1.02 : 1.0)
+        .background(tileShape.fill(tileFill))
+        .overlay(tileShape.strokeBorder(tileStroke, lineWidth: strokeWidth))
+        .scaleEffect(tileScale)
         .animation(.easeOut(duration: 0.14), value: isHovered)
-        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .contentShape(tileShape)
     }
 }
