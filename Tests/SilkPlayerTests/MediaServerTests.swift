@@ -345,7 +345,7 @@ final class MediaServerTests: XCTestCase {
                 serverMessage: msg
             )
             XCTAssertTrue(info.contains("Client: SilkPlayer"))
-            XCTAssertTrue(info.contains("User-Agent: SilkPlayer/2.6.0"))
+            XCTAssertTrue(info.contains("User-Agent: SilkPlayer/\(SilkMediaServerClient.clientVersion)"))
             XCTAssertTrue(info.contains("/Users/<userId>/Views"))
             XCTAssertFalse(info.contains("DeviceId"))
             XCTAssertFalse(info.contains("dev-1"))

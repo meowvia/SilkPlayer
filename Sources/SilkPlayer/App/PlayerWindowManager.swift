@@ -1112,6 +1112,43 @@ public struct MediaImportExpansion: Equatable, Sendable {
             if let win = s.window, (s.player?.isPlaying != true || s.player?.isAudioOnly == true) {
                 win.appearance = fallbackAppearance
             }
+            if let win = s.window,
+               !s.isSecondaryWindow,
+               s.player?.isPlaying != true,
+               s.player?.isLoaded != true,
+               s.player?.isAudioOnly != true,
+               !win.styleMask.contains(.fullScreen) {
+                let screenFrame = (win.screen ?? NSScreen.main)?.visibleFrame
+                    ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+                let defaultMin = NSSize(width: 640, height: 360)
+                let maxSize = NSSize(width: max(960, screenFrame.width), height: max(540, screenFrame.height))
+                let defaultFrame = NSRect(
+                    x: round(screenFrame.midX - 480),
+                    y: round(screenFrame.midY - 270),
+                    width: 960,
+                    height: 540
+                )
+
+                win.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
+                win.contentAspectRatio = .zero
+                win.aspectRatio = .zero
+                win.resizeIncrements = NSSize(width: 1, height: 1)
+                win.contentResizeIncrements = NSSize(width: 1, height: 1)
+                win.minSize = defaultMin
+                win.contentMinSize = defaultMin
+                win.maxSize = maxSize
+                win.contentMaxSize = maxSize
+                (win.delegate as? PlayerWindowDelegate)?.resetInteractiveModeToNormal()
+                win.setFrame(defaultFrame, display: true, animate: false)
+                win.contentView?.needsLayout = true
+                win.contentView?.layoutSubtreeIfNeeded()
+                if !Self.isRunningTests {
+                    let refreshSel = NSSelectorFromString("_doUpdateTilingConstraintsImmediately")
+                    if win.responds(to: refreshSel) {
+                        _ = win.perform(refreshSel)
+                    }
+                }
+            }
             if !s.isSecondaryWindow,
                s.player?.isLoaded != true,
                let pl = s.playlist {

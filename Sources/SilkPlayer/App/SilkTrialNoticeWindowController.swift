@@ -185,7 +185,12 @@ private struct SilkTrialNoticeCardView: View {
                 "silk.app.ui.trial_welcome_title",
                 defaultValue: "Welcome to SilkPlayer Pro"
             )
-        case .expiringSoon, .expiredNotice:
+        case .expiringSoon:
+            return L10n.localized(
+                "silk.app.ui.trial_expiring_soon_title",
+                defaultValue: "Pro Trial Ending Soon"
+            )
+        case .expiredNotice:
             return L10n.localized(
                 "silk.app.ui.trial_expiring_title",
                 defaultValue: "Notice"

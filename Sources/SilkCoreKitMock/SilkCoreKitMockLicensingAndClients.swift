@@ -771,6 +771,7 @@ public final class SilkMediaServerClient: @unchecked Sendable {
     public static func loadToken(kind: SilkMediaServerKind, serverURL: String, userId: String) -> String? { nil }
     public static func deleteToken(kind: SilkMediaServerKind, serverURL: String, userId: String) {}
     public static func normalizeServerURL(_ raw: String) -> URL? { URL(string: raw) }
+    public static var clientVersion: String { "2.6.1" }
     public static func buildAuthorizationHeader(kind: SilkMediaServerKind, deviceId: String = "mock", token: String? = nil) -> String { "" }
     public static func buildAuthHeaders(kind: SilkMediaServerKind, token: String? = nil, deviceId: String = "mock") -> [String: String] { [:] }
     public static func buildWhitelistRequestInfo(kind: SilkMediaServerKind, serverURL: String, deviceId: String = "mock", endpoint: String, serverMessage: String) -> String { "" }
